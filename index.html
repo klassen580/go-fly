@@ -3,171 +3,340 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0a1020">
+<meta name="theme-color" content="#172B3A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Go Fly Wx">
-<title>Go Fly Wx</title>
+<meta name="apple-mobile-web-app-title" content="Go Fly">
+<title>Go Fly · Flight Operations</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('gfw_theme'))||'day'}catch(e){document.documentElement.dataset.theme='day'}</script>
 <style>
-:root{--bg:#0a1020;--card:#121b2e;--card2:#18243b;--line:#243250;--tx:#e8eefc;--mut:#8fa0c2;--acc:#4cc3ff;--VFR:#27c46b;--MVFR:#3b82f6;--IFR:#ef4444;--LIFR:#d946ef;--warn:#f59e0b}
+/* =====================================================================
+   GO FLY · HERITAGE DESIGN SYSTEM
+   One set of tokens, two themes: Heritage Day (default) and Heritage Night.
+   Flight-category and warning colours follow aviation conventions and are
+   identical in both themes.
+   ===================================================================== */
+:root{
+  /* palette */
+  --navy:#172B3A;--parchment:#EFE5CF;--brass:#B99A58;--brass-lt:#D2B77F;--hangar:#46594C;--signal:#A63D36;
+  --instrument:#222526;--ivory:#F8F2E5;--paper:#E1D5BB;--leather:#594332;
+  /* operational colours (do not theme) */
+  --VFR:#27c46b;--MVFR:#3b82f6;--IFR:#ef4444;--LIFR:#d946ef;--warn:#C77700;
+  /* type */
+  --f-head:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --f-ui:"IBM Plex Sans",-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  /* shape */
+  --r:10px;--r-sm:6px;
+  /* Heritage Day surfaces */
+  --bg:var(--parchment);--card:var(--ivory);--card2:#F2EAD7;--line:#DCCDAA;--line-strong:rgba(185,154,88,.7);
+  --tx:#1D2833;--mut:#6A604F;--acc:var(--navy);--acc-tx:var(--ivory);--link:#2E5573;
+  --head-bg:var(--navy);--head-tx:var(--ivory);--head-mut:#B9C2C8;--rule:var(--brass);
+  --input-bg:#FFFCF4;--shadow:0 1px 2px rgba(23,43,58,.08),0 6px 18px rgba(23,43,58,.07);
+  --tty-bg:#FBF6EA;--tty-tx:#1D2833;--tty-rule:#D9CBAA;
+  --map-panel:rgba(34,37,38,.92);--map-panel-tx:#EDE3CC;--map-panel-line:rgba(185,154,88,.55);
+  --texture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .28 0 0 0 0 .18 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme:light;
+}
+:root[data-theme=night]{
+  --bg:#151718;--card:#1D2021;--card2:#25292A;--line:#383832;--line-strong:rgba(185,154,88,.45);
+  --tx:#EDE3CC;--mut:#A89C82;--acc:var(--brass-lt);--acc-tx:#1A1A17;--link:var(--brass-lt);
+  --head-bg:#101213;--head-tx:#EDE3CC;--head-mut:#9C927C;--rule:#8E7743;
+  --input-bg:#181A1B;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 22px rgba(0,0,0,.35);
+  --tty-bg:#181A1A;--tty-tx:#EDE3CC;--tty-rule:#3A372E;--warn:#f59e0b;
+  --texture:none;color-scheme:dark;
+}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:15px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+html,body{margin:0;height:100%;background:var(--bg) var(--texture);color:var(--tx);font:15px/1.45 var(--f-ui)}
 #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
-header{padding:calc(env(safe-area-inset-top) + 8px) 14px 8px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);background:#0c1424}
-header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
-header h1 span{color:var(--acc)}
-#clock{margin-left:auto;font:600 13px ui-monospace,Menlo,monospace;color:var(--mut)}
-#route{font-size:10px;color:var(--mut);border:1px solid var(--line);border-radius:10px;padding:1px 7px}
-main{flex:1;position:relative;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--link)}
+.muted{color:var(--mut)}
+.small{font-size:12px}
+.mono,.num{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.mono{font-size:13px;word-break:break-word}
+.pw{white-space:pre-wrap}
+
+/* ---------- header ---------- */
+header{padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;align-items:center;gap:10px;background:var(--head-bg);color:var(--head-tx);border-bottom:1px solid var(--rule);box-shadow:inset 0 -3px 0 var(--head-bg),inset 0 -4px 0 rgba(185,154,88,.45)}
+.brand{display:flex;align-items:center;gap:9px;min-width:0;text-decoration:none;color:inherit}
+.brand svg{width:58px;height:26px;flex:none;color:var(--brass-lt)}
+.brand .w{display:flex;flex-direction:column;line-height:1}
+.brand .w b{font:700 21px var(--f-head);letter-spacing:2.5px}
+.brand .w span{font:600 9.5px var(--f-head);letter-spacing:3.2px;color:var(--brass-lt);margin-top:2px}
+#route{font:600 10px var(--f-head);letter-spacing:1px;text-transform:uppercase;color:var(--head-mut);border:1px solid rgba(185,154,88,.45);border-radius:4px;padding:1px 6px}
+#clock{margin-left:auto;font:500 13px var(--f-mono);color:var(--brass-lt)}
+.hbtn{background:none;border:0;padding:4px;color:var(--head-tx);display:inline-flex;opacity:.85}
+.hbtn svg{width:21px;height:21px}
+.hbtn:active{opacity:1}
+@media(max-width:400px){#route{display:none}.brand .w b{font-size:19px}.brand svg{width:50px}}
+
+/* ---------- main nav: placards ---------- */
+#topnav{display:flex;gap:6px;padding:7px 8px;background:var(--head-bg);border-bottom:1px solid var(--rule)}
+#topnav button{flex:1;min-width:0;min-height:52px;background:transparent;border:1px solid rgba(185,154,88,.28);border-radius:var(--r-sm);color:var(--head-mut);padding:5px 2px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 12px var(--f-head);letter-spacing:1.4px;text-transform:uppercase;white-space:nowrap}
+#topnav button svg{width:20px;height:20px}
+#topnav button.on{color:var(--brass-lt);border-color:var(--brass);background:rgba(185,154,88,.12);box-shadow:inset 0 0 0 1px rgba(210,183,127,.25)}
+@media(max-width:560px){#topnav button{font-size:11px;letter-spacing:.3px}}
+@media(max-width:360px){#topnav button{font-size:10px;letter-spacing:0}}
+#subnav{display:flex;gap:6px;padding:8px 10px;background:var(--bg) var(--texture);border-bottom:1px solid var(--line);overflow-x:auto}
+#subnav.hidden{display:none}
+#subnav button{flex:1;background:var(--card);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:6px 10px;color:var(--mut);font:600 13px var(--f-head);letter-spacing:1.3px;text-transform:uppercase;white-space:nowrap}
+#subnav button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-tx)}
+
+/* ---------- layout ---------- */
+main{flex:1;position:relative;overflow:hidden;padding-bottom:env(safe-area-inset-bottom)}
 .tab{position:absolute;inset:0;display:none;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}
 .tab.active{display:block}
 .tab.map{padding:0;overflow:hidden}
-nav{display:flex;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:#0c1424}
-nav button{flex:1;background:none;border:0;color:var(--mut);padding:7px 0 5px;font-size:11px}
-nav button .i{display:block;font-size:19px;line-height:1.2}
-nav button.on{color:var(--acc)}
-button,input,select{font:inherit;color:inherit}
-.btn{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--tx)}
-.btn.pri{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:700}
-.btn.sm{padding:4px 9px;font-size:13px}
-input[type=date]{color-scheme:dark;min-height:40px}
-input[type=text],input[type=search],input[type=date],input:not([type]),select{background:#0c1424;border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%;outline:none}
-input:focus{border-color:var(--acc)}
+@media(min-width:760px){.tab:not(.map)>*{max-width:980px;margin-left:auto;margin-right:auto}}
 .row{display:flex;gap:8px;align-items:center}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 12px}
-.card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);font-weight:600}
-.muted{color:var(--mut)}
-.small{font-size:12px}
-.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;word-break:break-word}
-.chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:#5b6b8c}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+
+/* ---------- cards: placards and briefing sheets ---------- */
+.card{background:var(--card);border:1px solid var(--line-strong);border-radius:var(--r);padding:14px;margin:0 0 12px;box-shadow:var(--shadow)}
+.card h3{margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line);font:600 14px var(--f-head);letter-spacing:1.6px;text-transform:uppercase;color:var(--tx);position:relative}
+.card h3::after{content:"";position:absolute;left:0;bottom:-1px;width:38px;height:2px;background:var(--brass)}
+:root[data-theme=night] .card h3{color:var(--brass-lt)}
+.err{border-color:var(--IFR)}
+.title{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.title h2{margin:0;font:700 34px/1 var(--f-head);letter-spacing:2px}
+.title .sp{flex:1}
+.star{background:none;border:0;font-size:26px;color:var(--mut);padding:0 4px}
+.star.on{color:var(--brass)}
+
+/* ---------- buttons, inputs ---------- */
+.btn{background:var(--card);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:8px 13px;color:var(--tx);font-weight:500}
+.btn.pri{background:var(--acc);color:var(--acc-tx);border-color:var(--acc);font-weight:600}
+.btn.sm{padding:5px 10px;font-size:13px}
+.btn:active{transform:translateY(1px)}
+.danger{border-color:var(--signal)!important;color:var(--signal)}
+:root[data-theme=night] .danger{color:#E48A80}
+input[type=date],input[type=time]{min-height:40px}
+input[type=text],input[type=search],input[type=date],input[type=time],input:not([type]),select{background:var(--input-bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;width:100%;outline:none;color:var(--tx)}
+input:focus,select:focus{border-color:var(--brass);box-shadow:0 0 0 2px rgba(185,154,88,.25)}
+input[type=checkbox]{accent-color:var(--navy)}
+:root[data-theme=night] input[type=checkbox]{accent-color:var(--brass)}
+.fg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fg.c3{grid-template-columns:1fr 1fr 1fr}
+.fg.c4{grid-template-columns:1fr 1fr 1fr 1fr}
+.fg label{font:600 11.5px var(--f-head);color:var(--mut);text-transform:uppercase;letter-spacing:1px;display:block;margin-bottom:2px}
+.fg input{padding:8px 9px}
+.fg .full{grid-column:1/-1}
+
+/* ---------- flight categories (standard colours) ---------- */
+.chip{display:inline-block;padding:2px 9px;border-radius:4px;font:700 12px var(--f-head);letter-spacing:1px;color:#fff;background:#5b6b8c}
 .chip.VFR{background:var(--VFR)}.chip.MVFR{background:var(--MVFR)}.chip.IFR{background:var(--IFR)}.chip.LIFR{background:var(--LIFR)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#5b6b8c;margin-right:6px}
 .dot.VFR{background:var(--VFR)}.dot.MVFR{background:var(--MVFR)}.dot.IFR{background:var(--IFR)}.dot.LIFR{background:var(--LIFR)}
-.title{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.title h2{margin:0;font-size:20px}
-.title .sp{flex:1}
-.star{background:none;border:0;font-size:24px;color:var(--mut);padding:0 4px}
-.star.on{color:#ffcf40}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.tile{background:var(--card2);border-radius:10px;padding:8px 10px;border-left:4px solid transparent}
-.tile .k{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--mut)}
-.tile .v{font-size:17px;font-weight:700}
+
+/* ---------- data tiles ---------- */
+.tile{background:var(--card2);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;border-left:4px solid var(--line)}
+.tile .k{font:600 11.5px var(--f-head);text-transform:uppercase;letter-spacing:1.2px;color:var(--mut)}
+.tile .v{font:600 18px var(--f-mono);font-variant-numeric:tabular-nums;letter-spacing:-.2px}
 .tile .s{font-size:12px;color:var(--mut)}
 .tile.warn{border-left-color:var(--warn)}.tile.bad{border-left-color:var(--IFR)}.tile.good{border-left-color:var(--VFR)}
+
+/* ---------- teletype: raw METAR / TAF / NOTAM ---------- */
+.tty{background:var(--tty-bg);color:var(--tty-tx);font:500 13px/1.55 var(--f-mono);border-top:1px solid var(--tty-rule);border-bottom:1px solid var(--tty-rule);padding:9px 10px;margin-top:10px;word-break:break-word;background-image:repeating-linear-gradient(transparent 0 19px,rgba(185,154,88,.10) 19px 20px)}
+.tty .lab{display:block;font:600 10.5px var(--f-head);letter-spacing:2px;text-transform:uppercase;color:var(--mut);margin-bottom:2px}
+
+/* ---------- forecast periods, history, tables ---------- */
 .per{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .per:first-of-type{border-top:0}
 .per .bar{width:5px;border-radius:3px;background:#5b6b8c;flex:none}
 .per .bar.VFR{background:var(--VFR)}.per .bar.MVFR{background:var(--MVFR)}.per .bar.IFR{background:var(--IFR)}.per .bar.LIFR{background:var(--LIFR)}
-.per .t{font-weight:700;font-size:13px}
-.hist{display:grid;grid-template-columns:48px 1fr;gap:2px 8px;font-size:13px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:4px 6px;text-align:left;border-top:1px solid var(--line)}
-th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase}
+.per .t{font:600 14px var(--f-head);letter-spacing:.8px}
+.hist{display:grid;grid-template-columns:52px 1fr;gap:3px 8px;font-size:13px}
+.hist>div:nth-child(odd){font-family:var(--f-mono)}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 6px;text-align:left;border-top:1px solid var(--line)}
+th{font:600 11.5px var(--f-head);color:var(--mut);text-transform:uppercase;letter-spacing:1.1px;border-top:0;border-bottom:2px solid var(--line-strong)}
+details.nt{border-top:1px solid var(--line);padding:8px 0}
+details.nt summary{cursor:pointer;font-size:13px}
+details.nt .mono{background:var(--tty-bg);padding:8px;border-left:2px solid var(--brass)}
 .near{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}
 .near button{flex:none}
 .sev{font-weight:700}.sev.MOD{color:var(--warn)}.sev.SEV,.sev.EXTM{color:var(--IFR)}
-.favc{display:flex;gap:10px;align-items:center;cursor:pointer}
+pre.code{background:var(--tty-bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;overflow:auto;font:12px/1.45 var(--f-mono);max-height:240px}
+.links a{display:block;padding:10px 0;border-top:1px solid var(--line);text-decoration:none}
+.links a:first-child{border-top:0}
+
+/* ---------- favorites ---------- */
+.favc{display:flex;gap:12px;align-items:center;cursor:pointer}
 .favc .stripe{width:6px;align-self:stretch;border-radius:3px;background:#5b6b8c}
 .favc .stripe.VFR{background:var(--VFR)}.favc .stripe.MVFR{background:var(--MVFR)}.favc .stripe.IFR{background:var(--IFR)}.favc .stripe.LIFR{background:var(--LIFR)}
 .favc .main{flex:1;min-width:0}
-.favc .id{font-size:18px;font-weight:800}
-.mapbox{position:absolute;inset:0;background:#0a1020}
+.favc .id{font:700 24px/1 var(--f-head);letter-spacing:1.5px}
+
+/* ---------- maps: instrument panels around them, nothing on them ---------- */
+.mapbox{position:absolute;inset:0;background:#151718}
 .ctl{position:absolute;z-index:700;left:8px;right:8px}
 .ctl.top{top:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
 .ctl.top>*{pointer-events:auto}
-.ctl.bot{bottom:10px;display:flex;align-items:center;gap:8px;background:rgba(10,16,32,.88);border:1px solid var(--line);border-radius:12px;padding:7px 10px;left:8px;right:64px}
+.ctl.bot{bottom:10px;display:flex;align-items:center;gap:8px;background:var(--map-panel);color:var(--map-panel-tx);border:1px solid var(--map-panel-line);border-radius:var(--r-sm);padding:7px 10px;left:8px;right:64px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
-.chipb{background:rgba(10,16,32,.9);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;color:var(--mut)}
-.chipb.on{color:#04202e;background:var(--acc);border-color:var(--acc);font-weight:700}
-.mapmsg{position:absolute;z-index:700;top:52px;left:50%;transform:translateX(-50%);background:rgba(10,16,32,.92);border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:12px;color:var(--mut);max-width:90%;text-align:center;pointer-events:none}
+.chipb{background:var(--map-panel);border:1px solid var(--map-panel-line);border-radius:var(--r-sm);padding:5px 11px;color:var(--map-panel-tx);font:600 13px var(--f-head);letter-spacing:1px;text-transform:uppercase}
+.chipb.on{color:var(--instrument);background:var(--brass-lt);border-color:var(--brass-lt)}
+.mapmsg{position:absolute;z-index:700;top:52px;left:50%;transform:translateX(-50%);background:var(--map-panel);border:1px solid var(--map-panel-line);border-radius:var(--r-sm);padding:4px 10px;font:12px var(--f-mono);color:var(--map-panel-tx);max-width:90%;text-align:center;pointer-events:none}
 .mapmsg:empty{display:none}
-.fab{position:absolute;z-index:700;right:10px;width:44px;height:44px;border-radius:50%;background:rgba(10,16,32,.92);border:1px solid var(--line);font-size:20px}
+.fab{position:absolute;z-index:700;right:10px;width:44px;height:44px;border-radius:50%;background:var(--map-panel);border:1px solid var(--map-panel-line);font-size:20px;color:var(--map-panel-tx)}
 .fab.loc{bottom:14px}
-.leaflet-container{background:#0a1020;font:inherit}
+.leaflet-container{background:#151718;font:inherit}
 .leaflet-control-zoom{display:none}
-.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--tx)}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--tx);border-radius:var(--r-sm)}
 .leaflet-popup-content{margin:10px 12px;font-size:13px}
-.leaflet-tooltip{background:rgba(10,16,32,.85);border:0;color:#fff;font-size:11px;box-shadow:none;padding:1px 4px}
+.leaflet-tooltip{background:rgba(20,22,23,.85);border:0;color:#fff;font:11px var(--f-mono);box-shadow:none;padding:1px 4px}
 .leaflet-tooltip:before{display:none}
 .ac{background:none;border:0}
 .ac div{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
-.sheet{position:absolute;z-index:800;left:8px;right:8px;bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.sheet{position:absolute;z-index:800;left:8px;right:8px;bottom:8px;background:var(--card);border:1px solid var(--line-strong);border-radius:var(--r);padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 .sheet.hidden{display:none}
-.legend{font-size:11px;color:var(--mut);gap:10px!important;overflow-x:auto;white-space:nowrap}
+.legend{font:11px var(--f-mono);gap:10px!important;overflow-x:auto;white-space:nowrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:-1px}
-.btnrow{display:flex;gap:8px;flex-wrap:wrap}
-pre.code{background:#0c1424;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font-size:12px;max-height:240px}
-a{color:var(--acc)}
-.links a{display:block;padding:9px 0;border-top:1px solid var(--line);text-decoration:none}
-.links a:first-child{border-top:0}
-#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);padding:8px 14px;border-radius:12px;font-size:13px;z-index:2000;display:none;max-width:90%}
-.err{border-color:var(--IFR)}
-.seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
-.pw{white-space:pre-wrap}
-details.nt{border-top:1px solid var(--line);padding:7px 0}
-details.nt summary{cursor:pointer;font-size:13px}
-#cfWrap{overflow:auto;border-radius:10px;background:#fff;max-height:62vh}
+/* traffic: radar console framing */
+#tab-traffic .ctl.top input{background:var(--map-panel);color:var(--map-panel-tx);border-color:var(--map-panel-line);font:13px var(--f-mono)}
+#tab-traffic .chipb.on{background:#7FA68A;border-color:#7FA68A;color:#101413}
+#trStatus{top:auto;bottom:60px;border-color:rgba(127,166,138,.6);color:#CFE3D3;padding-left:26px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='%237FA68A' stroke-width='1'%3E%3Ccircle cx='10' cy='10' r='8.5'/%3E%3Ccircle cx='10' cy='10' r='5'/%3E%3Cpath d='M10 10 L16 4'/%3E%3C/g%3E%3C/svg%3E");background-repeat:no-repeat;background-position:7px center;background-size:14px}
+#tab-traffic .ctl.bot{border-color:rgba(127,166,138,.55);background:rgba(20,24,22,.92)}
+
+/* ---------- charts ---------- */
+#cfWrap{overflow:auto;border-radius:var(--r-sm);background:#fff;max-height:62vh;border:1px solid var(--line)}
 #cfWrap img{width:100%;display:block}
 #cfWrap.z img{width:230%;max-width:none}
-nav button{min-width:0;font-size:10px}
-/* logbook */
-.lgr{display:flex;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line);cursor:pointer}
-.lgr .d{width:44px;flex:none;text-align:center;font-weight:700;font-size:13px;line-height:1.15}
-.lgr .d small{display:block;color:var(--mut);font-weight:500;font-size:11px}
+
+/* ---------- logbook: leather-bound ledger ---------- */
+.lg-cover{position:relative;margin:0 0 12px;border-radius:var(--r);padding:16px 14px 14px;color:#E9D9B4;overflow:hidden;
+  background:radial-gradient(120% 140% at 30% 0%,#6B5240 0%,#594332 45%,#3E2E22 100%);box-shadow:var(--shadow),inset 0 0 0 1px rgba(0,0,0,.35),inset 0 0 0 4px rgba(233,217,180,.08)}
+.lg-cover::before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");opacity:.6;pointer-events:none}
+.lg-cover::after{content:"";position:absolute;inset:7px;border:1px dashed rgba(233,217,180,.28);border-radius:7px;pointer-events:none}
+.lg-cover .in{position:relative;display:flex;align-items:center;gap:12px}
+.lg-cover svg{width:64px;height:28px;color:#CDB27A;filter:drop-shadow(0 1px 0 rgba(0,0,0,.5))}
+.lg-cover b{display:block;font:700 22px/1 var(--f-head);letter-spacing:3px;text-shadow:0 -1px 0 rgba(0,0,0,.55),0 1px 0 rgba(255,240,210,.12)}
+.lg-cover span{font:600 10.5px var(--f-head);letter-spacing:3px;color:#CDB27A}
+.lgr{display:flex;gap:10px;align-items:center;padding:9px 6px;border-top:1px solid var(--line);cursor:pointer}
+.lgr:nth-of-type(even){background:rgba(185,154,88,.06)}
+.lgr .d{width:44px;flex:none;text-align:center;font:600 18px/1 var(--f-mono)}
+.lgr .d small{display:block;color:var(--mut);font:600 10.5px var(--f-head);letter-spacing:1px;text-transform:uppercase;margin-top:2px}
 .lgr .m{flex:1;min-width:0;font-size:14px}
+.lgr .m b{font:600 16px var(--f-head);letter-spacing:1.2px}
 .lgr .m .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lgr .b{font:700 15px ui-monospace,Menlo,monospace}
-.lgmon{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;margin:14px 2px 2px}
-#topnav{display:flex;background:#0c1424;border-bottom:1px solid var(--line)}
-#topnav button{flex:1;min-width:0;background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:10px 2px 8px;font-size:13px;font-weight:600;white-space:nowrap}
-#topnav button.on{color:var(--tx);border-bottom-color:var(--acc)}
-#subnav{display:flex;gap:6px;padding:7px 10px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
-#subnav.hidden{display:none}
-#subnav button{flex:1;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:6px 8px;color:var(--mut);font-size:13px;white-space:nowrap}
-#subnav button.on{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:700}
-.hbtn{background:none;border:0;font-size:19px;padding:2px 2px 2px 6px}
-main{padding-bottom:env(safe-area-inset-bottom)}
-@media(max-width:360px){#topnav button{font-size:12px}}
-.sch{padding:9px 0;border-top:1px solid var(--line)}
-.sch:first-of-type{border-top:0}
-.sch .h{display:flex;align-items:center;gap:8px}
-.schday{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;margin:14px 2px 4px}
-#lgFab{position:fixed;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;background:var(--acc);color:#04202e;border:0;font-size:30px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:900;display:none}
-#lgForm{position:fixed;inset:0;z-index:1500;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 30px)}
+.lgr .b{font:600 16px var(--f-mono);font-variant-numeric:tabular-nums}
+.lgmon{display:flex;justify-content:space-between;font:600 12.5px var(--f-head);color:var(--leather);text-transform:uppercase;letter-spacing:1.8px;margin:16px 2px 0;padding-bottom:3px;border-bottom:2px solid var(--line-strong)}
+:root[data-theme=night] .lgmon{color:var(--brass-lt)}
+#tab-log .tile{background:var(--card);border-left-color:var(--brass)}
+#tab-log .tile .v{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:3px;background:var(--instrument);color:var(--ivory);font:600 20px var(--f-mono);letter-spacing:1.5px;box-shadow:inset 0 2px 3px rgba(0,0,0,.6),inset 0 -1px 0 rgba(255,255,255,.06);background-image:linear-gradient(transparent 49%,rgba(0,0,0,.45) 50%,transparent 51%)}
+#tab-log table td:not(:first-child){font-family:var(--f-mono)}
+#lgFab{position:fixed;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--navy);color:var(--brass-lt);border:2px solid var(--brass);font-size:30px;font-weight:500;box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:900;display:none}
+#lgForm{position:fixed;inset:0;z-index:1500;background:var(--bg) var(--texture);overflow:auto;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 30px)}
 #lgForm.hidden{display:none}
-.fg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.fg.c3{grid-template-columns:1fr 1fr 1fr}
-.fg.c4{grid-template-columns:1fr 1fr 1fr 1fr}
-.fg label{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;display:block}
-.fg input{padding:8px 9px}
-.fg .full{grid-column:1/-1}
-.danger{border-color:var(--IFR)!important;color:#ffb4b4}
-.cur{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+@media(min-width:760px){#lgForm>*{max-width:820px;margin-left:auto;margin-right:auto}}
+.cur{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .cur:first-of-type{border-top:0}
 .cur .x{flex:1;min-width:0}
 .cur .st{width:12px;height:12px;border-radius:50%;flex:none}
+
+/* ---------- schedule: departure board ---------- */
+.board{background:#1A2530;border-color:#2C3A47;color:#EDE3CC}
+:root[data-theme=night] .board{background:#121516;border-color:#2F2F2A}
+.board .sch{border-top:1px solid rgba(185,154,88,.25)}
+.board .sch:first-of-type{border-top:0}
+.board .muted,.board .small.muted{color:#A9A089}
+.board .btn{background:rgba(255,255,255,.04);border-color:rgba(185,154,88,.45);color:#EDE3CC}
+.board .btn.pri{background:var(--brass-lt);color:#1A1A17;border-color:var(--brass-lt)}
+.sch{padding:10px 0}
+.sch .h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.flap{display:inline-flex;gap:2px}
+.flap i{font:700 17px/1 var(--f-mono);font-style:normal;color:#F3EAD3;background:linear-gradient(#2A2D2E 0 49%,#1D1F20 51%);border-radius:2px;padding:3px 3px 2px;min-width:15px;text-align:center;box-shadow:inset 0 -1px 0 rgba(255,255,255,.06),0 1px 0 rgba(0,0,0,.5)}
+.flap-sep{color:var(--brass-lt);font-size:15px;margin:0 2px}
+.board .tm{font:600 14px var(--f-mono);color:#F3EAD3}
+.schday{font:600 13px var(--f-head);color:var(--brass-lt);text-transform:uppercase;letter-spacing:2px;margin:14px 0 4px;padding-bottom:3px;border-bottom:1px solid rgba(185,154,88,.45)}
+.schday:first-child{margin-top:0}
+
+/* ---------- instruments ---------- */
+.inst-row{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(min-width:560px){.inst-row{grid-template-columns:repeat(4,1fr)}}
+.inst{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
+.inst svg{width:100%;max-width:150px;height:auto;display:block}
+.inst .cap{margin-top:4px;font-size:12px;color:var(--mut);min-height:16px}
+.inst.warn .cap{color:var(--warn);font-weight:600}
+.inst.bad .cap{color:var(--IFR);font-weight:600}
+
+/* ---------- dashboard ---------- */
+.hero{position:relative;margin:-12px -12px 12px;height:clamp(118px,24vw,190px);overflow:hidden;border-bottom:1px solid var(--rule)}
+.hero svg,.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;display:block}
+.hero .tag{position:absolute;left:14px;bottom:10px;font:600 12px var(--f-head);letter-spacing:3px;text-transform:uppercase;color:#F8F2E5;text-shadow:0 1px 3px rgba(23,43,58,.7)}
+:root[data-theme=night] .hero svg,:root[data-theme=night] .hero img{filter:brightness(.72) saturate(.85)}
+.dash-grid{display:grid;gap:12px}
+@media(min-width:760px){.dash-grid{grid-template-columns:1.35fr 1fr}.dash-grid .wide{grid-column:1/-1}}
+.dash-grid .card{margin:0}
+.fboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.fboard button{background:var(--card2);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 8px;text-align:left;display:flex;flex-direction:column;gap:2px}
+.fboard button b{font:700 19px/1 var(--f-head);letter-spacing:1.5px}
+.fboard button span{font:11.5px var(--f-mono);color:var(--mut)}
+.compass-bg{position:absolute;right:-30px;top:-30px;width:150px;height:150px;opacity:.07;pointer-events:none;color:var(--tx)}
+
+/* ---------- misc ---------- */
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--instrument);color:var(--ivory);border:1px solid var(--brass);padding:8px 14px;border-radius:var(--r-sm);font-size:13px;z-index:2000;display:none;max-width:90%}
+.theme-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.theme-pick button{border-radius:var(--r);padding:14px 12px;text-align:left;border:2px solid transparent;font:600 16px var(--f-head);letter-spacing:2px;text-transform:uppercase}
+.theme-pick button small{display:block;font:500 10.5px var(--f-head);letter-spacing:1.6px;margin-top:3px;opacity:.8}
+.theme-pick .day{background:#EFE5CF;color:#172B3A;border-color:#D2B77F}
+.theme-pick .night{background:#1D2021;color:#D2B77F;border-color:#3A3A33}
+.theme-pick button.on{border-color:var(--brass);box-shadow:0 0 0 2px rgba(185,154,88,.35)}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <linearGradient id="g-brass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E3CB93"/><stop offset=".45" stop-color="#B99A58"/><stop offset=".7" stop-color="#8C7240"/><stop offset="1" stop-color="#D2B77F"/></linearGradient>
+  <radialGradient id="g-face" cx=".45" cy=".4" r=".7"><stop offset="0" stop-color="#2B2E2F"/><stop offset="1" stop-color="#18191A"/></radialGradient>
+ </defs>
+ <symbol id="i-wings" viewBox="0 0 120 52"><g fill="currentColor">
+  <path d="M66 19C80 13 99 9 117 8 107 14 90 20 70 24Z M67 26C82 22 97 20 111 19 101 25 86 28 69 30Z M67 32C80 30 93 29 103 29 95 34 82 36 68 36Z M66 38C76 37 85 37 92 38 86 41 77 42 66 42Z"/>
+  <path transform="translate(120 0) scale(-1 1)" d="M66 19C80 13 99 9 117 8 107 14 90 20 70 24Z M67 26C82 22 97 20 111 19 101 25 86 28 69 30Z M67 32C80 30 93 29 103 29 95 34 82 36 68 36Z M66 38C76 37 85 37 92 38 86 41 77 42 66 42Z"/>
+  <circle cx="60" cy="28" r="12.5" fill="none" stroke="currentColor" stroke-width="2.2"/>
+  <path d="M60 17.5 62.4 25.6 70.5 28 62.4 30.4 60 38.5 57.6 30.4 49.5 28 57.6 25.6Z"/>
+  <path d="M60 22.5 61.2 26.8 65.5 28 61.2 29.2 60 33.5 58.8 29.2 54.5 28 58.8 26.8Z" fill="#172B3A" opacity=".55"/>
+ </g></symbol>
+ <symbol id="i-rose" viewBox="0 0 100 100"><g fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="38"/></g>
+  <g fill="currentColor"><path d="M50 4 54 46 50 50 46 46Z M96 50 54 54 50 50 54 46Z M50 96 46 54 50 50 54 54Z M4 50 46 46 50 50 46 54Z"/><path opacity=".55" d="M50 50 77 23 56 48Z M50 50 77 77 52 56Z M50 50 23 77 44 52Z M50 50 23 23 48 44Z"/></g></symbol>
+ <symbol id="i-plane" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 2.5c.8 0 1.3.9 1.3 2v5l7.2 4.3v1.8l-7.2-2.2v4l1.9 1.5v1.5L12 19.6l-3.2 1.1v-1.5l1.9-1.5v-4l-7.2 2.2v-1.8l7.2-4.3v-5c0-1.1.5-2 1.3-2z"/></symbol>
+ <symbol id="i-book" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5z"/><path d="M20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></g></symbol>
+ <symbol id="i-wx" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 2v1.3M2 8h1.3M3.8 3.8l.9.9M12.2 3.8l-.9.9"/><path d="M8.5 20h9a3.5 3.5 0 0 0 .2-7 5 5 0 0 0-9.4 1.3A2.9 2.9 0 0 0 8.5 20z"/></g></symbol>
+ <symbol id="i-radar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2"/><path d="M12 12l6.4-6.4"/><circle cx="16" cy="14.5" r=".9" fill="currentColor"/></g></symbol>
+ <symbol id="i-cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/></g></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.6-3.8 3.7-6 7.5-6s6.9 2.2 7.5 6"/></g></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></symbol>
+ <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+</svg>
 <div id="app">
   <header>
-    <h1>Go Fly <span>Wx</span></h1>
+    <a class="brand" href="#" id="brandHome" aria-label="Go Fly dashboard"><svg viewBox="0 0 120 52"><use href="#i-wings"/></svg><span class="w"><b>GO FLY</b><span>FLIGHT OPERATIONS</span></span></a>
     <span id="route" title="How weather data is being fetched">–</span>
     <span id="syncDot" title="Sync" style="font-size:12px;color:var(--mut);display:none">☁︎</span>
     <span id="clock"></span>
-    <button id="gear" aria-label="Settings" class="hbtn">⚙️</button>
+    <button id="themeBtn" class="hbtn" aria-label="Switch day or night theme"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+    <button id="profileBtn" class="hbtn" aria-label="Sign-in and sync"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg></button>
+    <button id="gear" class="hbtn" aria-label="Settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
   </header>
   <div id="topnav" role="tablist">
-    <button data-s="log">📒 Logbook</button>
-    <button data-s="wx" class="on">☁️ Weather</button>
-    <button data-s="traffic">✈️ Traffic</button>
-    <button data-s="sched">🗓️ Schedule</button>
+    <button data-s="home" class="on"><svg viewBox="0 0 24 24"><use href="#i-plane"/></svg>Dashboard</button>
+    <button data-s="log"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>Logbook</button>
+    <button data-s="wx"><svg viewBox="0 0 24 24"><use href="#i-wx"/></svg>Weather</button>
+    <button data-s="traffic"><svg viewBox="0 0 24 24"><use href="#i-radar"/></svg>Traffic</button>
+    <button data-s="sched"><svg viewBox="0 0 24 24"><use href="#i-cal"/></svg>Schedule</button>
   </div>
-  <div id="subnav">
+  <div id="subnav" class="hidden">
     <button data-t="wx" class="on">Airport</button>
     <button data-t="route">Route</button>
     <button data-t="map">Radar</button>
@@ -175,8 +344,14 @@ main{padding-bottom:env(safe-area-inset-bottom)}
     <button data-t="fav">Favorites</button>
   </div>
   <main>
+    <!-- DASHBOARD -->
+    <section id="tab-home" class="tab active">
+      <div class="hero"><img src="/hero.svg" alt="" width="1600" height="400" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"><span class="tag">Built for the love of flight</span></div>
+      <div id="dashBody" class="dash-grid"></div>
+    </section>
+
     <!-- WEATHER -->
-    <section id="tab-wx" class="tab active">
+    <section id="tab-wx" class="tab">
       <div class="row" style="margin-bottom:10px">
         <input id="q" type="search" placeholder="Airport ID  (CYYC, YEG, KDEN…)" autocapitalize="characters" autocomplete="off" enterkeyhint="search">
         <button class="btn pri" id="qGo">Go</button>
@@ -214,7 +389,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
     <section id="tab-traffic" class="tab map">
       <div id="tmap" class="mapbox"></div>
       <div class="ctl top">
-        <input id="acFilter" placeholder="Filter: callsign / reg / type" style="max-width:230px;background:rgba(10,16,32,.9)">
+        <input id="acFilter" placeholder="Filter: callsign / reg / type" style="max-width:230px">
         <button class="chipb on" id="hideGnd">Airborne only</button>
         <button class="chipb" id="trPause">Pause</button>
       </div>
@@ -236,6 +411,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 
     <!-- LOGBOOK -->
     <section id="tab-log" class="tab">
+      <div class="lg-cover"><div class="in"><svg viewBox="0 0 120 52"><use href="#i-wings"/></svg><div><b>PILOT LOGBOOK</b><span>FLIGHT TIME · RECORD OF SERVICE</span></div></div></div>
       <div class="seg" id="lgSeg"></div>
       <div id="lgView"></div>
     </section>
@@ -265,6 +441,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 
     <!-- MORE -->
     <section id="tab-more" class="tab">
+      <div class="card"><h3>Appearance</h3><div class="theme-pick"><button class="day" data-theme-pick="day">Heritage Day<small>Parchment · Navy · Brass</small></button><button class="night" data-theme-pick="night">Heritage Night<small>Instrument black · Amber · Brass</small></button></div></div>
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
       <div class="card">
         <h3>Data connection</h3>
@@ -416,7 +593,7 @@ async function loadStation(id,quiet){
   if(!cur&&!taf&&isCan(id)){
     const[nm,nt]=await Promise.allSettled([nc('metar',id),nc('taf',id)]);
     const mm=nm.status==='fulfilled'?nm.value.filter(x=>!x.hasError):[],tt=nt.status==='fulfilled'?nt.value.filter(x=>!x.hasError):[];
-    if(mm.length||tt.length)ncRaw=`<div class="card"><h3>NAV CANADA (raw)</h3>${mm.slice(0,1).map(x=>`<div class="small muted">METAR · ${hz(ts(x.startValidity)/1000)} · ${ago(ts(x.startValidity)/1000)}</div><div class="mono pw" style="margin-bottom:10px">${esc(x.text)}</div>`).join('')}${tt.slice(0,1).map(x=>`<div class="small muted">TAF</div><div class="mono pw">${esc(x.text)}</div>`).join('')}<div class="small muted" style="margin-top:8px">NOAA feed unavailable, so this is the undecoded text.</div></div>`;
+    if(mm.length||tt.length)ncRaw=`<div class="card"><h3>NAV CANADA (raw)</h3>${mm.slice(0,1).map(x=>`<div class="small muted">METAR · ${hz(ts(x.startValidity)/1000)} · ${ago(ts(x.startValidity)/1000)}</div><div class="tty pw" style="margin:4px 0 10px">${esc(x.text)}</div>`).join('')}${tt.slice(0,1).map(x=>`<div class="small muted">TAF</div><div class="tty pw">${esc(x.text)}</div>`).join('')}<div class="small muted" style="margin-top:8px">NOAA feed unavailable, so this is the undecoded text.</div></div>`;
   }
   if(m.status==='rejected'&&t.status==='rejected'&&a.status==='rejected'&&!ncRaw){box.innerHTML=netError(m.reason);return}
   if(!cur&&!taf&&!ap&&!ncRaw){box.innerHTML=`<div class="card"><h3>${esc(id)}</h3>No data found. Check the identifier (ICAO like CYYC, KDEN).</div>`;return}
@@ -443,19 +620,59 @@ function metarCard(c,ap){
   const cat=c.fltCat||catOf(visNum(c.visib),ceilingOf(c.clouds,c.vertVis)),ceil=ceilingOf(c.clouds,c.vertVis),p=fmtPress(c.altim),spread=c.temp!=null&&c.dewp!=null?c.temp-c.dewp:null;
   const da=densAlt(c.elev,c.altim,c.temp),age=ageMin(c.obsTime);
   const wxd=decodeWx(c.wxString);
-  let t=`<div class="card"><h3>${esc(c.metarType||'METAR')} · ${zt(c.obsTime)} · <span style="${age>75?'color:var(--warn)':''}">${ago(c.obsTime)}</span></h3><div class="grid">`;
-  t+=tile('Wind',windStr(c.wdir,c.wspd,c.wgst),c.wgst&&c.wspd!=null&&c.wgst-c.wspd>=10?'gusty':'',c.wgst&&c.wgst>=25?'warn':'');
-  t+=tile('Visibility',c.visib==null?'–':esc(String(c.visib).replace('+','+'))+' SM','',cat==='IFR'||cat==='LIFR'?'bad':'');
+  let t=`<div class="card"><h3>${esc(c.metarType||'METAR')} · ${zt(c.obsTime)} · <span style="${age>75?'color:var(--warn)':''}">${ago(c.obsTime)}</span></h3>${instRow(c)}<div class="grid" style="margin-top:12px">`;
   t+=tile('Sky',esc(cloudStr(c.clouds)),ceil!=null?'Ceiling '+ceil.toLocaleString('en-CA')+' ft AGL':'No ceiling',ceil!=null&&ceil<1000?'bad':ceil!=null&&ceil<=3000?'warn':'');
   t+=tile('Weather',esc(wxd)||'None','',wxd?'warn':'');
-  t+=tile('Temp / Dew',fmtTemp(c.temp)+' / '+fmtTemp(c.dewp),spread!=null?'Spread '+Math.round(spread)+'°'+(spread<=2?' · fog/icing risk':''):'',spread!=null&&spread<=2?'warn':'');
-  t+=tile('Altimeter',p.main,p.sub);
   if(da)t+=tile('Density alt',da.da.toLocaleString('en-CA')+' ft','Pressure alt '+da.pa.toLocaleString('en-CA')+' ft · ISA '+(da.isaDev>=0?'+':'')+da.isaDev+'°C',da.da-(c.elev*3.28084)>2000?'warn':'');
   if(c.elev!=null)t+=tile('Field elev',Math.round(c.elev*3.28084).toLocaleString('en-CA')+' ft',Math.round(c.elev)+' m');
   t+=`</div>`;
   const xw=xwindHtml(c,ap);if(xw)t+=xw;
-  t+=`<div class="mono" style="margin-top:10px;padding:8px;background:#0c1424;border-radius:8px">${esc(c.rawOb||'')}</div></div>`;
+  t+=`<div class="tty"><span class="lab">${esc(c.metarType||'METAR')} · as issued</span>${esc(c.rawOb||'')}</div></div>`;
   return t;
+}
+/* =====================================================================
+   INSTRUMENTS: matte black faces, brass bezels. Needles only where they
+   show the real value (wind direction, temperature); counters elsewhere.
+   ===================================================================== */
+const IV='#EDE3CC',IB='#D2B77F';
+const pol=(r,deg)=>{const a=deg*Math.PI/180;return[60+r*Math.sin(a),60-r*Math.cos(a)]};
+const f1=n=>n.toFixed(1);
+function bezel(inner){return`<svg viewBox="0 0 120 120" role="img"><circle cx="60" cy="60" r="58" fill="url(#g-brass)"/><circle cx="60" cy="60" r="54" fill="#0d0e0e"/><circle cx="60" cy="60" r="52.5" fill="url(#g-face)"/>${inner}<circle cx="60" cy="60" r="52.5" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="1"/></svg>`}
+function windGauge(dir,spd,gst){
+  let k='';for(let i=0;i<36;i++){const big=i%3===0,[x1,y1]=pol(49,i*10),[x2,y2]=pol(big?42:46,i*10);k+=`<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${IV}" stroke-opacity="${big?.9:.55}" stroke-width="${big?1.6:1}"/>`}
+  ['N','E','S','W'].forEach((l,i)=>{const[x,y]=pol(35,i*90);k+=`<text x="${f1(x)}" y="${f1(y+4)}" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="700" font-size="12" fill="${l==='N'?IB:IV}">${l}</text>`});
+  let read='—';
+  if(spd===0){read='CALM'}
+  else if(spd!=null&&(dir==null||dir==='VRB')){read='VRB '+two(spd)}
+  else if(spd!=null){const d=+dir,[tx,ty]=pol(44,d),[bx1,by1]=pol(9,d+160),[bx2,by2]=pol(9,d-160),[rx,ry]=pol(31,d),[rx1,ry1]=pol(33.5,d+5),[rx2,ry2]=pol(33.5,d-5);
+    k+=`<polygon points="${f1(tx)},${f1(ty)} ${f1(bx1)},${f1(by1)} ${f1(bx2)},${f1(by2)}" fill="${IB}"/><polygon points="${f1(tx)},${f1(ty)} ${f1(rx1)},${f1(ry1)} ${f1(rx2)},${f1(ry2)}" fill="#C4483F"/><circle cx="60" cy="60" r="4.2" fill="url(#g-brass)"/>`;
+    read=String(d).padStart(3,'0')+'/'+two(spd)+(gst?'G'+gst:'')}
+  k+=`<rect x="31" y="70" width="58" height="17" rx="2" fill="#070808" stroke="${IB}" stroke-opacity=".45"/><text x="60" y="82.5" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="600" font-size="${read.length>8?9.5:11}" fill="${IV}">${read}</text>`;
+  return bezel(k)}
+function tempGauge(t,dw){
+  const F=S.units.temp==='F',cv=c=>c==null?null:(F?c*9/5+32:c),lo=F?-40:-40,hi=F?120:50,step=F?20:10,v=cv(t),d=cv(dw);
+  const ang=x=>-135+270*(Math.max(lo,Math.min(hi,x))-lo)/(hi-lo);let k='';
+  for(let x=lo;x<=hi;x+=step/2){const big=(x-lo)%step===0,[x1,y1]=pol(49,ang(x)),[x2,y2]=pol(big?42:46,ang(x));k+=`<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${IV}" stroke-opacity="${big?.9:.5}" stroke-width="${big?1.5:1}"/>`;
+    if(big&&((x-lo)%(step*2)===0)){const[tx,ty]=pol(33,ang(x));if(ty<70)k+=`<text x="${f1(tx)}" y="${f1(ty+3.5)}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="${IV}" fill-opacity=".85">${x}</text>`}}
+  const[z1,zy1]=pol(52,ang(F?32:0)),[z2,zy2]=pol(40,ang(F?32:0));k+=`<line x1="${f1(z1)}" y1="${f1(zy1)}" x2="${f1(z2)}" y2="${f1(zy2)}" stroke="#7FB4D8" stroke-width="1.6"/>`;
+  if(d!=null){const[a,b]=pol(51,ang(d)),[c1,c2]=pol(45,ang(d)+4),[e1,e2]=pol(45,ang(d)-4);k+=`<polygon points="${f1(a)},${f1(b)} ${f1(c1)},${f1(c2)} ${f1(e1)},${f1(e2)}" fill="#7FB4D8"/>`}
+  if(v!=null){const[tx,ty]=pol(45,ang(v)),[b1,b2]=pol(8,ang(v)+165),[b3,b4]=pol(8,ang(v)-165);k+=`<polygon points="${f1(tx)},${f1(ty)} ${f1(b1)},${f1(b2)} ${f1(b3)},${f1(b4)}" fill="${IB}"/><circle cx="60" cy="60" r="4.2" fill="url(#g-brass)"/>`}
+  const r=v==null?'—':Math.round(v)+'°'+(F?'F':'C');
+  k+=`<rect x="38" y="74" width="44" height="16" rx="2" fill="#070808" stroke="${IB}" stroke-opacity=".45"/><text x="60" y="85.8" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="600" font-size="11" fill="${IV}">${r}</text>`;
+  return bezel(k)}
+function counterGauge(label,val,unit){
+  const ch=String(val).slice(0,6).split(''),wid=ch.map(c=>c==='.'?6:12),tot=wid.reduce((a,b)=>a+b+1.5,0)-1.5;let x=60-tot/2,cells='';
+  ch.forEach((c,i)=>{const w=wid[i];if(c!=='.')cells+=`<rect x="${f1(x)}" y="49" width="${w}" height="22" rx="1.5" fill="#070808"/><rect x="${f1(x)}" y="59.6" width="${w}" height=".8" fill="#000" opacity=".8"/>`;
+    cells+=`<text x="${f1(x+w/2)}" y="66" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="600" font-size="${c==='.'?14:15}" fill="${IV}">${esc(c)}</text>`;x+=w+1.5});
+  const k=`<text x="60" y="38" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="600" font-size="10.5" letter-spacing="1.6" fill="${IV}" fill-opacity=".8">${label}</text><rect x="${f1(60-tot/2-4)}" y="46" width="${f1(tot+8)}" height="28" rx="3" fill="none" stroke="${IB}" stroke-opacity=".5"/>${cells}<text x="60" y="90" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="600" font-size="10.5" letter-spacing="1.6" fill="${IB}">${unit}</text>`;
+  return bezel(k)}
+function instRow(c){
+  const cat=c.fltCat||catOf(visNum(c.visib),ceilingOf(c.clouds,c.vertVis)),spread=c.temp!=null&&c.dewp!=null?c.temp-c.dewp:null,p=fmtPress(c.altim);
+  const gusty=c.wgst&&c.wspd!=null&&c.wgst-c.wspd>=10,windCap=c.wspd==null?'Wind not reported':c.wspd===0?'Wind calm':(c.wdir==null||c.wdir==='VRB'?'Variable':'From '+String(c.wdir).padStart(3,'0')+'° true')+' · '+c.wspd+' kt'+(c.wgst?' gust '+c.wgst:'')+(gusty?' · gusty':'');
+  const vs=c.visib==null?'—':String(c.visib).replace(/\s+/,' ');
+  const altV=c.altim==null?'—':S.units.p==='hPa'?String(Math.round(c.altim)):hpa2in(c.altim).toFixed(2),altU=S.units.p==='hPa'?'HPA':'IN HG';
+  const inst=(svg,cap,cls)=>`<div class="inst ${cls||''}">${svg}<div class="cap">${cap}</div></div>`;
+  return`<div class="inst-row">${inst(windGauge(c.wdir,c.wspd,c.wgst),esc(windCap),c.wgst&&c.wgst>=25?'warn':'')}${inst(counterGauge('VISIBILITY',vs,'STATUTE MI'),cat?'Category '+cat:'',cat==='IFR'||cat==='LIFR'?'bad':'')}${inst(tempGauge(c.temp,c.dewp),'Dew '+fmtTemp(c.dewp)+(spread!=null?' · spread '+Math.round(spread)+'°'+(spread<=2?' · fog/icing risk':''):''),spread!=null&&spread<=2?'warn':'')}${inst(counterGauge('ALTIMETER',altV,altU),esc(p.sub))}</div>`;
 }
 function declOf(ap){if(!ap)return null;const k=Object.keys(ap).find(x=>/dec/i.test(x));if(!k||ap[k]==null)return null;const m=String(ap[k]).match(/(\d+(?:\.\d+)?)\s*([EW])?/i);if(!m)return null;const v=parseFloat(m[1]);return(m[2]||'E').toUpperCase()==='W'?-v:v}
 function rwyIds(ap){if(!ap)return[];const r=ap.runways||ap.rwys||[];if(!Array.isArray(r))return[];return r.map(x=>typeof x==='string'?x:(x.id||x.runway||x.rwyId||x.name)).filter(Boolean)}
@@ -486,7 +703,7 @@ function tafCard(t){
     if(f.wshearSpd)parts.push('LLWS '+f.wshearHgt+' ft '+f.wshearDir+'°/'+f.wshearSpd+' kt');
     h+=`<div class="per"><div class="bar ${cat||''}"></div><div><div class="t">${esc(lab)} · ${when} ${chip(cat)}</div><div class="small">${esc(parts.join(' · '))}</div></div></div>`;
   }
-  h+=`<details style="margin-top:6px"><summary class="muted small">Raw TAF</summary><div class="mono" style="margin-top:6px">${esc(t.rawTAF||'')}</div></details></div>`;
+  h+=`<div class="tty pw"><span class="lab">TAF · as issued</span>${esc((t.rawTAF||'').replace(/\s+(?=(FM\d{6}|BECMG|TEMPO|PROB\d{2}|RMK))/g,'\n'))}</div></div>`;
   return h;
 }
 function airportCard(ap){
@@ -584,7 +801,7 @@ async function loadNotams(id){
     const row=n=>`<details class="nt"><summary><b>${esc(idOf(n.t))}</b> ${isClose(n.t)?'<span class="chip IFR">CLSD / U/S</span> ':''}${isRsc(n.t)?'<span class="chip MVFR">RSC</span> ':''}<span class="muted small">${n.e?'until '+zt(n.e/1000):'no end time'}</span></summary><div class="mono pw" style="margin-top:6px">${esc(n.t)}</div></details>`;
     const rest=items.filter(n=>n!==rsc),closures=rest.filter(n=>isClose(n.t)),others=rest.filter(n=>!isClose(n.t));
     box.innerHTML=`<h3>NOTAMs · ${items.length} active · NAV CANADA</h3>`+
-      (rsc?`<div class="small muted">Latest runway surface report · ${ago(rsc.s/1000)}</div><div class="mono pw" style="margin:4px 0 10px;padding:8px;background:#0c1424;border-radius:8px">${esc(rsc.t)}</div>`:'')+
+      (rsc?`<div class="small muted">Latest runway surface report · ${ago(rsc.s/1000)}</div><div class="tty pw" style="margin:4px 0 10px">${esc(rsc.t)}</div>`:'')+
       closures.map(row).join('')+others.slice(0,8).map(row).join('')+
       (others.length>8?`<details class="nt"><summary class="muted small">Show ${others.length-8} more</summary>${others.slice(8).map(row).join('')}</details>`:'')+
       `<div class="muted small" style="margin-top:8px">Check the full NOTAM package with NAV CANADA before flight.</div>`;
@@ -630,7 +847,7 @@ async function briefRoute(){
     const endCard=(id,label)=>{const m=latestM[id],t=tafs[id],c=catM(m),tw=t?tafWorst(t,now,now+6*3600):'';
       return`<div class="card"><div class="title"><h2 style="font-size:18px">${esc(id)}</h2>${chip(c)}<span class="muted small">${label}</span><span class="sp"></span><button class="btn sm" onclick="openStation('${esc(id)}')">Full</button></div>
       ${m?`<div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(m.visib??'–')} SM · ${esc(cloudStr(m.clouds))}${m.wxString?' · '+esc(decodeWx(m.wxString)):''} · ${ago(m.obsTime)}</div><div class="mono muted" style="margin-top:4px">${esc(m.rawOb||'')}</div>`:'<div class="muted small">No METAR</div>'}
-      ${t?`<div class="small" style="margin-top:8px">TAF, next 6 h worst: ${chip(tw)||'<span class="muted">n/a</span>'}</div><details><summary class="muted small">Raw TAF</summary><div class="mono" style="margin-top:4px">${esc(t.rawTAF||'')}</div></details>`:'<div class="muted small" style="margin-top:6px">No TAF</div>'}</div>`};
+      ${t?`<div class="small" style="margin-top:8px">TAF, next 6 h worst: ${chip(tw)||'<span class="muted">n/a</span>'}</div><details><summary class="muted small">Raw TAF</summary><div class="tty pw">${esc((t.rawTAF||'').replace(/\s+(?=(FM\d{6}|BECMG|TEMPO|PROB\d{2}|RMK))/g,'\n'))}</div></details>`:'<div class="muted small" style="margin-top:6px">No TAF</div>'}</div>`};
     const strip=[{id:ids[0],m:latestM[ids[0]]},...enroute.map(x=>({id:x.m.icaoId,m:x.m})),{id:ids[ids.length-1],m:latestM[ids[ids.length-1]]}];
     let h=`<div class="card"><h3>${esc(ids.join(' → '))} · ${Math.round(total)} NM · ±${W} NM</h3><div style="display:flex;gap:3px;margin:6px 0">${strip.map(x=>`<div title="${esc(x.id)}" style="flex:1;height:10px;border-radius:3px;background:${CATCOL[catM(x.m)]||'#5b6b8c'}"></div>`).join('')}</div>
       <div class="small muted">${enroute.length} reporting stations en route · ${pireps.length} PIREPs · ${sig.length} SIGMETs near the route</div></div>`;
@@ -922,6 +1139,63 @@ function initMore(){
   $('#autoRef').onchange=e=>{S.auto=e.target.checked;LS.set('auto',S.auto)};
 }
 
+
+/* =====================================================================
+   THEME + DASHBOARD
+   ===================================================================== */
+function setTheme(t){t=t==='night'?'night':'day';document.documentElement.dataset.theme=t;LS.set('theme',t);
+  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='night'?'#101213':'#172B3A';
+  const u=$('#themeBtn use');if(u)u.setAttribute('href',t==='night'?'#i-sun':'#i-moon');
+  $$('[data-theme-pick]').forEach(b=>b.classList.toggle('on',b.dataset.themePick===t))}
+setTheme(LS.get('theme','day'));
+$('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='night'?'day':'night');
+$$('[data-theme-pick]').forEach(b=>b.onclick=()=>setTheme(b.dataset.themePick));
+$('#brandHome').onclick=e=>{e.preventDefault();showSection('home')};
+$('#profileBtn').onclick=()=>{showTab('more');setTimeout(()=>{const c=$('#syncCard');if(c)c.scrollIntoView({block:'start',behavior:'smooth'})},50)};
+
+/* next flight from the Schedule's saved data (read-only) */
+function nextSched(){
+  const items=LS.get('sched',[]),now=Date.now();let best=null,bt=Infinity;
+  for(const x of items){if(!x||!x.from||!x.to||!x.date||!x.dep||x.allDay)continue;
+    let t;if(x.lt){const[y,m,d]=x.date.split('-').map(Number);t=new Date(y,m-1,d,+x.dep.slice(0,2),+x.dep.slice(2)).getTime()}else t=Date.parse(x.date+'T00:00:00Z')+(+x.dep.slice(0,2)*60+ +x.dep.slice(2))*60000;
+    if(t>now-15*60000&&t<bt){bt=t;best={...x,t}}}
+  return best}
+const flapHTML=s=>`<span class="flap">${String(s).toUpperCase().split('').map(c=>`<i>${esc(c)}</i>`).join('')}</span>`;
+let dashSeq=0;
+async function renderDash(){
+  const body=$('#dashBody');if(!body)return;const seq=++dashSeq;
+  const nx=nextSched(),id=S.cur||'CYYC';
+  let nf;
+  if(nx){const m=Math.round((nx.t-Date.now())/60000),hh=Math.floor(m/60),when=m<0?'departed '+(-m)+' min ago':hh>=48?'in '+Math.round(hh/24)+' days':'in '+hh+' h '+two(Math.max(0,m)%60)+' min';
+    nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flapHTML(nx.from)}<span class="flap-sep">✈</span>${flapHTML(nx.to)}${nx.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(nx.fno)}</span>`:''}</div>
+      <div class="tm" style="margin-top:8px">${esc(nx.date)} · ${nx.lt?nx.dep.slice(0,2)+':'+nx.dep.slice(2)+' local':nx.dep+'Z'} · ${when}</div>
+      <div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dRoute">Route brief</button><button class="btn sm" data-dst="${esc(nx.from)}">${esc(nx.from)}</button><button class="btn sm" data-dst="${esc(nx.to)}">${esc(nx.to)}</button></div></div>`}
+  else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
+  body.innerHTML=`<div class="card" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
+    ${nf}
+    <div class="card wide"><h3>Favourites board</h3><div id="dFav" class="fboard small muted">Loading…</div></div>
+    <div class="card wide" id="dAlertCard" style="display:none"><h3>Recent alerts</h3><div id="dAlerts"></div></div>`;
+  if(nx)$('#dRoute').onclick=()=>window.openRoute&&window.openRoute(nx.from+' '+nx.to,'');
+  if($('#dSched'))$('#dSched').onclick=()=>showSection('sched');
+  $$('#dashBody [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst));
+  /* station */
+  aw('metar',{ids:id,hours:2}).then(d=>{if(seq!==dashSeq)return;const m=(Array.isArray(d)?d:[]).sort((a,b)=>b.obsTime-a.obsTime)[0];const el=$('#dStn');if(!el)return;
+    if(!m){el.innerHTML='No current METAR for '+esc(id)+'.';return}
+    const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));
+    el.className='';el.innerHTML=`<div class="title" style="margin-bottom:10px"><h2>${esc(m.icaoId)}</h2>${chip(cat)}<span class="sp"></span><span class="small muted mono">${zt(m.obsTime)} · ${ago(m.obsTime)}</span></div><div class="small muted" style="margin:-6px 0 10px">${esc(m.name||'')}</div>${instRow(m)}<div class="tty"><span class="lab">METAR · as issued</span>${esc(m.rawOb||'')}</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dFull">Full briefing</button></div>`;
+    $('#dFull').onclick=()=>openStation(m.icaoId)}).catch(e=>{const el=$('#dStn');if(el)el.innerHTML=netError(e)});
+  /* favourites */
+  if(!S.favs.length){$('#dFav').innerHTML='Add airports in Weather → Favorites.'}
+  else aw('metar',{ids:S.favs.join(',')}).then(d=>{if(seq!==dashSeq)return;const by={};for(const m of d)if(!by[m.icaoId]||m.obsTime>by[m.icaoId].obsTime)by[m.icaoId]=m;
+    const el=$('#dFav');el.className='fboard';el.innerHTML=S.favs.map(f=>{const m=by[f],c=m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
+      return`<button data-dst="${esc(f)}" style="border-left:5px solid ${CATCOL[c]||'var(--line)'}"><b>${esc(f)}</b><span>${m?esc((m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+two(m.wspd)+(m.wgst?'G'+m.wgst:''):'—')+' · '+(m.visib??'–')+'SM'):'no METAR'}</span><span>${c||''}</span></button>`}).join('');
+    $$('#dFav [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst))}).catch(()=>{$('#dFav').textContent='Favourites unavailable.'});
+  /* alerts (only when signed in on the hosted app) */
+  if(location.protocol==='https:')fetch('/api/alerts?limit=3',{credentials:'same-origin',redirect:'manual'}).then(r=>r.ok?r.json():null).then(j=>{if(seq!==dashSeq||!j||!j.alerts||!j.alerts.length)return;
+    $('#dAlertCard').style.display='';$('#dAlerts').innerHTML=j.alerts.map(a=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(a.title)}</b> <span class="small muted">${new Date(a.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><div class="small pw">${esc(a.body)}</div></div>`).join('')}).catch(()=>{});
+}
+
 /* =====================================================================
    NAV / BOOT
    ===================================================================== */
@@ -937,6 +1211,7 @@ function showTab(t){
   $('#subnav').classList.toggle('hidden',sec!=='wx');
   $('#gear').style.opacity=t==='more'?1:.75;
   if(t==='sched'&&typeof schRender==='function')schRender();
+  if(t==='home')renderDash();
   if(t==='map'){initMap();if(M.map){setTimeout(()=>M.map.invalidateSize(),30);applyLayersLight()}}
   if(t==='traffic'){initTraffic();if(T.map){setTimeout(()=>{T.map.invalidateSize();pollTraffic()},30)}}
   else{clearTimeout(T.timer)}
@@ -1386,17 +1661,18 @@ const schStart=x=>{if(x.allDay)return dms(x.date);const mins=x.dep?+x.dep.slice(
   if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);return new Date(y,mo-1,d,0,mins).getTime()} /* FLICA local times */
   return dms(x.date)+mins*60000};
 const hm2=t=>t?t.slice(0,2)+':'+t.slice(2):'';
+const flap=s=>`<span class="flap">${String(s).toUpperCase().split('').map(c=>`<i>${esc(c)}</i>`).join('')}</span>`;
 function schSort(){SCH.items.sort((a,b)=>schStart(a)-schStart(b))}
 const hhmmLocal=ms=>{const d=new Date(ms);return two(d.getHours())+':'+two(d.getMinutes())};
 function schRow(x){
   const st=schStart(x),dur=x.dep&&x.arr?minsBetween(x.dep,x.arr):null;
-  const route=x.from||x.to?`${esc(x.from||'?')} → ${esc(x.to||'?')}`:esc(x.title||'Event');
+  const route=x.from||x.to?`${flap(x.from||'?')}<span class="flap-sep">✈</span>${flap(x.to||'?')}`:`<span style="font:600 16px var(--f-head);letter-spacing:1.5px;text-transform:uppercase">${esc(x.title||'Event')}</span>`;
   const times=x.allDay?'All day':x.lt?`${hm2(x.dep)}${x.arr?'–'+hm2(x.arr):''} local${dur?' · '+fmtDur(dur/60)+' h':''}`:x.dep?`${x.dep}Z${x.arr?'–'+x.arr+'Z':''} <span class="muted">(${hhmmLocal(st)} local)</span>${dur?' · '+fmtDur(dur/60)+' h':''}`:'';
   const isFlight=!!(x.from&&x.to);
-  return`<div class="sch" data-id="${esc(x.id)}"><div class="h"><b style="font-size:15px">${route}</b>${x.fno?`<span class="muted">${esc(x.fno)}</span>`:''}${x.dh?'<span class="chip MVFR">DH</span>':''}${x.trip?`<span class="chip">${esc(x.trip)}</span>`:''}<span style="flex:1"></span><button class="btn sm" data-sdel="${esc(x.id)}">✕</button></div>
-  <div class="small">${times}${x.report?` · report ${esc(x.report)}Z`:''}</div>
+  return`<div class="sch" data-id="${esc(x.id)}"><div class="h">${route}${x.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(x.fno)}</span>`:''}${x.dh?'<span class="chip MVFR">DH</span>':''}${x.trip?`<span class="chip">${esc(x.trip)}</span>`:''}<span style="flex:1"></span><button class="btn sm" data-sdel="${esc(x.id)}">✕</button></div>
+  <div class="small tm" style="font-size:13px;margin-top:4px">${times}${x.report?` · report ${x.lt?hm2(x.report)+' local':esc(x.report)+'Z'}`:''}</div>
   ${x.title&&isFlight?`<div class="small muted">${esc(x.title)}</div>`:''}${x.notes?`<div class="small muted">${esc(x.notes)}</div>`:''}
-  ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm" data-swx="${esc(x.from)}">☁️ ${esc(x.from)}</button><button class="btn sm" data-swx="${esc(x.to)}">☁️ ${esc(x.to)}</button></div>`:''}</div>`;
+  ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm" data-swx="${esc(x.from)}">${esc(x.from)} weather</button><button class="btn sm" data-swx="${esc(x.to)}">${esc(x.to)} weather</button></div>`:''}</div>`;
 }
 function schRender(){
   const v=$('#schView');if(!v)return;
@@ -1404,15 +1680,15 @@ function schRender(){
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
   let h='';
-  if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card" style="border-color:var(--acc)"><h3>Next flight</h3><div style="font-size:20px;font-weight:800">${esc(next.from)} → ${esc(next.to||'?')} <span class="muted" style="font-size:15px">${esc(next.fno||'')}</span></div><div class="small">${fmtD(next.date)} · ${next.dep}Z (${hhmmLocal(schStart(next))} local) · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">🧭 Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">☁️ ${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">☁️ ${esc(next.to)} weather</button>`:''}</div></div>`}
+  if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':next.dep+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
   h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">✈ Import from FLICA</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
   if(SCH.flica)h+=flicaWizardHTML();
   if(SCH.adding)h+=schFormHTML();
   if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or import a calendar file (.ics) exported from your crew scheduling app or calendar.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
   let day='';
-  if(up.length){h+='<div class="card">';for(const x of up){if(x.date!==day){day=x.date;const d=new Date(dms(day));h+=`<div class="schday">${day===todayUTC()?'Today · ':''}${'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[d.getUTCDay()]} ${fmtD(day)}</div>`}h+=schRow(x)}h+='</div>'}
+  if(up.length){h+='<div class="card board">';for(const x of up){if(x.date!==day){day=x.date;const d=new Date(dms(day));h+=`<div class="schday">${day===todayUTC()?'Today · ':''}${'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[d.getUTCDay()]} ${fmtD(day)}</div>`}h+=schRow(x)}h+='</div>'}
   else if(SCH.items.length)h+='<div class="card muted">Nothing upcoming.</div>';
-  if(past.length)h+=`<div class="card"><details ${SCH.showPast?'open':''} id="schPast"><summary class="muted small">Past (${past.length})</summary>${past.slice(0,60).map(schRow).join('')}</details></div>`;
+  if(past.length)h+=`<div class="card board"><details ${SCH.showPast?'open':''} id="schPast"><summary class="muted small">Past (${past.length})</summary>${past.slice(0,60).map(schRow).join('')}</details></div>`;
   if(SCH.items.length)h+=`<button class="btn danger" id="schClear" style="width:100%;margin-top:4px">Clear schedule</button>`;
   h+='<div style="height:40px"></div>';
   v.innerHTML=h;
@@ -1602,7 +1878,7 @@ $('#flicaFile').onchange=async e=>{
 };
 
 $('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>icsImport(String(r.result));r.readAsText(f)};
-const sec0=LS.get('sec','wx');if(sec0&&!['wx','more'].includes(sec0))showSection(sec0);else if(S.wxSub&&S.wxSub!=='wx')showTab(S.wxSub);
+const sec0=LS.get('sec','home');if(sec0==='wx')showTab(S.wxSub||'wx');else showSection(sec0==='more'?'home':(sec0||'home'));
 
 })();
 </script>
