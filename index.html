@@ -302,6 +302,17 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .rvr-tbl th{font:600 11px var(--f-head);letter-spacing:1.2px;text-align:left;color:var(--mut);padding:4px 6px;border-bottom:1px solid var(--rule)}
 .rvr-tbl td{padding:5px 6px;border-bottom:1px solid var(--rule)}
 .rvr-tbl td.warn{color:var(--warn);font-weight:600}.rvr-tbl td.bad{color:var(--IFR);font-weight:700}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dgrid>div,.dcount{border:1px solid rgba(185,154,88,.3);border-radius:var(--r-sm);padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.dgrid .lab,.dcount .lab{font:600 11px var(--f-head);letter-spacing:1.4px;text-transform:uppercase;color:var(--brass-lt)}
+.dgrid b{font:600 22px var(--f-mono)}.dgrid .small{opacity:.8}
+.dgrid .warn{border-color:var(--warn)}.dgrid .warn b{color:var(--warn)}.dgrid .bad{border-color:var(--IFR)}.dgrid .bad b{color:var(--IFR)}
+.dcount{margin-bottom:8px;align-items:flex-start}.dcount b{font:600 34px var(--f-mono);letter-spacing:2px}.dcount.warn b{color:var(--warn)}
+.dleg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto auto;gap:5px;align-items:center;margin-top:6px}
+.dleg input:not([type=checkbox]){min-width:0;padding:8px 4px;font:500 14px var(--f-mono);text-align:center;letter-spacing:0}
+.dleg.hd{margin-top:8px}.dleg.hd span{font:600 11px var(--f-head);letter-spacing:1.2px;text-transform:uppercase;color:var(--mut);text-align:center}
+.dleg .btn.sm{padding:6px 8px}
+@media(min-width:700px){.dgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -1217,11 +1228,12 @@ async function renderDash(){
       <div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dRoute">Route brief</button><button class="btn sm" data-dst="${esc(nx.from)}">${esc(nx.from)}</button><button class="btn sm" data-dst="${esc(nx.to)}">${esc(nx.to)}</button></div></div>`}
   else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
   body.innerHTML=`<div class="card" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
-    ${nf}
+    ${window.dutyDashHTML?window.dutyDashHTML():''}${nf}
     <div class="card wide"><h3>Favourites board</h3><div id="dFav" class="fboard small muted">Loading…</div></div>
     <div class="card wide" id="dAlertCard" style="display:none"><h3>Recent alerts</h3><div id="dAlerts"></div></div>`;
   if(nx)$('#dRoute').onclick=()=>window.openRoute&&window.openRoute(nx.from+' '+nx.to,'');
   if($('#dSched'))$('#dSched').onclick=()=>showSection('sched');
+  if($('#dDuty'))$('#dDuty').onclick=()=>window.openDuty();
   $$('#dashBody [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst));
   /* station */
   aw('metar',{ids:id,hours:2}).then(d=>{if(seq!==dashSeq)return;const m=(Array.isArray(d)?d:[]).sort((a,b)=>b.obsTime-a.obsTime)[0];const el=$('#dStn');if(!el)return;
@@ -1699,7 +1711,7 @@ function parseDate(v){const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);re
 /* =====================================================================
    SCHEDULE - upcoming flights; manual entry or .ics calendar import
    ===================================================================== */
-const SCH={items:LS.get('sched',[]),showPast:false,adding:false,armed:null};
+const SCH={items:LS.get('sched',[]),showPast:false,adding:false,armed:null,view:'board'};
 const schSave=()=>{try{localStorage.setItem('gfw_sched',JSON.stringify(SCH.items));return true}catch(e){toast('Storage full');return false}};
 const schStart=x=>{if(x.allDay)return dms(x.date);const mins=x.dep?+x.dep.slice(0,2)*60+ +x.dep.slice(2):0;
   if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);return new Date(y,mo-1,d,0,mins).getTime()} /* FLICA local times */
@@ -1723,7 +1735,9 @@ function schRender(){
   const now=Date.now(),dayStart=dms(todayUTC());
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
-  let h='';
+  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="board" class="chipb ${SCH.view!=='duty'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button></div>`;
+  if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
+  let h=seg;
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':next.dep+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
   h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">✈ Import from FLICA</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
   if(SCH.flica)h+=flicaWizardHTML();
@@ -1736,6 +1750,7 @@ function schRender(){
   if(SCH.items.length)h+=`<button class="btn danger" id="schClear" style="width:100%;margin-top:4px">Clear schedule</button>`;
   h+='<div style="height:40px"></div>';
   v.innerHTML=h;
+  $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
   $('#schAdd').onclick=()=>{SCH.adding=!SCH.adding;schRender()};
   $('#schFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};
   if(SCH.flica)flicaWire();
@@ -1761,6 +1776,144 @@ function schFormWire(){
     SCH.items.push(x);schSort();schSave();const more=$('#sfMore').checked;SCH.adding=more;schRender();
     if(more){$('#sf_date').value=date;$('#sf_from').value=x.to;$('#sfMore').checked=true;$('#sf_fno').focus()}toast('Added')};
 }
+/* =====================================================================
+   DUTY - CARs Part VII Division III flight duty period calculator
+   Uses Schedule legs (read only). Never touches the logbook.
+   ===================================================================== */
+const DUTY_TZ=[['America/Vancouver','Pacific'],['America/Edmonton','Mountain'],['America/Regina','Saskatchewan'],['America/Winnipeg','Central'],['America/Toronto','Eastern'],['America/Halifax','Atlantic'],['America/St_Johns','Newfoundland']];
+const DSET=Object.assign({homeTz:'America/Edmonton',homeAp:'CYYC',reportMin:60,releaseMin:15},LS.get('dutyset',{}));
+const dSaveSet=()=>LS.set('dutyset',DSET);
+const tzFmt={};
+const tzParts=(ms,tz)=>{const f=tzFmt[tz]||(tzFmt[tz]=new Intl.DateTimeFormat('en-CA',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',weekday:'short'}));const p={};f.formatToParts(new Date(ms)).forEach(x=>p[x.type]=x.value);p.hour=String(+p.hour%24).padStart(2,'0');return p};
+const tzOff=(ms,tz)=>{const p=tzParts(ms,tz);return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute)-Math.floor(ms/60000)*60000};
+const zoned=(date,hhmm,tz)=>{const g=Date.UTC(+date.slice(0,4),+date.slice(5,7)-1,+date.slice(8,10),+hhmm.slice(0,2),+hhmm.slice(2,4));let ms=g-tzOff(g,tz);return g-tzOff(ms,tz)};
+const lhm=(ms,tz)=>{const p=tzParts(ms,tz);return p.hour+':'+p.minute};
+const ldate=(ms,tz)=>{const p=tzParts(ms,tz);return`${p.year}-${p.month}-${p.day}`};
+const zhm=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'};
+const tzAbbr=(tz,ms)=>{try{return(new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'short'}).formatToParts(new Date(ms||Date.now())).find(x=>x.type==='timeZoneName')||{}).value||''}catch(e){return''}};
+const fHM=m=>{const s=m<0?'−':'';m=Math.abs(Math.round(m));return s+Math.floor(m/60)+':'+two(m%60)};
+const both=(ms,tz)=>`${lhm(ms,tz)} ${tzAbbr(tz,ms)} <span class="muted">(${zhm(ms)})</span>`;
+const T700=[{max:30,cols:[11,17],sub:'(2)',name:'average flight under 30 min'},{max:50,cols:[7,11],sub:'(3)',name:'average flight 30–49 min'},{max:Infinity,cols:[4,6],sub:'(4)',name:'average flight 50 min or more'}];
+const ROWS=[[0,4,9,'00:00–03:59'],[4,5,10,'04:00–04:59'],[5,6,11,'05:00–05:59'],[6,7,12,'06:00–06:59'],[7,13,13,'07:00–12:59'],[13,17,12.5,'13:00–16:59'],[17,22,12,'17:00–21:59'],[22,23,11,'22:00–22:59'],[23,24,10,'23:00–23:59']];
+const AUG={'1:3':14,'1:2':15,'1:1':15,'2:3':15.25,'2:2':16.5,'2:1':18};
+function dutyMaxFor(avg,n,hr){const t=T700.find(t=>avg<t.max),row=ROWS.find(x=>hr>=x[0]&&hr<x[1]),ci=n<=t.cols[0]?0:n<=t.cols[1]?1:2;return{t,row,ci,max:Math.max(9,row[2]-ci)}}
+/* group schedule flight legs into duty days: a gap of 9 h or more starts a new duty */
+function dutyGroups(){
+  const legs=SCH.items.filter(x=>x.from&&x.to&&x.dep&&!x.allDay).map(x=>{const off=schStart(x),m=x.arr?minsBetween(x.dep,x.arr):null;return{x,off,on:m!=null?off+m*60000:null}}).sort((a,b)=>a.off-b.off);
+  const g=[];for(const l of legs){const cur=g[g.length-1],pe=cur&&(cur[cur.length-1].on||cur[cur.length-1].off);if(cur&&l.off-pe<9*3600e3)cur.push(l);else g.push([l])}
+  return g}
+function reportOf(f){const x=f.x;if(!x.report)return{ms:f.off-DSET.reportMin*60000,src:'default'};
+  let ms;if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);ms=new Date(y,mo-1,d,+x.report.slice(0,2),+x.report.slice(2)).getTime()}else ms=dms(x.date)+(+x.report.slice(0,2)*60+ +x.report.slice(2))*60000;
+  if(ms>f.off)ms-=864e5;return{ms,src:'schedule'}}
+function dutyFromGroup(gr){const r=reportOf(gr[0]);return{key:gr[0].x.id,report:r.ms,reportSrc:r.src,legs:gr.map(l=>({from:l.x.from,to:l.x.to,fno:l.x.fno||'',off:l.off,on:l.on,pos:!!l.x.dh})),aug:0,fac:'1',split:null,accTz:null}}
+function dutyCalc(d){
+  const tz=d.accTz||DSET.homeTz,fl=d.legs.filter(l=>!l.pos),n=fl.length,r={tz,n,pos:d.legs.length-n,notes:[]};
+  if(!n){r.none=true;return r}
+  const durs=fl.filter(l=>l.on&&l.on>l.off).map(l=>(l.on-l.off)/60000);
+  if(durs.length<n){r.noTimes=true;return r}
+  r.avg=durs.reduce((a,b)=>a+b,0)/n;
+  const hr=+tzParts(d.report,tz).hour,m=dutyMaxFor(r.avg,n,hr);Object.assign(r,m);
+  r.colLbl=[`1–${m.t.cols[0]}`,`${m.t.cols[0]+1}–${m.t.cols[1]}`,`${m.t.cols[1]+1} or more`][m.ci];
+  r.base=m.max;r.basis='§700.28'+m.t.sub;
+  if(d.aug){const v=AUG[d.aug+':'+d.fac];if(n<=3){r.max=v;r.basis='§700.60(1)';r.notes.push(`Augmented: ${d.aug} additional pilot${d.aug>1?'s':''} with class ${d.fac} rest gives ${v} h. In-flight rest conditions in §700.60(2) must be met.`)}else r.notes.push('Augmented limits only apply with 3 or fewer flights (§700.60(2)), so the standard table is used.')}
+  r.ext=0;
+  if(d.split&&d.split.s&&d.split.e&&d.split.e>d.split.s){const brk=(d.split.e-d.split.s)/60000;
+    if(brk>=60){let night=0,tot=0;for(let t=d.split.s;t<d.split.e;t+=5*60000){tot++;if(+tzParts(t,tz).hour<6)night++}
+      const eff=brk-45,fN=night/tot;r.ext=Math.round(eff*fN+eff*(1-fN)*.5);r.brk=brk;
+      r.notes.push(`Split duty (§700.50): ${fHM(brk)} break, less 45 min = ${fHM(eff)}; credited at 100% between 00:00–05:59 and 50% otherwise = +${fHM(r.ext)}. Needs suitable accommodation; night extensions are limited to 3 consecutive nights.`)}
+    else r.notes.push('Split duty needs a break of at least 60 consecutive minutes (§700.50), so no extension.')}
+  r.limitEnd=d.report+(r.max*60+r.ext)*60000;
+  const lastF=fl[fl.length-1];r.end=lastF.on;r.fdp=(r.end-d.report)/60000;r.margin=(r.limitEnd-r.end)/60000;r.latestOff=r.limitEnd-(lastF.on-lastF.off);r.lastF=lastF;
+  r.uoc=d.aug?(n===1?3:2):2;
+  for(let t=d.report;t<r.end;t+=15*60000){const h=+tzParts(t,tz).hour;if(h>=2&&h<6){r.night=true;break}}
+  const lastAll=d.legs[d.legs.length-1];r.release=(lastAll.on||lastAll.off)+DSET.releaseMin*60000;r.home=lastAll.to===DSET.homeAp;r.restH=r.home?12:10;r.nextReport=r.release+r.restH*3600e3;
+  return r}
+/* live state shared by the Duty view and the Dashboard */
+function dutyCurrent(){const now=Date.now();for(const g of dutyGroups()){const d=dutyFromGroup(g),r=dutyCalc(d);if(r.none||r.noTimes)continue;if(d.report-18*3600e3<=now&&r.end>=now)return{d,r}}return null}
+const D={sel:null,cur:null,manual:null};
+function dutyLoad(key){
+  if(key==='manual'){if(!D.manual){const tz=DSET.homeTz,date=ldate(Date.now(),tz);const rep=zoned(date,'0600',tz);D.manual={key:'manual',report:rep,reportSrc:'manual',legs:[{from:DSET.homeAp,to:'',fno:'',off:rep+60*60000,on:rep+150*60000,pos:false}],aug:0,fac:'1',split:null,accTz:null}}D.cur=D.manual}
+  else{const g=dutyGroups().find(g=>g[0].x.id===key);D.cur=g?dutyFromGroup(g):null}
+  D.sel=key}
+function dutyRender(v){
+  const groups=dutyGroups(),now=Date.now(),tz0=DSET.homeTz;
+  const live=groups.filter(g=>{const l=g[g.length-1];return(l.on||l.off)>now-6*3600e3}).slice(0,12);
+  if(!D.sel||(D.sel!=='manual'&&!live.some(g=>g[0].x.id===D.sel))){const c=dutyCurrent();dutyLoad(c?c.d.key:live[0]?live[0][0].x.id:'manual')}
+  else if(!D.cur)dutyLoad(D.sel);
+  const d=D.cur,tz=d.accTz||tz0,r=dutyCalc(d);
+  let h=`<div class="card"><h3>Duty day</h3><div class="chips" style="display:flex;gap:6px;flex-wrap:wrap">`+live.map(g=>{const f=g[0],l=g[g.length-1],p=tzParts(f.off,tz0);return`<button class="btn sm ${D.sel===f.x.id?'pri':''}" data-dsel="${esc(f.x.id)}">${p.weekday} ${+p.day} · ${esc(f.x.from)}→${esc(l.x.to)}${g.length>1?' · '+g.length+' legs':''}</button>`}).join('')+`<button class="btn sm ${D.sel==='manual'?'pri':''}" data-dsel="manual">Manual</button></div>`;
+  if(!live.length)h+=`<div class="small muted" style="margin-top:6px">No upcoming flights in your Schedule, so you're in manual mode. Imported or added flights show up here automatically.</div>`;
+  h+=`</div>`;
+  /* result */
+  h+=`<div class="card board" id="dutyRes">`+dutyResultHTML(d,r)+`</div>`;
+  /* editor */
+  const ed=d.key==='manual'||true,date=ldate(d.report,tz0);
+  h+=`<div class="card"><h3>Legs · times in ${esc(tzAbbr(tz0,d.report))}</h3>
+    <div class="fg c3"><div><label>Duty date</label><input type="date" id="du_date" value="${date}"></div><div><label>Report</label><input id="du_rep" inputmode="numeric" value="${lhm(d.report,tz0).replace(':','')}"></div><div><label>&nbsp;</label><div class="small muted" style="padding-top:8px">${d.reportSrc==='default'?`Estimated: ${DSET.reportMin} min before first departure`:d.reportSrc==='schedule'?'From your schedule':'Entered'}</div></div></div>
+    <div class="dlegs"><div class="dleg hd"><span>From</span><span>To</span><span>Off</span><span>On</span><span>DH</span><span></span></div>`+d.legs.map((l,i)=>`<div class="dleg" data-i="${i}"><input data-k="from" value="${esc(l.from)}" placeholder="From" autocapitalize="characters"><input data-k="to" value="${esc(l.to)}" placeholder="To" autocapitalize="characters"><input data-k="off" inputmode="numeric" value="${lhm(l.off,tz0).replace(':','')}" placeholder="Off"><input data-k="on" inputmode="numeric" value="${l.on?lhm(l.on,tz0).replace(':',''):''}" placeholder="On"><input type="checkbox" data-k="pos" title="Positioning / deadhead" ${l.pos?'checked':''} style="width:auto;justify-self:center"><button class="btn sm" data-ddel="${i}">✕</button></div>`).join('')+`</div>
+    <div class="btnrow" style="margin-top:8px"><button class="btn sm" id="duAdd">+ Leg</button>${d.key!=='manual'?'<span class="small muted" style="align-self:center">Edits here are for this calculation only; your schedule is not changed.</span>':''}</div></div>`;
+  /* options */
+  const ss=d.split&&d.split.s?lhm(d.split.s,tz0).replace(':',''):'',se=d.split&&d.split.e?lhm(d.split.e,tz0).replace(':',''):'';
+  h+=`<div class="card"><h3>Options</h3><div class="fg">
+    <div><label>Acclimatized to</label><select id="du_acc">${DUTY_TZ.map(([z,n])=>`<option value="${z}" ${tz===z?'selected':''}>${n}${z===tz0?' (home)':''}</option>`).join('')}</select></div>
+    <div><label>Augmented crew</label><select id="du_aug"><option value="0">No (2 pilots)</option>${[1,2].map(a=>[1,2,3].map(c=>`<option value="${a}:${c}" ${d.aug===a&&d.fac===String(c)?'selected':''}>+${a} pilot${a>1?'s':''} · class ${c} rest</option>`).join('')).join('')}</select></div>
+    <div><label>Split duty break start</label><input id="du_ss" inputmode="numeric" placeholder="HHMM" value="${ss}"></div><div><label>Break end</label><input id="du_se" inputmode="numeric" placeholder="HHMM" value="${se}"></div></div>
+    <details style="margin-top:10px"><summary class="small muted">Settings</summary><div class="fg" style="margin-top:8px">
+    <div><label>Home base</label><input id="ds_ap" value="${esc(DSET.homeAp)}" autocapitalize="characters"></div><div><label>Home time zone</label><select id="ds_tz">${DUTY_TZ.map(([z,n])=>`<option value="${z}" ${tz0===z?'selected':''}>${n}</option>`).join('')}</select></div>
+    <div><label>Report before 1st departure (min)</label><input id="ds_rep" inputmode="numeric" value="${DSET.reportMin}"></div><div><label>Release after last on-block (min)</label><input id="ds_rel" inputmode="numeric" value="${DSET.releaseMin}"></div></div></details></div>`;
+  h+=`<div class="small muted" style="margin:0 4px 40px">Planning aid based on CARs Part VII Division III (airline operations). Your operator's approved limits and the CARs govern. Rolling flight-time and hours-of-work limits aren't tracked here.</div>`;
+  v.insertAdjacentHTML('beforeend',h);dutyWire()}
+function dutyResultHTML(d,r){
+  const tz0=DSET.homeTz;
+  if(r.none)return`<h3 style="color:var(--brass-lt)">Flight duty period</h3><div class="small">All legs are positioning, so there's no flight to set a flight duty period (§700.28(6)). Positioning rest rules are in §700.43.</div>`;
+  if(r.noTimes)return`<h3 style="color:var(--brass-lt)">Flight duty period</h3><div class="small">Add departure and arrival times for every flight to calculate the maximum FDP.</div>`;
+  const now=Date.now(),cls=r.margin<0?'bad':r.margin<30?'warn':'';let live='';
+  if(now>r.end&&now<r.nextReport)live=`<div class="dcount"><span class="lab">Duty done · rest until earliest report</span><b data-dutycd="${r.nextReport}">${fHM((r.nextReport-now)/60000)}</b><span class="small">${both(r.nextReport,tz0)}</span></div>`;
+  else if(now>=d.report&&now<=r.limitEnd)live=`<div class="dcount ${(r.limitEnd-now)/60000<60?'warn':''}"><span class="lab">FDP remaining</span><b data-dutycd="${r.limitEnd}">${fHM((r.limitEnd-now)/60000)}</b><span class="small">elapsed ${fHM((now-d.report)/60000)}</span></div>`;
+  else if(now<d.report&&d.report-now<24*3600e3)live=`<div class="dcount"><span class="lab">Report in</span><b data-dutycd="${d.report}">${fHM((d.report-now)/60000)}</b></div>`;
+  return`<h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Flight duty period</h3>${live}
+  <div class="dgrid">
+    <div><span class="lab">Max FDP</span><b>${fHM(r.max*60+r.ext)}</b><span class="small">${r.ext?fHM(r.max*60)+' + split '+fHM(r.ext):r.basis}</span></div>
+    <div class="${cls}"><span class="lab">Planned FDP</span><b>${fHM(r.fdp)}</b><span class="small">${r.margin>=0?fHM(r.margin)+' spare':fHM(-r.margin)+' over'}</span></div>
+    <div><span class="lab">Latest on-block</span><b>${lhm(r.limitEnd,tz0)}</b><span class="small">${tzAbbr(tz0,r.limitEnd)} · ${zhm(r.limitEnd)}</span></div>
+    <div><span class="lab">Latest off-block, last leg</span><b>${lhm(r.latestOff,tz0)}</b><span class="small">${esc(r.lastF.from)}→${esc(r.lastF.to)} · ${zhm(r.latestOff)}</span></div>
+  </div>
+  <div class="tm small" style="margin-top:10px;line-height:1.7">
+    Report ${both(d.report,tz0)} → last on-block ${both(r.end,tz0)}<br>
+    Rest: minimum ${r.restH} h ${r.home?'at home base':'away from base'} (§700.40) from release ${both(r.release,tz0)} → earliest report <b>${both(r.nextReport,tz0)}</b>
+  </div>
+  <details style="margin-top:8px"><summary class="small">How this was worked out</summary><div class="small" style="margin-top:6px;line-height:1.6">
+    ${r.n} flight${r.n>1?'s':''}${r.pos?` + ${r.pos} positioning (not counted, §700.28(6))`:''} · average flight time ${fHM(r.avg)} → table ${'§700.28'+r.t.sub} (${r.t.name}).<br>
+    FDP starts ${lhm(d.report,r.tz)} ${esc(tzAbbr(r.tz,d.report))} (acclimatized time) → row ${r.row[3]}; ${r.colLbl} flights → <b>${fmtH(r.base)} h</b>.${r.basis!=='§700.28'+r.t.sub?` Replaced by ${r.basis}: <b>${fmtH(r.max)} h</b>.`:''}
+    ${r.notes.map(n=>`<br>• ${esc(n)}`).join('')}
+    ${r.night?'<br>• This FDP includes time between 02:00 and 05:59: no more than 3 such consecutive FDPs without a local night’s rest (§700.51).':''}
+    <br>• Unforeseen circumstance within 60 min of report: the PIC may extend up to ${r.uoc} h after consulting the crew (§700.63).
+  </div></details>`}
+const fmtH=x=>Number.isInteger(x)?String(x):String(x).replace(/0+$/,'');
+function dutyRebuild(){const d=D.cur,tz=DSET.homeTz,date=$('#du_date').value||ldate(d.report,tz),rep=parseTime($('#du_rep').value);
+  if(rep){d.report=zoned(date,rep,tz);if(d.reportSrc!=='manual'&&rep!==lhm(d.report,tz).replace(':',''))d.reportSrc='manual'}
+  let prev=d.report;d.legs=$$('#schView .dleg:not(.hd)').map(row=>{const g=k=>row.querySelector(`[data-k=${k}]`);const o=parseTime(g('off').value),n=parseTime(g('on').value);
+    const at=(hm,after)=>{let ms=zoned(ldate(after,tz),hm,tz);while(ms<after-60000)ms+=864e5;return ms};
+    const off=o?at(o,prev):prev,on=n?at(n,off):null;prev=on||off;return{from:normId(g('from').value),to:normId(g('to').value),off,on,pos:g('pos').checked}});
+  const ss=parseTime($('#du_ss').value),se=parseTime($('#du_se').value);d.split=ss&&se?{s:zoned(date,ss,tz),e:0}:null;if(d.split){if(d.split.s<d.report)d.split.s+=864e5;let e=zoned(ldate(d.split.s,tz),se,tz);if(e<d.split.s)e+=864e5;d.split.e=e}
+  const a=$('#du_aug').value;if(a==='0'){d.aug=0}else{const[x,c]=a.split(':');d.aug=+x;d.fac=c}
+  d.accTz=$('#du_acc').value===tz?null:$('#du_acc').value;
+  if(d.key==='manual')D.manual=d}
+function dutyWire(){
+  $$('#schView [data-dsel]').forEach(b=>b.onclick=()=>{dutyLoad(b.dataset.dsel);schRender()});
+  const upd=()=>{dutyRebuild();$('#dutyRes').innerHTML=dutyResultHTML(D.cur,dutyCalc(D.cur))};
+  $$('#schView .dleg input, #du_date, #du_rep, #du_ss, #du_se').forEach(i=>i.onchange=upd);
+  $$('#du_aug, #du_acc').forEach(i=>i.onchange=upd);
+  $$('#schView [data-ddel]').forEach(b=>b.onclick=()=>{dutyRebuild();D.cur.legs.splice(+b.dataset.ddel,1);if(!D.cur.legs.length)D.cur.legs.push({from:'',to:'',off:D.cur.report+3600e3,on:null,pos:false});schRender()});
+  $('#duAdd').onclick=()=>{dutyRebuild();const l=D.cur.legs[D.cur.legs.length-1],t=(l&&(l.on||l.off))||D.cur.report;D.cur.legs.push({from:l?l.to:'',to:'',off:t+45*60000,on:null,pos:false});schRender()};
+  const setW=()=>{DSET.homeAp=normId($('#ds_ap').value)||DSET.homeAp;DSET.homeTz=$('#ds_tz').value;DSET.reportMin=Math.max(0,+$('#ds_rep').value||0);DSET.releaseMin=Math.max(0,+$('#ds_rel').value||0);dSaveSet();if(D.sel!=='manual')dutyLoad(D.sel);schRender()};
+  $$('#ds_ap, #ds_tz, #ds_rep, #ds_rel').forEach(i=>i.onchange=setW)}
+setInterval(()=>{$$('[data-dutycd]').forEach(e=>{const t=+e.dataset.dutycd;e.textContent=fHM(Math.abs(t-Date.now())/60000)})},30000);
+window.dutyDashHTML=()=>{const c=dutyCurrent();if(!c)return'';const{d,r}=c,now=Date.now(),tz=DSET.homeTz,on=now>=d.report;
+  const rem=(r.limitEnd-now)/60000;
+  return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
+window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm};
+window.openDuty=()=>{SCH.view='duty';showSection('sched')};
 /* ---- .ics import ---- */
 function icsParse(text){
   const lines=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);const evs=[];let cur=null;
