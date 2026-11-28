@@ -2,6 +2,8 @@
 // Every request must carry a valid Cloudflare Access login for OWNER_EMAIL.
 // Until Access is configured (ACCESS_TEAM / ACCESS_AUD set) the API refuses everything.
 
+import { runCheck } from '../_alerts.js';
+
 const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
@@ -61,6 +63,11 @@ export async function onRequest(ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '');
   if (!env.DB) return json({ error: 'Database not connected' }, 503);
+  // scheduled alert check: only the gofly-alerts Worker knows CRON_KEY (this path bypasses the login page)
+  if (path === 'cron') {
+    if (!env.CRON_KEY || request.headers.get('X-Cron-Key') !== env.CRON_KEY) return json({ error: 'Not allowed' }, 403);
+    return json(await runCheck(env));
+  }
   const who = await accessUser(request, env);
   if (who.error) return json({ error: who.error }, who.status);
   const m = request.method;

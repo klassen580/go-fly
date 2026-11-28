@@ -1,0 +1,116 @@
+// Alert checks, run by /api/cron (triggered every 15 minutes by the gofly-alerts Worker).
+// Reads your synced Schedule from D1, checks NOAA TAF/METAR for upcoming flights,
+// stores alerts in D1 and wakes your devices with a Web Push (no payload; the phone fetches the text).
+// Bindings: DB (D1 "gofly"), VAPID_PUBLIC, VAPID_SUBJECT, VAPID_PRIVATE_JWK (secret).
+
+const AW = 'https://aviationweather.gov/api/data/';
+const two = n => String(n).padStart(2, '0');
+const hhmmZ = ms => { const d = new Date(ms); return two(d.getUTCHours()) + two(d.getUTCMinutes()) + 'Z'; };
+
+/* ---------- time zones ---------- */
+function tzParts(ms, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute };
+}
+function tzOffsetMin(ms, tz) { const p = tzParts(ms, tz); return (Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) - Math.floor(ms / 60000) * 60000) / 60000; }
+function localToUtc(date, hhmm, tz) {
+  const [y, m, d] = date.split('-').map(Number), guess = Date.UTC(y, m - 1, d, +hhmm.slice(0, 2), +hhmm.slice(2));
+  let t = guess - tzOffsetMin(guess, tz) * 60000; t = guess - tzOffsetMin(t, tz) * 60000; return t;
+}
+function flightTimes(it, tz) {
+  if (!it.date || !it.dep) return null;
+  const dep = it.lt ? localToUtc(it.date, it.dep, tz) : Date.parse(it.date + 'T00:00:00Z') + (+it.dep.slice(0, 2) * 60 + +it.dep.slice(2)) * 60000;
+  let arr = null;
+  if (it.arr) { let mins = (+it.arr.slice(0, 2) * 60 + +it.arr.slice(2)) - (+it.dep.slice(0, 2) * 60 + +it.dep.slice(2)); if (mins < 0) mins += 1440; arr = dep + mins * 60000; }
+  return { dep, arr: arr || dep + 2 * 3600e3 };
+}
+
+/* ---------- flight category ---------- */
+function visNum(v) { if (v == null || v === '') return null; if (typeof v === 'number') return v; let s = String(v).replace(/[P+SM]/g, '').trim(); const fr = x => { const [a, b] = x.split('/'); return +a / +b; }; if (s.includes(' ')) { const [a, b] = s.split(' '); return +a + fr(b); } if (s.includes('/')) return fr(s); const n = parseFloat(s); return isNaN(n) ? null : n; }
+function ceilingOf(clouds, vv) { let c = null; for (const x of clouds || []) if (['BKN', 'OVC', 'OVX'].includes(x.cover) && x.base != null) c = c == null ? x.base : Math.min(c, x.base); if (vv != null && (c == null || vv < c)) c = vv; return c; }
+function catOf(vis, ceil) { const v = vis == null ? 99 : vis, c = ceil == null ? 99999 : ceil; if (v < 1 || c < 500) return 'LIFR'; if (v < 3 || c < 1000) return 'IFR'; if (v <= 5 || c <= 3000) return 'MVFR'; return 'VFR'; }
+const RANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
+/* worst forecast category in the TAF within ±1 h of time t (ms) */
+function tafAt(taf, t) {
+  if (!taf) return null; const lo = t / 1000 - 3600, hi = t / 1000 + 3600; let worst = null;
+  for (const f of taf.fcsts || []) {
+    const end = f.timeTo || taf.validTimeTo; if (end < lo || f.timeFrom > hi) continue;
+    const v = visNum(f.visib), c = ceilingOf(f.clouds, f.vertVis); if (v == null && c == null) continue;
+    const cat = catOf(v, c); if (!worst || RANK[cat] > RANK[worst.cat]) worst = { cat, vis: f.visib, ceil: c, wx: f.wxString || '', change: f.fcstChange || '', prob: f.probability || '' };
+  }
+  return worst;
+}
+const descr = w => [w.change + (w.prob ? ' PROB' + w.prob : ''), w.vis != null ? w.vis + ' SM' : '', w.ceil != null ? 'ceiling ' + w.ceil + ' ft' : '', w.wx].filter(Boolean).join(', ');
+
+/* ---------- weather ---------- */
+async function getJSON(path, params) {
+  const r = await fetch(AW + path + '?' + new URLSearchParams({ ...params, format: 'json' }), { headers: { 'User-Agent': 'GoFlyWx-alerts/1.0' } });
+  if (!r.ok) return []; const t = await r.text(); return t.trim() ? JSON.parse(t) : [];
+}
+
+/* ---------- push ---------- */
+const b64url = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function sendPush(env, sub) {
+  const url = new URL(sub.endpoint), enc = o => b64url(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = `${enc({ typ: 'JWT', alg: 'ES256' })}.${enc({ aud: url.origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.VAPID_SUBJECT })}`;
+  const key = await crypto.subtle.importKey('jwk', JSON.parse(env.VAPID_PRIVATE_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned));
+  return fetch(sub.endpoint, { method: 'POST', headers: { Authorization: `vapid t=${unsigned}.${b64url(sig)}, k=${env.VAPID_PUBLIC}`, TTL: '86400', Urgency: 'high', 'Content-Length': '0' } });
+}
+async function pushAll(env) {
+  const { results } = await env.DB.prepare('SELECT endpoint, sub FROM push_subs').all();
+  for (const row of results) {
+    try { const r = await sendPush(env, JSON.parse(row.sub)); if (r.status === 404 || r.status === 410) await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(row.endpoint).run(); } catch (e) { }
+  }
+}
+
+/* ---------- the check ---------- */
+const kvGet = async (env, k) => (await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind(k).first())?.v ?? null;
+const kvSet = (env, k, v) => env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v)).run();
+
+export async function runCheck(env, nowMs = Date.now()) {
+  const prefs = { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true, ...JSON.parse((await kvGet(env, 'alertPrefs')) || '{}') };
+  if (!prefs.enabled) return { skipped: 'disabled' };
+  const { results } = await env.DB.prepare("SELECT data FROM records WHERE store='sched' AND deleted=0").all();
+  const legs = results.map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } })
+    .filter(it => it && it.from && it.to && !it.dh)
+    .map(it => ({ it, t: flightTimes(it, prefs.tz) })).filter(x => x.t && x.t.dep > nowMs - 1800e3 && x.t.dep < nowMs + 24 * 3600e3)
+    .sort((a, b) => a.t.dep - b.t.dep);
+  if (!legs.length) return { legs: 0 };
+  const ids = [...new Set(legs.flatMap(x => [x.it.from, x.it.to]))].slice(0, 40).join(',');
+  const [tafs, metars] = await Promise.all([getJSON('taf', { ids }), getJSON('metar', { ids, hours: 2 })]);
+  const TAF = {}; for (const t of tafs) TAF[t.icaoId] = t;
+  const MET = {}; for (const m of metars) if (!MET[m.icaoId] || m.obsTime > MET[m.icaoId].obsTime) MET[m.icaoId] = m;
+  const metCat = m => m ? (m.fltCat || catOf(visNum(m.visib), ceilingOf(m.clouds, m.vertVis))) : null;
+  const out = [];
+
+  // 1) morning brief (once a day, at the chosen local time)
+  const lp = tzParts(nowMs, prefs.tz), localDay = `${lp.y}-${two(lp.mo)}-${two(lp.d)}`, mins = lp.h * 60 + lp.mi, mm = +prefs.morning.slice(0, 2) * 60 + +prefs.morning.slice(3);
+  if (mins >= mm && mins < mm + 30 && !(await kvGet(env, 'morning:' + localDay))) {
+    const lines = legs.slice(0, 8).map(({ it, t }) => {
+      const dep = (t.dep - nowMs < 3600e3 ? metCat(MET[it.from]) : tafAt(TAF[it.from], t.dep)?.cat) || metCat(MET[it.from]) || '?';
+      const arr = tafAt(TAF[it.to], t.arr)?.cat || '?';
+      return `${it.fno || ''} ${it.from.replace(/^C(?=Y)/, '')} ${hhmmZ(t.dep)} ${dep} → ${it.to.replace(/^C(?=Y)/, '')} ${arr}`.trim();
+    });
+    out.push({ id: 'morning:' + localDay, title: `Today's flights · ${legs.length} leg${legs.length > 1 ? 's' : ''}`, body: lines.join('\n'), url: '/' });
+    await kvSet(env, 'morning:' + localDay, nowMs);
+  }
+
+  // 2) IFR/LIFR watch for the next 12 hours
+  if (prefs.ifr) for (const { it, t } of legs) {
+    if (t.dep > nowMs + 12 * 3600e3) continue;
+    for (const [side, apt, when] of [['dep', it.from, t.dep], ['arr', it.to, t.arr]]) {
+      const w = tafAt(TAF[apt], when); if (!w || RANK[w.cat] < 2) continue;
+      const key = `ifr:${it.id || it.date + it.fno + it.from + it.to}:${side}:${w.cat}`;
+      if (await kvGet(env, key)) continue;
+      out.push({ id: key, title: `${apt} ${w.cat} at ${side === 'dep' ? 'departure' : 'arrival'} ${hhmmZ(when)}`, body: `${it.fno || 'Flight'} ${it.from} → ${it.to}. TAF: ${descr(w)}.`, url: '/' });
+      await kvSet(env, key, nowMs);
+    }
+  }
+
+  if (out.length) {
+    await env.DB.batch(out.map(a => env.DB.prepare('INSERT OR IGNORE INTO alerts (id, created, title, body, url) VALUES (?, ?, ?, ?, ?)').bind(a.id, nowMs, a.title, a.body, a.url)));
+    if (env.VAPID_PRIVATE_JWK) await pushAll(env);
+  }
+  return { legs: legs.length, alerts: out.length };
+}
