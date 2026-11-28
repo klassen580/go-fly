@@ -57,6 +57,25 @@ async function pushAll(env) {
   return sent;
 }
 
+/* ---------- FAA RVR table parser ---------- */
+const cellTxt = h => h.replace(/<[^>]*>/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+export function parseRvr(html, id) {
+  const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c => cellTxt(c[1])));
+  const tm = rows.find(r => r.length >= 2 && /^\d\d:\d\d:\d\dz$/i.test(r[0]));
+  let time = null;
+  if (tm) { const [mo, d, y] = tm[1].split('/'); time = `${y}-${mo}-${d}T${tm[0].slice(0, 8)}Z`; }
+  const hi = rows.findIndex(r => r[0] === 'RWY' && r.includes('TD'));
+  const hdr = hi >= 0 ? rows[hi] : [];
+  const col = k => hdr.indexOf(k);
+  const val = v => { if (v == null) return null; v = v.trim(); if (!v) return null;
+    const m = v.match(/^([<>])?\s*(\d{3,4})\s*([+\-^v↑↓]?)$/); if (!m) return { raw: v };
+    return { ft: +m[2], p: m[1] === '>' ? 'P' : m[1] === '<' ? 'M' : '', tr: m[3] === '+' || m[3] === '↑' || m[3] === '^' ? 'U' : m[3] === '-' || m[3] === '↓' || m[3] === 'v' ? 'D' : '' }; };
+  const rwys = hi < 0 ? [] : rows.slice(hi + 1).filter(r => /^\d{2}[LRC]?$/.test(r[0] || '')).map(r => ({
+    rwy: r[0], td: val(r[col('TD')]), mp: val(r[col('MP')]), ro: val(r[col('RO')]),
+    edge: col('E') >= 0 ? r[col('E')] || null : null, cl: col('C') >= 0 ? r[col('C')] || null : null }));
+  return { id, time, rwys, source: 'FAA RVR' };
+}
+
 /* ---------- routes ---------- */
 export async function onRequest(ctx) {
   const { request, env } = ctx;
@@ -72,6 +91,17 @@ export async function onRequest(ctx) {
   if (who.error) return json({ error: who.error }, who.status);
   const m = request.method;
 
+  // live runway visual range for US airports, from the FAA RVR site (HTML table, no CORS)
+  if (path === 'rvr') {
+    const id = (url.searchParams.get('id') || '').toUpperCase();
+    if (!/^[A-Z0-9]{3}$/.test(id)) return json({ error: 'Bad airport id' }, 400);
+    try {
+      const r = await fetch(`https://rvr.data.faa.gov/cgi-bin/rvr-details.pl?content=table&airport=${id}`,
+        { headers: { 'User-Agent': 'GoFly/1.0' }, cf: { cacheTtl: 60, cacheEverything: true } });
+      if (!r.ok) return json({ error: 'FAA RVR ' + r.status }, 502);
+      return json(parseRvr(await r.text(), id));
+    } catch (e) { return json({ error: 'FAA RVR unreachable' }, 502); }
+  }
   if (path === 'me') return json({ email: who.email, push: !!env.VAPID_PUBLIC });
 
   if (path === 'sync' && m === 'GET') {
