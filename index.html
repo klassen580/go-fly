@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Go Fly Wx">
 <title>Go Fly Wx</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{--bg:#0a1020;--card:#121b2e;--card2:#18243b;--line:#243250;--tx:#e8eefc;--mut:#8fa0c2;--acc:#4cc3ff;--VFR:#27c46b;--MVFR:#3b82f6;--IFR:#ef4444;--LIFR:#d946ef;--warn:#f59e0b}
@@ -154,6 +157,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
   <header>
     <h1>Go Fly <span>Wx</span></h1>
     <span id="route" title="How weather data is being fetched">–</span>
+    <span id="syncDot" title="Sync" style="font-size:12px;color:var(--mut);display:none">☁︎</span>
     <span id="clock"></span>
     <button id="gear" aria-label="Settings" class="hbtn">⚙️</button>
   </header>
@@ -261,6 +265,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 
     <!-- MORE -->
     <section id="tab-more" class="tab">
+      <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">aviationweather.gov (METAR / TAF / SIGMET) blocks direct browser requests, and NAV CANADA's weather feed (NOTAM / PIREP) may too. The app tries your own proxy first, then a direct call, then public relay services. A free personal proxy is the reliable fix (3 min to set up below).</p>
@@ -1205,6 +1210,8 @@ function lgFormRender(){
 }
 function lgClose(){$('#lgForm').classList.add('hidden');LGF=null}
 $('#lgFab').onclick=()=>lgOpen(null);
+/* called after sync replaced this device's saved logbook data */
+window.lgReload=()=>{LG.flights=LS.get('log',[]);LG.bf=LS.get('logbf',[]);Object.assign(LG.set,LS.get('logset',{}));lgSort();if(!LGF&&$('#tab-log').classList.contains('active'))lgRender()};
 
 /* ---- totals ---- */
 function lgTotals(){
@@ -1361,6 +1368,7 @@ $('#lgFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)retu
 /* SCHEDULE: self-contained; shares no data with the logbook */
 (function(){
 window.schRender=()=>schRender();
+window.schReloadData=()=>{SCH.items=LS.get('sched',[]);schSort();if($('#tab-sched').classList.contains('active'))schRender()};
 const sId=()=>'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const dms=d=>Date.parse(d+'T00:00:00Z');
 const todayUTC=()=>new Date().toISOString().slice(0,10);
@@ -1596,6 +1604,124 @@ $('#flicaFile').onchange=async e=>{
 $('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>icsImport(String(r.result));r.readAsText(f)};
 const sec0=LS.get('sec','wx');if(sec0&&!['wx','more'].includes(sec0))showSection(sec0);else if(S.wxSub&&S.wxSub!=='wx')showTab(S.wxSub);
 
+})();
+</script>
+<script>
+'use strict';
+/* =====================================================================
+   SYNC & ALERTS: keeps saved data in step across your devices through
+   /api (your Cloudflare account, behind email-code sign-in), and turns on
+   phone notifications. Reads/writes saved data only; tabs reload themselves.
+   ===================================================================== */
+(function(){
+const ON_WEB=location.protocol==='https:';
+const ARR={log:'log',logbf:'logbf',sched:'sched'};            // stores that are lists of {id}
+const ONE={logmeta:()=>({set:LS.get('logset',{}),ap:LS.get('logap',{})}),prefs:()=>({favs:LS.get('favs',[]),units:LS.get('units',{})})};
+const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_logset','gfw_logap','gfw_favs','gfw_units']);
+const Y={busy:false,me:null,state:'',last:LS.get('syncLastAt',''),timer:null,applying:false};
+const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h.toString(36)+':'+s.length};
+const snapGet=()=>LS.get('syncSnap',null),snapSet=v=>LS.set('syncSnap',v);
+const dupKey=f=>[f.date,String(f.fno||'').toLowerCase().replace(/[^a-z0-9]/g,''),f.from,f.to,f.out||''].join('|');
+async function api(path,opt){const r=await fetch('/api/'+path,{credentials:'same-origin',cache:'no-store',redirect:'manual',...(opt||{}),headers:{'Content-Type':'application/json',...((opt||{}).headers||{})}});
+  if(r.type==='opaqueredirect'||r.status===0)throw Object.assign(new Error('Sign-in needed'),{signin:true});
+  const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw Object.assign(new Error(r.status===302?'Sign-in needed':'Not available'),{signin:r.status===302})}
+  if(!r.ok)throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status});return j}
+function localRecords(){const out=[];
+  for(const st in ARR)for(const x of LS.get(ARR[st],[]))if(x&&x.id)out.push({store:st,id:String(x.id),data:x});
+  for(const st in ONE)out.push({store:st,id:st,data:ONE[st]()});return out}
+function writeLocal(store,map){ // map id->data
+  if(ARR[store]){LS.set(ARR[store],[...map.values()]);return}
+  const d=[...map.values()][0];if(!d)return;
+  if(store==='logmeta'){if(d.set)LS.set('logset',d.set);if(d.ap)LS.set('logap',d.ap)}
+  if(store==='prefs'){if(Array.isArray(d.favs))LS.set('favs',d.favs);if(d.units)LS.set('units',d.units)}}
+function applyServer(records,firstTime){
+  const by={};for(const r of localRecords()){(by[r.store]=by[r.store]||new Map()).set(r.id,r.data)}
+  const snap=snapGet()||{},changed=new Set();
+  if(firstTime&&by.log){const keys=new Map([...by.log.values()].map(f=>[dupKey(f),f.id]));
+    for(const r of records)if(r.store==='log'&&!r.deleted&&r.data){const f=JSON.parse(r.data),k=dupKey(f),lid=keys.get(k);if(lid&&lid!==r.id){by.log.delete(lid);changed.add('log')}}}
+  for(const r of records){if(!ARR[r.store]&&!ONE[r.store])continue;const m=by[r.store]=by[r.store]||new Map();snap[r.store]=snap[r.store]||{};
+    if(r.deleted){if(m.delete(r.id))changed.add(r.store);delete snap[r.store][r.id];continue}
+    let d=JSON.parse(r.data);
+    if(firstTime&&r.store==='prefs'){const loc=m.get('prefs')||{};d={...d,favs:[...new Set([...(d.favs||[]),...(loc.favs||[])])]}}
+    if(firstTime&&r.store==='logmeta'){const loc=m.get('logmeta')||{};d={...d,ap:{...(loc.ap||{}),...(d.ap||{})}}}
+    const before=m.get(r.id);m.set(r.id,d);snap[r.store][r.id]=hash(r.data);if(!before||JSON.stringify(before)!==r.data)changed.add(r.store)}
+  Y.applying=true;try{for(const st of changed)writeLocal(st,by[st])}finally{Y.applying=false}
+  snapSet(snap);
+  if(changed.has('log')||changed.has('logbf')||changed.has('logmeta'))window.lgReload&&window.lgReload();
+  if(changed.has('sched'))window.schReloadData&&window.schReloadData();
+  if(changed.has('prefs')){S.favs=LS.get('favs',S.favs);S.units=LS.get('units',S.units);if(S.tab==='fav')loadFavs()}
+  return changed.size}
+async function syncNow(manual){
+  if(!ON_WEB||Y.busy)return;Y.busy=true;setDot('…');
+  try{
+    if(!Y.me)Y.me=await api('me');
+    let snap=snapGet();const first=!snap;
+    if(first){const all=await api('sync?since=0');applyServer(all.records,true);LS.set('syncSince',all.now);snap=snapGet()||{}}
+    const push=[],locals=localRecords(),seen={};
+    for(const r of locals){const s=JSON.stringify(r.data),h=hash(s);(seen[r.store]=seen[r.store]||new Set()).add(r.id);if(!snap[r.store]||snap[r.store][r.id]!==h)push.push({store:r.store,id:r.id,data:s,deleted:0})}
+    for(const st in snap)for(const id in snap[st])if(!(seen[st]&&seen[st].has(id)))push.push({store:st,id,deleted:1});
+    if(push.length){await api('sync',{method:'POST',body:JSON.stringify({records:push})});
+      const sn=snapGet()||{};for(const r of push){sn[r.store]=sn[r.store]||{};if(r.deleted)delete sn[r.store][r.id];else sn[r.store][r.id]=hash(r.data)}snapSet(sn)}
+    const pulled=await api('sync?since='+(LS.get('syncSince',0)||0));applyServer(pulled.records,false);LS.set('syncSince',pulled.now);
+    Y.state='ok';Y.last=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});LS.set('syncLastAt',Y.last);
+    if(manual)toast(push.length?`Synced · sent ${push.length} change${push.length>1?'s':''}`:'Synced');
+  }catch(e){Y.state=e.signin?'signin':(e.status===503?'setup':'error');Y.err=e.message;if(manual)toast('Sync: '+e.message)}
+  finally{Y.busy=false;setDot();renderCard()}}
+function setDot(t){const d=$('#syncDot');if(!d||!ON_WEB)return;d.style.display='inline';d.textContent=t||'☁︎';d.style.color=Y.state==='ok'?'var(--VFR)':Y.state&&Y.state!=='setup'?'var(--warn)':'var(--mut)';d.title=Y.state==='ok'?'Synced '+Y.last:'Sync: '+(Y.err||'not set up')}
+const later=()=>{if(Y.applying)return;clearTimeout(Y.timer);Y.timer=setTimeout(()=>syncNow(false),4000)};
+const origSet=Storage.prototype.setItem;
+Storage.prototype.setItem=function(k,v){origSet.call(this,k,v);if(this===window.localStorage&&WATCH.has(k)&&ON_WEB&&LS.get('syncOn',true))later()};
+
+/* ---------- notifications ---------- */
+const b64ToBytes=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const pushOK=()=>ON_WEB&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+async function swReg(){return navigator.serviceWorker.register('/sw.js')}
+async function pushState(){if(!pushOK())return'unsupported';const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();return sub?'on':(Notification.permission==='denied'?'denied':'off')}
+async function pushOn(){
+  try{const perm=await Notification.requestPermission();if(perm!=='granted'){toast('Notifications were not allowed');return}
+    const reg=await swReg();await navigator.serviceWorker.ready;const{key}=await api('vapid');if(!key){toast('Notifications not set up on the server yet');return}
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(key)});
+    await api('push/subscribe',{method:'POST',body:JSON.stringify({sub:sub.toJSON(),device:(navigator.platform||'')+' '+(standalone()?'app':'browser')})});
+    toast('Notifications on for this device')}catch(e){toast('Could not turn on notifications: '+e.message)}
+  renderCard()}
+async function pushOff(){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await api('push/unsubscribe',{method:'POST',body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}toast('Notifications off')}catch(e){toast(e.message)}renderCard()}
+
+/* ---------- settings card ---------- */
+const TZS=['America/Edmonton','America/Regina','America/Vancouver','America/Winnipeg','America/Toronto','America/Halifax','America/St_Johns','UTC'];
+async function renderCard(){
+  const b=$('#syncBody');if(!b)return;
+  if(!ON_WEB){b.innerHTML='Sync and notifications work in the installed app at <b>go-fly.pages.dev</b>.';return}
+  if(Y.state==='setup'){b.innerHTML='Sync is being set up (email sign-in not switched on yet).';return}
+  if(Y.state==='signin'){b.innerHTML=`Your sign-in has expired. <button class="btn sm" onclick="location.reload()">Sign in again</button>`;return}
+  const ps=await pushState();let prefs=null,alerts=[];
+  if(Y.state==='ok'){try{prefs=await api('alerts/prefs')}catch(e){}try{alerts=(await api('alerts?limit=5')).alerts||[]}catch(e){}}
+  b.innerHTML=`<div style="color:var(--tx)">${Y.state==='ok'?`✓ Signed in as <b>${esc(Y.me&&Y.me.email||'')}</b> · last sync ${esc(Y.last)}`:esc(Y.err||'Not synced yet')}</div>
+  <div class="small" style="margin:4px 0 8px">Logbook, schedule, favorites and units stay in step on every device you sign in on.</div>
+  <div class="btnrow"><button class="btn sm" id="sySync">Sync now</button><label class="row small" style="margin-left:4px"><input type="checkbox" id="syOn" style="width:auto" ${LS.get('syncOn',true)?'checked':''}> Auto-sync this device</label></div>
+  <h3 style="margin-top:14px">Notifications</h3>
+  ${ps==='unsupported'?`<div class="small">${/iP(hone|ad)/.test(navigator.userAgent)&&!standalone()?'On iPhone/iPad, open Go Fly from its <b>Home Screen icon</b> to turn on notifications (Share → Add to Home Screen first).':'This browser does not support notifications.'}</div>`:
+   ps==='denied'?'<div class="small">Notifications are blocked for Go Fly. Allow them in your device Settings → Notifications.</div>':
+   `<div class="btnrow">${ps==='on'?'<button class="btn sm" id="pyOff">Turn off on this device</button><button class="btn sm" id="pyTest">Send test</button>':'<button class="btn sm pri" id="pyOn">Turn on for this device</button>'}</div>`}
+  ${prefs?`<div class="fg" style="margin-top:10px"><label class="row small full"><input type="checkbox" id="apOn" style="width:auto" ${prefs.enabled?'checked':''}> Weather alerts for flights in my Schedule</label>
+    <div><label>Morning brief at</label><input id="apMorn" type="time" value="${esc(prefs.morning)}"></div>
+    <div><label>Time zone</label><select id="apTz">${TZS.map(t=>`<option ${t===prefs.tz?'selected':''}>${t}</option>`).join('')}</select></div>
+    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR or LIFR around my departure or arrival</label></div>
+    <button class="btn sm" id="apSave" style="margin-top:6px">Save alert settings</button>`:''}
+  ${alerts.length?`<h3 style="margin-top:14px">Recent alerts</h3>${alerts.map(a=>`<div style="padding:5px 0;border-top:1px solid var(--line)"><b>${esc(a.title)}</b> <span class="muted">${new Date(a.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><div>${esc(a.body)}</div></div>`).join('')}`:''}`;
+  const on=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
+  on('sySync',()=>syncNow(true));on('pyOn',pushOn);on('pyOff',pushOff);
+  on('pyTest',async()=>{try{const r=await api('push/test',{method:'POST'});toast(r.sent?'Test sent':'No devices subscribed')}catch(e){toast(e.message)}});
+  on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked})});toast('Alert settings saved')}catch(e){toast(e.message)}});
+  const so=$('#syOn');if(so)so.onchange=()=>LS.set('syncOn',so.checked);
+}
+if(ON_WEB){
+  if('serviceWorker'in navigator)swReg().catch(()=>{});
+  setTimeout(()=>{if(LS.get('syncOn',true))syncNow(false);else{Y.state='';renderCard()}},1500);
+  setInterval(()=>{if(!document.hidden&&LS.get('syncOn',true))syncNow(false)},180000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LS.get('syncOn',true))later()});
+}else renderCard();
+window.GoSync={syncNow,renderCard};
 })();
 </script>
 </body>
