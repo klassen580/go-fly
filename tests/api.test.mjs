@@ -1,0 +1,198 @@
+// Unit tests for the Pages Functions API auth: Cloudflare Access JWT check and the /api/cron key.
+// No dependencies: node:test + WebCrypto. A locally generated RSA key stands in for the team's JWKS
+// (global fetch is mocked). Run: node --test tests/
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { onRequest } from '../functions/api/[[route]].js';
+
+const TEAM = 'testteam', AUD = 'test-aud-123', OWNER = 'owner@example.com';
+const ISS = `https://${TEAM}.cloudflareaccess.com`;
+const enc = new TextEncoder();
+const b64url = b => Buffer.from(b).toString('base64url');
+
+const gen = () => crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const good = await gen(), other = await gen();
+const jwk = { ...(await crypto.subtle.exportKey('jwk', good.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
+
+let fetchCalls = [];
+globalThis.fetch = async (u) => {
+  fetchCalls.push(String(u));
+  if (String(u) === `${ISS}/cdn-cgi/access/certs`) return new Response(JSON.stringify({ keys: [jwk] }), { headers: { 'Content-Type': 'application/json' } });
+  return new Response('{"upstream":true}', { headers: { 'Content-Type': 'text/html' } });
+};
+beforeEach(() => { fetchCalls = []; });
+
+async function sign(payload, { key = good.privateKey, header = { alg: 'RS256', kid: 'k1', typ: 'JWT' } } = {}) {
+  const h = b64url(JSON.stringify(header)), p = b64url(JSON.stringify(payload));
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(`${h}.${p}`));
+  return `${h}.${p}.${b64url(new Uint8Array(sig))}`;
+}
+const now = () => Math.floor(Date.now() / 1000);
+const claims = (o = {}) => ({ iss: ISS, aud: [AUD], email: OWNER, iat: now(), nbf: now() - 5, exp: now() + 3600, ...o });
+const ENV = (o = {}) => ({ ACCESS_TEAM: TEAM, ACCESS_AUD: AUD, OWNER_EMAIL: OWNER, DB: {}, ...o });
+
+async function call(path, { token, env = ENV(), headers = {}, method = 'GET', body } = {}) {
+  const h = new Headers(headers);
+  if (token) h.set('Cf-Access-Jwt-Assertion', token);
+  const request = new Request('https://go-fly.pages.dev/api/' + path, { method, headers: h, body });
+  const r = await onRequest({ request, env });
+  let j = null; const t = await r.text(); try { j = JSON.parse(t); } catch (e) { }
+  return { status: r.status, json: j, headers: r.headers };
+}
+
+/* ---------- Access JWT ---------- */
+test('valid owner token is accepted', async () => {
+  const r = await call('me', { token: await sign(claims()) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.email, OWNER);
+});
+test('email match is case-insensitive', async () => {
+  const r = await call('me', { token: await sign(claims({ email: 'Owner@Example.COM' })) });
+  assert.equal(r.status, 200);
+});
+test('token from the CF_Authorization cookie is accepted', async () => {
+  const r = await call('me', { headers: { Cookie: 'a=b; CF_Authorization=' + await sign(claims()) } });
+  assert.equal(r.status, 200);
+});
+test('a cookie that merely ends in CF_Authorization is ignored', async () => {
+  const r = await call('me', { headers: { Cookie: 'XCF_Authorization=' + await sign(claims()) } });
+  assert.equal(r.status, 401);
+});
+test('missing config refuses everything (no key fetch)', async () => {
+  const t = await sign(claims());
+  for (const k of ['ACCESS_TEAM', 'ACCESS_AUD', 'OWNER_EMAIL']) {
+    for (const path of ['me', 'sync', 'alerts', 'wx?url=' + encodeURIComponent('https://aviationweather.gov/api/data/metar?ids=CYYC')]) {
+      const r = await call(path, { token: t, env: ENV({ [k]: '' }) });
+      assert.equal(r.status, 503, `${k} missing, ${path}`);
+    }
+    const r2 = await call('me', { token: t, env: (({ [k]: _, ...rest }) => rest)(ENV()) });
+    assert.equal(r2.status, 503, `${k} undefined`);
+  }
+  assert.equal(fetchCalls.length, 0);
+});
+test('malformed team name is refused', async () => {
+  const r = await call('me', { token: await sign(claims()), env: ENV({ ACCESS_TEAM: 'evil.com/x?' }) });
+  assert.equal(r.status, 503);
+});
+test('no token -> 401', async () => {
+  assert.equal((await call('me')).status, 401);
+});
+test('garbage tokens -> 401, never a crash', async () => {
+  for (const t of ['abc', 'a.b', 'a.b.c', '...', '!!!.@@@.###', b64url('{}') + '.' + b64url('nope') + '.xx', 'a.b.c.d']) {
+    const r = await call('me', { token: t });
+    assert.equal(r.status, 401, t);
+  }
+});
+test('forged signature (other key, same kid) -> 401', async () => {
+  const r = await call('me', { token: await sign(claims(), { key: other.privateKey }) });
+  assert.equal(r.status, 401);
+});
+test('tampered payload -> 401', async () => {
+  const [h, , s] = (await sign(claims({ email: 'someone@else.com' }))).split('.');
+  const r = await call('me', { token: `${h}.${b64url(JSON.stringify(claims()))}.${s}` });
+  assert.equal(r.status, 401);
+});
+test('alg none / HS256 / missing kid -> 401', async () => {
+  const p = b64url(JSON.stringify(claims()));
+  const none = b64url(JSON.stringify({ alg: 'none', kid: 'k1' })) + '.' + p + '.x';
+  assert.equal((await call('me', { token: none })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims(), { header: { alg: 'HS256', kid: 'k1' } }) })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims(), { header: { alg: 'RS256' } }) })).status, 401);
+});
+test('unknown kid -> 401', async () => {
+  const r = await call('me', { token: await sign(claims(), { header: { alg: 'RS256', kid: 'nope' } }) });
+  assert.equal(r.status, 401);
+});
+test('expired, missing exp, not-yet-valid -> 401', async () => {
+  assert.equal((await call('me', { token: await sign(claims({ exp: now() - 3600 })) })).status, 401);
+  const noExp = claims(); delete noExp.exp;
+  assert.equal((await call('me', { token: await sign(noExp) })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims({ exp: String(now() + 3600) })) })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims({ nbf: now() + 3600 })) })).status, 401);
+});
+test('wrong audience / issuer -> 401', async () => {
+  assert.equal((await call('me', { token: await sign(claims({ aud: ['other-app'] })) })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims({ aud: undefined })) })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims({ iss: 'https://evil.cloudflareaccess.com' })) })).status, 401);
+  assert.equal((await call('me', { token: await sign(claims({ iss: undefined })) })).status, 401);
+});
+test('valid token for another email, or no email -> 403', async () => {
+  assert.equal((await call('me', { token: await sign(claims({ email: 'intruder@example.com' })) })).status, 403);
+  assert.equal((await call('me', { token: await sign(claims({ email: undefined })) })).status, 403);
+});
+test('JWKS endpoint down -> refuses (503), does not crash', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response('oops', { status: 500 });
+  try {
+    const r = await call('me', { token: await sign(claims()), env: ENV({ ACCESS_TEAM: 'otherteam' }) });
+    assert.equal(r.status, 503);
+  } finally { globalThis.fetch = real; }
+});
+
+/* ---------- cross-site writes ---------- */
+test('POST without a JSON content type or from another origin is refused', async () => {
+  const t = await sign(claims());
+  const body = '{"records":[]}';
+  assert.equal((await call('sync', { token: t, method: 'POST', body, headers: { 'Content-Type': 'text/plain' } })).status, 415);
+  assert.equal((await call('sync', { token: t, method: 'POST', body, headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' } })).status, 403);
+});
+test('same-origin JSON POST still works', async () => {
+  const t = await sign(claims());
+  const DB = { prepare: () => ({ bind: () => ({}) }), batch: async () => [] };
+  const r = await call('sync', { token: t, env: ENV({ DB }), method: 'POST', body: '{"records":[{"store":"log","id":"f1","data":{}}]}', headers: { 'Content-Type': 'application/json', Origin: 'https://go-fly.pages.dev' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.count, 1);
+});
+
+/* ---------- weather relay ---------- */
+test('relay: allowlisted URL is fetched and served as inert data', async () => {
+  const r = await call('wx?url=' + encodeURIComponent('https://aviationweather.gov/api/data/metar?ids=CYYC&format=json'), { token: await sign(claims()) });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('Content-Security-Policy') || '', /sandbox/);
+  assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
+});
+test('relay: other hosts, path traversal and userinfo are refused', async () => {
+  const t = await sign(claims());
+  for (const u of ['https://evil.example/', 'http://aviationweather.gov/api/data/metar', 'https://aviationweather.gov/api/data/../../x',
+    'https://aviationweather.gov/api/data/%2e%2e/%2e%2e/x', 'https://aviationweather.gov.evil.example/api/data/', 'https://user:pw@aviationweather.gov/api/data/metar', 'not a url']) {
+    fetchCalls = [];
+    const r = await call('wx?url=' + encodeURIComponent(u), { token: t });
+    assert.equal(r.status, 403, u);
+    assert.ok(!fetchCalls.some(c => !c.endsWith('/cdn-cgi/access/certs')), 'no upstream fetch for ' + u);
+  }
+});
+test('relay requires a login', async () => {
+  const r = await call('wx?url=' + encodeURIComponent('https://aviationweather.gov/api/data/metar?ids=CYYC'));
+  assert.equal(r.status, 401);
+});
+
+/* ---------- /api/cron key ---------- */
+const kvDB = () => {
+  const kv = { alertPrefs: JSON.stringify({ enabled: false }) };
+  return { kv, prepare: sql => ({ bind: (...a) => ({ run: async () => { if (/INSERT INTO kv/.test(sql)) kv[a[0]] = a[1]; }, first: async () => (a[0] in kv ? { v: kv[a[0]] } : null) }) }) };
+};
+test('cron: right key in the header runs the check, no Access needed', async () => {
+  const DB = kvDB();
+  const r = await call('cron', { method: 'POST', env: { CRON_KEY: 's3cret-key-value', DB }, headers: { 'X-Cron-Key': 's3cret-key-value' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.skipped, 'disabled');
+  assert.ok(DB.kv.lastCron);
+});
+test('cron: wrong, missing, near-miss or query-string key -> 403', async () => {
+  const env = { CRON_KEY: 's3cret-key-value', DB: kvDB() };
+  for (const headers of [{}, { 'X-Cron-Key': '' }, { 'X-Cron-Key': 'wrong' }, { 'X-Cron-Key': 's3cret-key-valuE' }, { 'X-Cron-Key': 's3cret-key-val' }]) {
+    assert.equal((await call('cron', { method: 'POST', env, headers })).status, 403, JSON.stringify(headers));
+  }
+  assert.equal((await call('cron?key=s3cret-key-value', { method: 'POST', env })).status, 403);
+  assert.equal((await call('cron?X-Cron-Key=s3cret-key-value', { method: 'POST', env })).status, 403);
+});
+test('cron: no CRON_KEY configured refuses everything, even an empty key', async () => {
+  for (const env of [{ DB: kvDB() }, { CRON_KEY: '', DB: kvDB() }]) {
+    assert.equal((await call('cron', { method: 'POST', env, headers: { 'X-Cron-Key': '' } })).status, 403);
+    assert.equal((await call('cron', { method: 'POST', env, headers: { 'X-Cron-Key': 'undefined' } })).status, 403);
+  }
+});
+test('cron: an Access login is not a substitute for the key', async () => {
+  const r = await call('cron', { method: 'POST', token: await sign(claims()), env: ENV({ CRON_KEY: 'k', DB: kvDB() }) });
+  assert.equal(r.status, 403);
+});

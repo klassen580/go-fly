@@ -9,7 +9,9 @@ export default {
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { 'Content-Type': 'text/plain' } });
     if (req.method === 'OPTIONS')
       return new Response(null, { headers: { ...cors, 'Access-Control-Allow-Headers': '*' } });
-    const u = url.searchParams.get('url') || '';
+    // check the URL as fetch() will see it (resolves ../ and %2e%2e) so the allowlist can't be walked out of
+    let u = url.searchParams.get('url') || '';
+    try { const t = new URL(u); u = (t.username || t.password) ? '' : t.href; } catch (e) { u = ''; }
     if (!ALLOW.test(u)) return new Response('Go Fly Wx proxy: only aviation weather and traffic requests are allowed.', { status: 403, headers: cors });
     const post = url.searchParams.get('post');
     let r;
@@ -22,7 +24,8 @@ export default {
     }
     return new Response(r.body, {
       status: r.status,
-      headers: { ...cors, 'Content-Type': r.headers.get('Content-Type') || 'application/json' }
+      // relayed as data only: never rendered or run as a page on the proxy's origin
+      headers: { ...cors, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }
     });
   }
 };
