@@ -472,7 +472,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
       <div class="card">
         <h3>Data connection</h3>
-        <p class="small muted" style="margin-top:0">aviationweather.gov (METAR / TAF / SIGMET) blocks direct browser requests, and NAV CANADA's weather feed (NOTAM / PIREP) may too. The app tries your own proxy first, then a direct call, then public relay services. A free personal proxy is the reliable fix (3 min to set up below).</p>
+        <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
         <label class="small muted">Your proxy URL (optional)</label>
         <div class="row" style="margin:4px 0 8px"><input id="proxyUrl" placeholder="https://gofly-wx.yourname.workers.dev"><button class="btn" id="proxySave">Save</button></div>
         <div class="btnrow"><button class="btn" id="proxyTest">Test connection</button><button class="btn" id="workerToggle">Show proxy code</button></div>
@@ -533,7 +533,8 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const two=n=>String(n).padStart(2,'0');
 const LS={get(k,d){try{const v=localStorage.getItem('gfw_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gfw_'+k,JSON.stringify(v))}catch(e){}}};
-const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:LS.get('proxy','https://gofly-wx.goflywx.workers.dev'),units:LS.get('units',{temp:'C',p:'inHg'}),
+const PROXY0='https://gofly-wx.goflywx.workers.dev';
+const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:LS.get('proxy','')||PROXY0,units:LS.get('units',{temp:'C',p:'inHg'}),
   cur:LS.get('cur','CYYC'),loc:LS.get('loc',null),auto:LS.get('auto',true),layers:LS.get('layers',{rv:true,eccc:false,metar:true,sigmet:false,pirep:false}),base:LS.get('base','dark')};
 
 /* ---------- toast / clock ---------- */
@@ -575,15 +576,17 @@ async function fetchJSON(url,timeout=12000){
     return await Promise.race([to,(async()=>{const r=await fetch(url);if(r.status===204)return[];if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}const tx=await r.text();if(!tx.trim())return[];return JSON.parse(tx)})()]);
   }finally{clearTimeout(t)}
 }
-function setRoute(n){const m={own:'own proxy',direct:'direct',allorigins:'public relay',corsproxy:'public relay'};$('#route').textContent=m[n]||n;$('#route').style.color=n==='own'||n==='direct'?'var(--VFR)':'var(--warn)'}
+function setRoute(n){const m={app:'live',own:'proxy',direct:'direct'};$('#route').textContent=m[n]||n;$('#route').style.color='var(--VFR)'}
 const NC='https://plan.navcanada.ca/weather/api/alpha/';
-S.routeBy=LS.get('routeBy',{});
-/* generic: try own proxy, direct, then public relays; remember what worked per source */
+S.routeBy=LS.get('routeBy',{});for(const k in S.routeBy)if(!['app','own','direct'].includes(S.routeBy[k]))delete S.routeBy[k]; /* public relays retired: several now need paid keys */
+const APP_RELAY=location.protocol==='https:'&&/go-fly\.pages\.dev$/.test(location.hostname);
+/* generic: try Go Fly's own server, then the Cloudflare proxy, then direct; remember what worked per source */
 async function routed(target,ttl,src){
   return cached(target,ttl,async()=>{
     let routes=[];
-    if(S.proxy)routes.push(['own',S.proxy.replace(/\/+$/,'')+'/?url='+encodeURIComponent(target)]);
-    routes.push(['direct',target],['allorigins','https://api.allorigins.win/raw?url='+encodeURIComponent(target)],['corsproxy','https://corsproxy.io/?url='+encodeURIComponent(target)]);
+    if(APP_RELAY)routes.push(['app','/api/wx?url='+encodeURIComponent(target)]);
+    routes.push(['own',(S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(target)]);
+    routes.push(['direct',target]);
     const p=routes.find(r=>r[0]===S.routeBy[src]);if(p)routes=[p,...routes.filter(r=>r!==p)];
     let last;
     for(const[n,u]of routes){try{const d=await fetchJSON(u);if(S.routeBy[src]!==n){S.routeBy[src]=n;LS.set('routeBy',S.routeBy)}setRoute(n);return d}catch(e){last=e;if(e.status===400)throw e}}
@@ -605,7 +608,7 @@ function locate(){return new Promise((res,rej)=>{if(!navigator.geolocation)retur
    ===================================================================== */
 const tile=(k,v,s,c='')=>`<div class="tile ${c}"><div class="k">${k}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
 const chip=c=>c?`<span class="chip ${c}">${c}</span>`:'';
-function netError(e){return`<div class="card err"><h3>Can't reach weather data</h3><p style="margin-top:0">${esc(e&&e.message||'Network error')}. Browsers can't call aviationweather.gov directly and the public relays are sometimes down.</p><button class="btn pri" onclick="showTab('more')">Set up data connection</button></div>`}
+function netError(e){return`<div class="card err"><h3>Can't reach weather data</h3><p style="margin-top:0">${esc(e&&e.message||'Network error')}. Check your connection and tap ↻ to retry. If you were signed out, reload the app and sign in again.</p><button class="btn pri" onclick="location.reload()">Reload</button></div>`}
 
 async function loadStation(id,quiet){
   id=normId(id);if(!id)return;S.cur=id;LS.set('cur',id);$('#q').value=id;
@@ -828,12 +831,11 @@ async function loadPireps(id,lat,lon){
 async function loadFaaNotams(id){
   const box=$('#notamBox');if(!box)return;
   const link='<a href="https://notams.aim.faa.gov/notamSearch/" target="_blank" rel="noopener">FAA NOTAM search ↗</a>';
-  if(!S.proxy){box.innerHTML=`<h3>NOTAMs</h3><span class="muted small">US NOTAMs need your proxy (⚙️ Data connection). Meanwhile use the ${link}.</span>`;return}
   const loc=id.length===4&&id[0]==='K'?id.slice(1):id;
   const FAA='https://notams.aim.faa.gov/notamSearch/search';
   const form=new URLSearchParams({searchType:'0',designatorsForLocation:loc,offset:'0',notamsOnly:'false'}).toString();
   try{
-    const j=await cached('faa:'+loc,300000,()=>fetchJSON(S.proxy.replace(/\/+$/,'')+'/?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000));
+    const j=await cached('faa:'+loc,300000,()=>fetchJSON((APP_RELAY?'/api/wx':(S.proxy||PROXY0).replace(/\/+$/,'')+'/')+'?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000).catch(e=>{if(!APP_RELAY)throw e;return fetchJSON((S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000)}));
     if(S.cur!==id)return;
     const list=(j&&Array.isArray(j.notamList)?j.notamList:[]).filter(n=>!n.cancelledOrExpired);
     const txt=n=>String(n.icaoMessage||n.traditionalMessage||n.message||'').trim();
@@ -1102,8 +1104,9 @@ function norm(a){ // adsb.lol / airplanes.live record
 }
 function fromOpenSky(s){const ft=m=>m==null?null:Math.round(m*3.28084);return{hex:s[0],call:(s[1]||'').trim(),reg:'',type:'',alt:s[8]?'ground':ft(s[7]??s[13]),gs:s[9]!=null?s[9]*1.94384:null,trk:s[10]||0,vs:s[11]!=null?s[11]*196.85:null,sq:s[14],lat:s[6],lon:s[5],seen:0,em:''}}
 async function fetchTraffic(lat,lon,r,b){
-  const srcs=[['adsb.lol',`https://api.adsb.lol/v2/point/${lat.toFixed(3)}/${lon.toFixed(3)}/${r}`,j=>j.ac],['airplanes.live',`https://api.airplanes.live/v2/point/${lat.toFixed(3)}/${lon.toFixed(3)}/${r}`,j=>j.ac||j.aircraft],['opensky',`https://opensky-network.org/api/states/all?lamin=${b.getSouth().toFixed(3)}&lomin=${b.getWest().toFixed(3)}&lamax=${b.getNorth().toFixed(3)}&lomax=${b.getEast().toFixed(3)}`,j=>(j.states||[]).map(fromOpenSky)]];
-  const first=srcs.findIndex(s=>s[0]===T.src);if(first>0)srcs.unshift(srcs.splice(first,1)[0]);
+  const al=`https://api.adsb.lol/v2/point/${lat.toFixed(3)}/${lon.toFixed(3)}/${r}`,os=`https://opensky-network.org/api/states/all?lamin=${b.getSouth().toFixed(3)}&lomin=${b.getWest().toFixed(3)}&lamax=${b.getNorth().toFixed(3)}&lomax=${b.getEast().toFixed(3)}`;
+  const rel=u=>'/api/wx?url='+encodeURIComponent(u),px=u=>(S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(u),A=j=>{if(!j||!Array.isArray(j.ac))throw new Error((j&&(j.msg||j.error||j.message))||'no traffic data');return j.ac},O=j=>{if(!j||!('states' in j))throw new Error('no traffic data');return(j.states||[]).map(fromOpenSky)};
+  const srcs=[...(APP_RELAY?[['adsb.lol',rel(al),A]]:[]),['adsb.lol',px(al),A],['adsb.lol',al,A],...(APP_RELAY?[['opensky',rel(os),O]]:[]),['opensky',os,O]];
   let last;
   for(const[n,u,get]of srcs){try{const j=await fetchJSON(u,9000);const arr=get(j)||[];T.src=n;return arr.map(a=>n==='opensky'?a:norm(a))}catch(e){last=e}}
   throw last;
@@ -1195,12 +1198,12 @@ function initMore(){
   $('#workerCode').textContent=WORKER;$('#proxyUrl').value=S.proxy;$('#uTemp').value=S.units.temp;$('#uP').value=S.units.p;$('#autoRef').checked=S.auto;
   $('#workerToggle').onclick=()=>{const b=$('#workerBox');const open=b.style.display==='none';b.style.display=open?'block':'none';$('#workerToggle').textContent=open?'Hide proxy code':'Show proxy code'};
   $('#workerCopy').onclick=async()=>{try{await navigator.clipboard.writeText(WORKER);toast('Copied')}catch(e){const r=document.createRange();r.selectNodeContents($('#workerCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Select + copy manually')}};
-  $('#proxySave').onclick=()=>{S.proxy=$('#proxyUrl').value.trim();LS.set('proxy',S.proxy);S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
+  $('#proxySave').onclick=()=>{S.proxy=$('#proxyUrl').value.trim()||PROXY0;LS.set('proxy',S.proxy===PROXY0?'':S.proxy);$('#proxyUrl').value=S.proxy;S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
   $('#proxyTest').onclick=async()=>{
-    const o=$('#testOut'),nm={own:'your proxy',direct:'direct',allorigins:'public relay',corsproxy:'public relay'};o.textContent='Testing…';cache.clear();
+    const o=$('#testOut'),nm={app:'Go Fly server',own:'Cloudflare proxy',direct:'direct'};o.textContent='Testing…';cache.clear();
     const one=async(label,fn)=>{const t0=performance.now();try{await fn();return`<div><span style="color:var(--VFR)">✓ ${label}</span> via ${nm[S.routeBy[label==='NOAA (METAR/TAF)'?'aw':'nc']]||'?'} · ${Math.round(performance.now()-t0)} ms</div>`}catch(e){return`<div><span style="color:var(--IFR)">✗ ${label}</span> ${esc(e.message)}</div>`}};
     const r1=await one('NOAA (METAR/TAF)',()=>aw('metar',{ids:'CYYC'},0)),r2=await one('NAV CANADA (NOTAM/PIREP)',()=>nc('metar','CYYC',{},0));
-    o.innerHTML=r1+r2+((r1.includes('✗')||r2.includes('✗'))?'<div class="muted" style="margin-top:4px">Set up your own proxy above for reliable access.</div>':'');
+    o.innerHTML=r1+r2+((r1.includes('✗')||r2.includes('✗'))?'<div class="muted" style="margin-top:4px">Check your connection, then reload the app (you may need to sign in again).</div>':'');
   };
   $('#uTemp').onchange=e=>{S.units.temp=e.target.value;LS.set('units',S.units)};
   $('#uP').onchange=e=>{S.units.p=e.target.value;LS.set('units',S.units)};

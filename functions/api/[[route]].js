@@ -57,6 +57,8 @@ async function pushAll(env) {
   return sent;
 }
 
+const WX_ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?)/;
+const WX_POST = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
 /* ---------- FAA RVR table parser ---------- */
 const cellTxt = h => h.replace(/<[^>]*>/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 export function parseRvr(html, id) {
@@ -91,6 +93,19 @@ export async function onRequest(ctx) {
   if (who.error) return json({ error: who.error }, who.status);
   const m = request.method;
 
+  // same-origin data relay: weather, NAV CANADA, FAA NOTAMs and ADS-B (avoids browser CORS limits and public relays)
+  if (path === 'wx') {
+    const u = url.searchParams.get('url') || '';
+    if (!WX_ALLOW.test(u)) return json({ error: 'Source not allowed' }, 403);
+    const post = url.searchParams.get('post');
+    try {
+      const r = post != null
+        ? (WX_POST.test(u) ? await fetch(u, { method: 'POST', body: post, headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'GoFly/1.0 (personal flight app)' } }) : null)
+        : await fetch(u, { headers: { 'User-Agent': 'GoFly/1.0 (personal flight app)', Accept: 'application/json' }, cf: { cacheTtl: /adsb|opensky/.test(u) ? 5 : 60, cacheEverything: true } });
+      if (!r) return json({ error: 'POST not allowed' }, 403);
+      return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store' } });
+    } catch (e) { return json({ error: 'Upstream unreachable' }, 502); }
+  }
   // live runway visual range for US airports, from the FAA RVR site (HTML table, no CORS)
   if (path === 'rvr') {
     const id = (url.searchParams.get('id') || '').toUpperCase();

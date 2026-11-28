@@ -1,5 +1,5 @@
 // Go Fly Wx proxy: fetches aviation data that browsers can't get directly.
-const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$)/;
+const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?)/;
 const POST_OK = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
 
 export default {
@@ -10,7 +10,7 @@ export default {
     if (req.method === 'OPTIONS')
       return new Response(null, { headers: { ...cors, 'Access-Control-Allow-Headers': '*' } });
     const u = url.searchParams.get('url') || '';
-    if (!ALLOW.test(u)) return new Response('Go Fly Wx proxy: only aviation weather requests are allowed.', { status: 403, headers: cors });
+    if (!ALLOW.test(u)) return new Response('Go Fly Wx proxy: only aviation weather and traffic requests are allowed.', { status: 403, headers: cors });
     const post = url.searchParams.get('post');
     let r;
     if (post != null) {
@@ -18,7 +18,7 @@ export default {
       r = await fetch(u, { method: 'POST', body: post,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'GoFlyWx/1.0' } });
     } else {
-      r = await fetch(u, { headers: { 'User-Agent': 'GoFlyWx/1.0' }, cf: { cacheTtl: 60, cacheEverything: true } });
+      r = await fetch(u, { headers: { 'User-Agent': 'GoFlyWx/1.0' }, cf: { cacheTtl: /adsb|opensky/.test(u) ? 5 : 60, cacheEverything: true } });
     }
     return new Response(r.body, {
       status: r.status,
