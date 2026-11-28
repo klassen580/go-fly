@@ -1,0 +1,1475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Go Fly Wx">
+<title>Go Fly Wx</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0a1020;--card:#121b2e;--card2:#18243b;--line:#243250;--tx:#e8eefc;--mut:#8fa0c2;--acc:#4cc3ff;--VFR:#27c46b;--MVFR:#3b82f6;--IFR:#ef4444;--LIFR:#d946ef;--warn:#f59e0b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:15px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+header{padding:calc(env(safe-area-inset-top) + 8px) 14px 8px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);background:#0c1424}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+header h1 span{color:var(--acc)}
+#clock{margin-left:auto;font:600 13px ui-monospace,Menlo,monospace;color:var(--mut)}
+#route{font-size:10px;color:var(--mut);border:1px solid var(--line);border-radius:10px;padding:1px 7px}
+main{flex:1;position:relative;overflow:hidden}
+.tab{position:absolute;inset:0;display:none;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.tab.active{display:block}
+.tab.map{padding:0;overflow:hidden}
+nav{display:flex;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:#0c1424}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:7px 0 5px;font-size:11px}
+nav button .i{display:block;font-size:19px;line-height:1.2}
+nav button.on{color:var(--acc)}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--tx)}
+.btn.pri{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:700}
+.btn.sm{padding:4px 9px;font-size:13px}
+input[type=date]{color-scheme:dark;min-height:40px}
+input[type=text],input[type=search],input[type=date],input:not([type]),select{background:#0c1424;border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%;outline:none}
+input:focus{border-color:var(--acc)}
+.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 12px}
+.card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);font-weight:600}
+.muted{color:var(--mut)}
+.small{font-size:12px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;word-break:break-word}
+.chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:#5b6b8c}
+.chip.VFR{background:var(--VFR)}.chip.MVFR{background:var(--MVFR)}.chip.IFR{background:var(--IFR)}.chip.LIFR{background:var(--LIFR)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#5b6b8c;margin-right:6px}
+.dot.VFR{background:var(--VFR)}.dot.MVFR{background:var(--MVFR)}.dot.IFR{background:var(--IFR)}.dot.LIFR{background:var(--LIFR)}
+.title{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.title h2{margin:0;font-size:20px}
+.title .sp{flex:1}
+.star{background:none;border:0;font-size:24px;color:var(--mut);padding:0 4px}
+.star.on{color:#ffcf40}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{background:var(--card2);border-radius:10px;padding:8px 10px;border-left:4px solid transparent}
+.tile .k{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--mut)}
+.tile .v{font-size:17px;font-weight:700}
+.tile .s{font-size:12px;color:var(--mut)}
+.tile.warn{border-left-color:var(--warn)}.tile.bad{border-left-color:var(--IFR)}.tile.good{border-left-color:var(--VFR)}
+.per{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.per:first-of-type{border-top:0}
+.per .bar{width:5px;border-radius:3px;background:#5b6b8c;flex:none}
+.per .bar.VFR{background:var(--VFR)}.per .bar.MVFR{background:var(--MVFR)}.per .bar.IFR{background:var(--IFR)}.per .bar.LIFR{background:var(--LIFR)}
+.per .t{font-weight:700;font-size:13px}
+.hist{display:grid;grid-template-columns:48px 1fr;gap:2px 8px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 6px;text-align:left;border-top:1px solid var(--line)}
+th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase}
+.near{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}
+.near button{flex:none}
+.sev{font-weight:700}.sev.MOD{color:var(--warn)}.sev.SEV,.sev.EXTM{color:var(--IFR)}
+.favc{display:flex;gap:10px;align-items:center;cursor:pointer}
+.favc .stripe{width:6px;align-self:stretch;border-radius:3px;background:#5b6b8c}
+.favc .stripe.VFR{background:var(--VFR)}.favc .stripe.MVFR{background:var(--MVFR)}.favc .stripe.IFR{background:var(--IFR)}.favc .stripe.LIFR{background:var(--LIFR)}
+.favc .main{flex:1;min-width:0}
+.favc .id{font-size:18px;font-weight:800}
+.mapbox{position:absolute;inset:0;background:#0a1020}
+.ctl{position:absolute;z-index:700;left:8px;right:8px}
+.ctl.top{top:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.ctl.top>*{pointer-events:auto}
+.ctl.bot{bottom:10px;display:flex;align-items:center;gap:8px;background:rgba(10,16,32,.88);border:1px solid var(--line);border-radius:12px;padding:7px 10px;left:8px;right:64px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chipb{background:rgba(10,16,32,.9);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;color:var(--mut)}
+.chipb.on{color:#04202e;background:var(--acc);border-color:var(--acc);font-weight:700}
+.mapmsg{position:absolute;z-index:700;top:52px;left:50%;transform:translateX(-50%);background:rgba(10,16,32,.92);border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:12px;color:var(--mut);max-width:90%;text-align:center;pointer-events:none}
+.mapmsg:empty{display:none}
+.fab{position:absolute;z-index:700;right:10px;width:44px;height:44px;border-radius:50%;background:rgba(10,16,32,.92);border:1px solid var(--line);font-size:20px}
+.fab.loc{bottom:14px}
+.leaflet-container{background:#0a1020;font:inherit}
+.leaflet-control-zoom{display:none}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--tx)}
+.leaflet-popup-content{margin:10px 12px;font-size:13px}
+.leaflet-tooltip{background:rgba(10,16,32,.85);border:0;color:#fff;font-size:11px;box-shadow:none;padding:1px 4px}
+.leaflet-tooltip:before{display:none}
+.ac{background:none;border:0}
+.ac div{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.sheet{position:absolute;z-index:800;left:8px;right:8px;bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.sheet.hidden{display:none}
+.legend{font-size:11px;color:var(--mut);gap:10px!important;overflow-x:auto;white-space:nowrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:-1px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+pre.code{background:#0c1424;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font-size:12px;max-height:240px}
+a{color:var(--acc)}
+.links a{display:block;padding:9px 0;border-top:1px solid var(--line);text-decoration:none}
+.links a:first-child{border-top:0}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);padding:8px 14px;border-radius:12px;font-size:13px;z-index:2000;display:none;max-width:90%}
+.err{border-color:var(--IFR)}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.pw{white-space:pre-wrap}
+details.nt{border-top:1px solid var(--line);padding:7px 0}
+details.nt summary{cursor:pointer;font-size:13px}
+#cfWrap{overflow:auto;border-radius:10px;background:#fff;max-height:62vh}
+#cfWrap img{width:100%;display:block}
+#cfWrap.z img{width:230%;max-width:none}
+nav button{min-width:0;font-size:10px}
+/* logbook */
+.lgr{display:flex;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line);cursor:pointer}
+.lgr .d{width:44px;flex:none;text-align:center;font-weight:700;font-size:13px;line-height:1.15}
+.lgr .d small{display:block;color:var(--mut);font-weight:500;font-size:11px}
+.lgr .m{flex:1;min-width:0;font-size:14px}
+.lgr .m .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgr .b{font:700 15px ui-monospace,Menlo,monospace}
+.lgmon{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;margin:14px 2px 2px}
+#topnav{display:flex;background:#0c1424;border-bottom:1px solid var(--line)}
+#topnav button{flex:1;min-width:0;background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:10px 2px 8px;font-size:13px;font-weight:600;white-space:nowrap}
+#topnav button.on{color:var(--tx);border-bottom-color:var(--acc)}
+#subnav{display:flex;gap:6px;padding:7px 10px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
+#subnav.hidden{display:none}
+#subnav button{flex:1;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:6px 8px;color:var(--mut);font-size:13px;white-space:nowrap}
+#subnav button.on{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:700}
+.hbtn{background:none;border:0;font-size:19px;padding:2px 2px 2px 6px}
+main{padding-bottom:env(safe-area-inset-bottom)}
+@media(max-width:360px){#topnav button{font-size:12px}}
+.sch{padding:9px 0;border-top:1px solid var(--line)}
+.sch:first-of-type{border-top:0}
+.sch .h{display:flex;align-items:center;gap:8px}
+.schday{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;margin:14px 2px 4px}
+#lgFab{position:fixed;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;background:var(--acc);color:#04202e;border:0;font-size:30px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:900;display:none}
+#lgForm{position:fixed;inset:0;z-index:1500;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 30px)}
+#lgForm.hidden{display:none}
+.fg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fg.c3{grid-template-columns:1fr 1fr 1fr}
+.fg.c4{grid-template-columns:1fr 1fr 1fr 1fr}
+.fg label{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;display:block}
+.fg input{padding:8px 9px}
+.fg .full{grid-column:1/-1}
+.danger{border-color:var(--IFR)!important;color:#ffb4b4}
+.cur{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.cur:first-of-type{border-top:0}
+.cur .x{flex:1;min-width:0}
+.cur .st{width:12px;height:12px;border-radius:50%;flex:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Go Fly <span>Wx</span></h1>
+    <span id="route" title="How weather data is being fetched">–</span>
+    <span id="clock"></span>
+    <button id="gear" aria-label="Settings" class="hbtn">⚙️</button>
+  </header>
+  <div id="topnav" role="tablist">
+    <button data-s="log">📒 Logbook</button>
+    <button data-s="wx" class="on">☁️ Weather</button>
+    <button data-s="traffic">✈️ Traffic</button>
+    <button data-s="sched">🗓️ Schedule</button>
+  </div>
+  <div id="subnav">
+    <button data-t="wx" class="on">Airport</button>
+    <button data-t="map">Radar</button>
+    <button data-t="charts">Charts</button>
+    <button data-t="fav">Favorites</button>
+  </div>
+  <main>
+    <!-- WEATHER -->
+    <section id="tab-wx" class="tab active">
+      <div class="row" style="margin-bottom:10px">
+        <input id="q" type="search" placeholder="Airport ID  (CYYC, YEG, KDEN…)" autocapitalize="characters" autocomplete="off" enterkeyhint="search">
+        <button class="btn pri" id="qGo">Go</button>
+        <button class="btn" id="qLoc" title="Nearby airports">📍</button>
+      </div>
+      <div id="nearby" class="near" style="display:none"></div>
+      <div id="station"></div>
+    </section>
+
+    <!-- MAP / RADAR -->
+    <section id="tab-map" class="tab map">
+      <div id="map" class="mapbox"></div>
+      <div class="ctl top"><div id="layerChips" class="chips"></div></div>
+      <div id="mapMsg" class="mapmsg"></div>
+      <div class="ctl bot" id="radarBar">
+        <button class="btn sm" id="rPlay">⏸</button>
+        <input type="range" id="rSlider" min="0" max="0" value="0" style="padding:0;flex:1;min-width:60px">
+        <span id="rTime" class="mono small" style="min-width:92px;text-align:right">–</span>
+      </div>
+      <button class="fab loc" id="mapLoc">📍</button>
+    </section>
+
+    <!-- TRAFFIC -->
+    <section id="tab-traffic" class="tab map">
+      <div id="tmap" class="mapbox"></div>
+      <div class="ctl top">
+        <input id="acFilter" placeholder="Filter: callsign / reg / type" style="max-width:230px;background:rgba(10,16,32,.9)">
+        <button class="chipb on" id="hideGnd">Airborne only</button>
+        <button class="chipb" id="trPause">Pause</button>
+      </div>
+      <div id="trStatus" class="mapmsg"></div>
+      <div class="ctl bot legend" id="trLegend"></div>
+      <button class="fab loc" id="trLoc">📍</button>
+      <div id="acSheet" class="sheet hidden"></div>
+    </section>
+
+    <!-- FAVORITES -->
+    <section id="tab-fav" class="tab">
+      <div class="row" style="margin-bottom:10px">
+        <input id="favAdd" type="search" placeholder="Add airport (CYYC…)" autocapitalize="characters" autocomplete="off">
+        <button class="btn pri" id="favAddGo">Add</button>
+        <button class="btn" id="favRefresh">↻</button>
+      </div>
+      <div id="favList"></div>
+    </section>
+
+    <!-- LOGBOOK -->
+    <section id="tab-log" class="tab">
+      <div class="seg" id="lgSeg"></div>
+      <div id="lgView"></div>
+    </section>
+
+    <!-- SCHEDULE -->
+    <section id="tab-sched" class="tab"><div id="schView"></div></section>
+
+    <!-- CHARTS -->
+    <section id="tab-charts" class="tab">
+      <div class="card">
+        <h3>Canadian graphic area forecast (GFA)</h3>
+        <div class="seg" id="cfReg"></div>
+        <div class="seg" id="cfProd"></div>
+        <div class="seg" id="cfTime"></div>
+        <div id="cfWrap"><img id="cfImg" alt="GFA chart" loading="lazy"></div>
+        <div id="cfNote" class="small muted" style="margin-top:6px">Tap the chart to zoom. Images are relayed by NOAA and refresh about every 10 minutes in this app. For the official, current GFA use NAV CANADA.</div>
+        <div class="btnrow" style="margin-top:8px"><a class="btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://plan.navcanada.ca/gfa/">Official GFA (NAV CANADA) ↗</a></div>
+      </div>
+      <div class="card links">
+        <h3>Weather cameras &amp; briefing</h3>
+        <a href="https://www.metcam.navcanada.ca/hb/index.jsp?lang=e" target="_blank" rel="noopener">NAV CANADA weather cameras (METCAM) ↗</a>
+        <a href="https://plan.navcanada.ca/wxrecall/" target="_blank" rel="noopener">NAV CANADA weather &amp; NOTAM recall ↗</a>
+        <a href="https://weathercams.faa.gov/" target="_blank" rel="noopener">FAA cameras (US side of the border) ↗</a>
+        <a href="https://notams.aim.faa.gov/notamSearch/" target="_blank" rel="noopener">FAA NOTAM search (US airports) ↗</a>
+      </div>
+    </section>
+
+    <!-- MORE -->
+    <section id="tab-more" class="tab">
+      <div class="card">
+        <h3>Data connection</h3>
+        <p class="small muted" style="margin-top:0">aviationweather.gov (METAR / TAF / SIGMET) blocks direct browser requests, and NAV CANADA's weather feed (NOTAM / PIREP) may too. The app tries your own proxy first, then a direct call, then public relay services. A free personal proxy is the reliable fix (3 min to set up below).</p>
+        <label class="small muted">Your proxy URL (optional)</label>
+        <div class="row" style="margin:4px 0 8px"><input id="proxyUrl" placeholder="https://gofly-wx.yourname.workers.dev"><button class="btn" id="proxySave">Save</button></div>
+        <div class="btnrow"><button class="btn" id="proxyTest">Test connection</button><button class="btn" id="workerToggle">Show proxy code</button></div>
+        <div id="testOut" class="small" style="margin-top:8px"></div>
+        <div id="workerBox" style="display:none;margin-top:10px">
+          <ol class="small muted" style="padding-left:18px;margin:0 0 8px">
+            <li>Free account at cloudflare.com → Workers &amp; Pages → Create → Worker</li>
+            <li>Paste the code below, Deploy, copy the *.workers.dev URL</li>
+            <li>Paste it in the box above and Save</li>
+          </ol>
+          <pre class="code" id="workerCode"></pre>
+          <button class="btn sm" id="workerCopy" style="margin-top:6px">Copy code</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Units &amp; refresh</h3>
+        <div class="grid">
+          <div><label class="small muted">Temperature</label><select id="uTemp"><option value="C">°C</option><option value="F">°F</option></select></div>
+          <div><label class="small muted">Pressure</label><select id="uP"><option value="inHg">inHg (A-setting)</option><option value="hPa">hPa (QNH)</option></select></div>
+        </div>
+        <label class="row small" style="margin-top:10px"><input type="checkbox" id="autoRef" style="width:auto"> Auto-refresh every 5 min</label>
+      </div>
+
+      <div class="card links">
+        <h3>Official sources &amp; more</h3>
+        <a href="https://flightplanning.navcanada.ca/" target="_blank" rel="noopener">NAV CANADA flight planning, GFA &amp; weather cameras ↗</a>
+        <a href="https://weather.gc.ca/radar/" target="_blank" rel="noopener">Environment Canada radar ↗</a>
+        <a href="https://aviationweather.gov/" target="_blank" rel="noopener">NOAA Aviation Weather Center ↗</a>
+        <a href="https://weathercams.faa.gov/" target="_blank" rel="noopener">FAA weather cameras ↗</a>
+        <a href="https://globe.adsb.lol/" target="_blank" rel="noopener">ADS-B globe (adsb.lol) ↗</a>
+        <a href="https://www.windy.com/" target="_blank" rel="noopener">Windy ↗</a>
+      </div>
+
+      <div class="card small muted">
+        <h3>About</h3>
+        <p style="margin-top:0"><b>Not for flight planning or navigation.</b> This is a convenience viewer for public data. Get official briefings and NOTAMs from NAV CANADA / FAA / your flight service before flight.</p>
+        <p>Data: NOAA Aviation Weather Center (METAR, TAF, PIREP, SIGMET, airports, Canadian GFA images) · NAV CANADA CFPS weather feed (Canadian NOTAM, PIREP; an unofficial, undocumented feed that can change without notice) · Open-Meteo (model winds aloft, freezing level) · <a href="https://www.rainviewer.com" target="_blank" rel="noopener">Weather data by RainViewer</a> · Environment and Climate Change Canada (GeoMet radar) · adsb.lol / airplanes.live / OpenSky (ADS-B) · OpenStreetMap &amp; CARTO basemaps · Leaflet.</p>
+        <p style="margin-bottom:0">METAR winds are true; ATIS and tower winds are magnetic. Station PIREPs combine NAV CANADA and NOAA; map PIREPs are NOAA only (NAV CANADA reports carry no coordinates).</p>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+<button id="lgFab" aria-label="Add flight">+</button>
+<div id="lgForm" class="hidden"></div>
+<input type="file" id="schFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
+<input type="file" id="flicaFile" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
+<input type="file" id="lgFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+/* =====================================================================
+   Go Fly Wx - single-file aviation weather + traffic viewer
+   ===================================================================== */
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const two=n=>String(n).padStart(2,'0');
+const LS={get(k,d){try{const v=localStorage.getItem('gfw_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gfw_'+k,JSON.stringify(v))}catch(e){}}};
+const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:LS.get('proxy','https://gofly-wx.goflywx.workers.dev'),units:LS.get('units',{temp:'C',p:'inHg'}),
+  cur:LS.get('cur','CYYC'),loc:LS.get('loc',null),auto:LS.get('auto',true),layers:LS.get('layers',{rv:true,eccc:false,metar:true,sigmet:false,pirep:false}),base:LS.get('base','dark')};
+
+/* ---------- toast / clock ---------- */
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',3500)}
+function tick(){const d=new Date();$('#clock').textContent=two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'}
+setInterval(tick,15000);tick();
+
+/* ---------- pure helpers ---------- */
+const hpa2in=h=>h*0.029529983;
+const fmtTemp=c=>c==null?'–':(S.units.temp==='F'?Math.round(c*9/5+32)+'°F':Math.round(c)+'°C');
+function fmtPress(h){if(h==null)return{main:'–',sub:''};const inn=hpa2in(h),a='A'+Math.round(inn*100),hp=Math.round(h)+' hPa';return S.units.p==='hPa'?{main:hp,sub:a+' · '+inn.toFixed(2)+' inHg'}:{main:a,sub:inn.toFixed(2)+' inHg · '+hp}}
+const zt=s=>{const d=new Date(s*1000);return two(d.getUTCDate())+two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'};
+const hz=s=>{const d=new Date(s*1000);return two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'};
+const ago=s=>{const m=Math.round((Date.now()/1000-s)/60);return m<1?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'};
+const ageMin=s=>Math.round((Date.now()/1000-s)/60);
+function visNum(v){if(v==null||v==='')return null;if(typeof v==='number')return v;let s=String(v).replace(/[P+SM]/g,'').trim();const fr=x=>{const[a,b]=x.split('/');return parseFloat(a)/parseFloat(b)};if(s.includes(' ')){const[a,b]=s.split(' ');return parseFloat(a)+fr(b)}if(s.includes('/'))return fr(s);const n=parseFloat(s);return isNaN(n)?null:n}
+function ceilingOf(clouds,vv){let c=null;for(const x of clouds||[]){if(['BKN','OVC','OVX'].includes(x.cover)&&x.base!=null)c=c==null?x.base:Math.min(c,x.base)}if(vv!=null&&(c==null||vv<c))c=vv;return c}
+function catOf(vis,ceil){const v=vis==null?99:vis,c=ceil==null?99999:ceil;if(v<1||c<500)return'LIFR';if(v<3||c<1000)return'IFR';if(v<=5||c<=3000)return'MVFR';return'VFR'}
+function windStr(d,s,g){if(s==null)return'–';if(s===0)return'Calm';const dir=(d==null||d==='VRB')?'VRB':String(d).padStart(3,'0')+'°';return dir+' @ '+s+(g?' G'+g:'')+' kt'}
+function cloudStr(clouds){const c=(clouds||[]).filter(x=>x.cover&&!['CLR','SKC','CAVOK'].includes(x.cover));if(!c.length)return'Clear';return c.map(x=>x.cover+' '+(x.base!=null?x.base.toLocaleString('en-CA'):'')).join(' · ')}
+const WX={'-':'Light ','+':'Heavy ',VC:'Vicinity ',MI:'Shallow ',PR:'Partial ',BC:'Patches ',DR:'Drifting ',BL:'Blowing ',SH:'Showers ',TS:'Thunderstorm ',FZ:'Freezing ',DZ:'Drizzle ',RA:'Rain ',SN:'Snow ',SG:'Snow grains ',IC:'Ice crystals ',PL:'Ice pellets ',GR:'Hail ',GS:'Small hail ',UP:'Unknown precip ',BR:'Mist ',FG:'Fog ',FU:'Smoke ',VA:'Volcanic ash ',DU:'Dust ',SA:'Sand ',HZ:'Haze ',PY:'Spray ',PO:'Dust whirls ',SQ:'Squalls ',FC:'Funnel cloud ',SS:'Sandstorm ',DS:'Duststorm '};
+function decodeWx(s){if(!s)return'';return s.split(/\s+/).filter(Boolean).map(tok=>{let o='',t=tok;if(t[0]==='-'||t[0]==='+'){o+=WX[t[0]];t=t.slice(1)}while(t.length>=2){const c=t.slice(0,2);o+=WX[c]||c+' ';t=t.slice(2)}return o.trim()}).join(', ')}
+function distNm(a1,o1,a2,o2){const r=Math.PI/180,R=3440.065,dl=(a2-a1)*r,dn=(o2-o1)*r;const h=Math.sin(dl/2)**2+Math.cos(a1*r)*Math.cos(a2*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function normId(s){s=(s||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(s.length===3&&/^[A-Z]{3}$/.test(s))return(s[0]==='Y'?'C':'K')+s;return s}
+function densAlt(elevM,qnh,tC){if(elevM==null||qnh==null||tC==null)return null;const elevFt=elevM*3.28084,pa=elevFt+(29.92-hpa2in(qnh))*1000,isa=15-1.98*pa/1000;return{pa:Math.round(pa),da:Math.round(pa+120*(tC-isa)),isaDev:Math.round(tC-isa)}}
+/* sun: NOAA sunrise equation. zen = 90.833 (sunrise) or 96 (civil twilight) */
+function sunEvents(lat,lon,zen,when){const r=Math.PI/180,jd=(when||new Date()).getTime()/86400000+2440587.5;const n=Math.round(jd+lon/360-2451545.0);const Js=n-lon/360;const M=(357.5291+0.98560028*Js)%360;const C=1.9148*Math.sin(M*r)+0.02*Math.sin(2*M*r)+0.0003*Math.sin(3*M*r);const lam=(M+C+180+102.9372)%360;const Jt=2451545.0+Js+0.0053*Math.sin(M*r)-0.0069*Math.sin(2*lam*r);const dec=Math.asin(Math.sin(lam*r)*Math.sin(23.4397*r));const cw=(Math.cos(zen*r)-Math.sin(lat*r)*Math.sin(dec))/(Math.cos(lat*r)*Math.cos(dec));if(cw>1)return{polar:'night'};if(cw<-1)return{polar:'day'};const w=Math.acos(cw)/r/360;const toD=J=>new Date((J-2440587.5)*86400000);return{rise:toD(Jt-w),set:toD(Jt+w),noon:toD(Jt)}}
+function runwayEnds(id){return String(id).split('/').map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/^(\d{1,2})([LRC]?)$/);return m?{name:x,hdg:parseInt(m[1],10)*10}:null}).filter(Boolean)}
+function crosswind(windTrue,spd,gst,hdgMag,varE){const hdgTrue=hdgMag+(varE||0);let d=((windTrue-hdgTrue)%360+540)%360-180;const r=Math.PI/180;const f=v=>({hw:Math.round(v*Math.cos(d*r)),xw:Math.round(v*Math.sin(d*r))});return{n:f(spd),g:gst?f(gst):null}}
+
+/* ---------- networking ---------- */
+const AW='https://aviationweather.gov/api/data/';
+const cache=new Map();
+async function cached(key,ttl,fn){const h=cache.get(key);if(h&&Date.now()-h.t<ttl)return h.v;const v=await fn();cache.set(key,{t:Date.now(),v});return v}
+/* no AbortController/options: some embedded previews can't clone them ("object can not be cloned") */
+async function fetchJSON(url,timeout=12000){
+  let t;const to=new Promise((_,rej)=>{t=setTimeout(()=>rej(new Error('Timed out')),timeout)});
+  try{
+    return await Promise.race([to,(async()=>{const r=await fetch(url);if(r.status===204)return[];if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}const tx=await r.text();if(!tx.trim())return[];return JSON.parse(tx)})()]);
+  }finally{clearTimeout(t)}
+}
+function setRoute(n){const m={own:'own proxy',direct:'direct',allorigins:'public relay',corsproxy:'public relay'};$('#route').textContent=m[n]||n;$('#route').style.color=n==='own'||n==='direct'?'var(--VFR)':'var(--warn)'}
+const NC='https://plan.navcanada.ca/weather/api/alpha/';
+S.routeBy=LS.get('routeBy',{});
+/* generic: try own proxy, direct, then public relays; remember what worked per source */
+async function routed(target,ttl,src){
+  return cached(target,ttl,async()=>{
+    let routes=[];
+    if(S.proxy)routes.push(['own',S.proxy.replace(/\/+$/,'')+'/?url='+encodeURIComponent(target)]);
+    routes.push(['direct',target],['allorigins','https://api.allorigins.win/raw?url='+encodeURIComponent(target)],['corsproxy','https://corsproxy.io/?url='+encodeURIComponent(target)]);
+    const p=routes.find(r=>r[0]===S.routeBy[src]);if(p)routes=[p,...routes.filter(r=>r!==p)];
+    let last;
+    for(const[n,u]of routes){try{const d=await fetchJSON(u);if(S.routeBy[src]!==n){S.routeBy[src]=n;LS.set('routeBy',S.routeBy)}setRoute(n);return d}catch(e){last=e;if(e.status===400)throw e}}
+    throw last||new Error('network');
+  });
+}
+const aw=(path,params,ttl=40000)=>routed(AW+path+'?'+new URLSearchParams({...params,format:'json'}).toString(),ttl,'aw');
+/* NAV CANADA CFPS weather feed (unofficial JSON): one product per request */
+const nc=(alpha,site,extra={},ttl=60000)=>routed(NC+'?'+new URLSearchParams({site,alpha,...extra}).toString(),ttl,'nc').then(j=>(j&&j.data)||[]);
+const ts=s=>Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(s)?s:s+'Z');
+const isCan=id=>/^C[A-Z0-9]{3}$/.test(id);
+if(S.routeBy.aw||S.routeBy.nc)setRoute(S.routeBy.aw||S.routeBy.nc);
+
+/* ---------- location ---------- */
+function locate(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(new Error('Location not supported here'));navigator.geolocation.getCurrentPosition(p=>{S.loc={lat:p.coords.latitude,lon:p.coords.longitude};LS.set('loc',S.loc);drawMe();res(S.loc)},e=>rej(new Error(e.code===1?'Location permission denied':'Could not get location')),{enableHighAccuracy:true,timeout:10000,maximumAge:60000})})}
+
+/* =====================================================================
+   WEATHER TAB
+   ===================================================================== */
+const tile=(k,v,s,c='')=>`<div class="tile ${c}"><div class="k">${k}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+const chip=c=>c?`<span class="chip ${c}">${c}</span>`:'';
+function netError(e){return`<div class="card err"><h3>Can't reach weather data</h3><p style="margin-top:0">${esc(e&&e.message||'Network error')}. Browsers can't call aviationweather.gov directly and the public relays are sometimes down.</p><button class="btn pri" onclick="showTab('more')">Set up data connection</button></div>`}
+
+async function loadStation(id,quiet){
+  id=normId(id);if(!id)return;S.cur=id;LS.set('cur',id);$('#q').value=id;
+  const box=$('#station');if(!quiet)box.innerHTML=`<div class="card muted">Loading ${esc(id)}…</div>`;
+  const[m,t,a]=await Promise.allSettled([aw('metar',{ids:id,hours:6}),aw('taf',{ids:id}),aw('airport',{ids:id},600000)]);
+  const metars=(Array.isArray(m.value)?m.value:[]).slice().sort((x,y)=>y.obsTime-x.obsTime);
+  const taf=Array.isArray(t.value)?t.value[0]:null;
+  const ap=Array.isArray(a.value)?a.value[0]:(a.value&&a.value.icaoId?a.value:null);
+  const cur=metars[0];
+  /* NOAA feed down or empty for a Canadian station: fall back to NAV CANADA raw text */
+  let ncRaw='';
+  if(!cur&&!taf&&isCan(id)){
+    const[nm,nt]=await Promise.allSettled([nc('metar',id),nc('taf',id)]);
+    const mm=nm.status==='fulfilled'?nm.value.filter(x=>!x.hasError):[],tt=nt.status==='fulfilled'?nt.value.filter(x=>!x.hasError):[];
+    if(mm.length||tt.length)ncRaw=`<div class="card"><h3>NAV CANADA (raw)</h3>${mm.slice(0,1).map(x=>`<div class="small muted">METAR · ${hz(ts(x.startValidity)/1000)} · ${ago(ts(x.startValidity)/1000)}</div><div class="mono pw" style="margin-bottom:10px">${esc(x.text)}</div>`).join('')}${tt.slice(0,1).map(x=>`<div class="small muted">TAF</div><div class="mono pw">${esc(x.text)}</div>`).join('')}<div class="small muted" style="margin-top:8px">NOAA feed unavailable, so this is the undecoded text.</div></div>`;
+  }
+  if(m.status==='rejected'&&t.status==='rejected'&&a.status==='rejected'&&!ncRaw){box.innerHTML=netError(m.reason);return}
+  if(!cur&&!taf&&!ap&&!ncRaw){box.innerHTML=`<div class="card"><h3>${esc(id)}</h3>No data found. Check the identifier (ICAO like CYYC, KDEN).</div>`;return}
+  const lat=(cur||taf||ap||{}).lat,lon=(cur||taf||ap||{}).lon;
+  const name=(cur&&cur.name)||(taf&&taf.name)||(ap&&ap.name)||id;
+  const isFav=S.favs.includes(id);
+  let h=`<div class="title"><h2>${esc(id)}</h2>${chip(cur&&(cur.fltCat||catOf(visNum(cur.visib),ceilingOf(cur.clouds,cur.vertVis))))}<span class="sp"></span><button class="btn sm" id="stRef">↻</button><button class="star ${isFav?'on':''}" id="stFav" title="Favorite">${isFav?'★':'☆'}</button></div><div class="muted small" style="margin:-2px 0 10px">${esc(name)}</div>`;
+  h+=cur?metarCard(cur,ap):(ncRaw||`<div class="card muted">No METAR available for ${esc(id)}.</div>`);
+  if(metars.length>1)h+=histCard(metars);
+  if(taf)h+=tafCard(taf);else if(!ncRaw)h+=`<div class="card"><h3>TAF</h3><span class="muted">No TAF for this station.</span></div>`;
+  h+=`<div class="card" id="aloftBox"><h3>Winds aloft · model</h3><span class="muted small">Loading…</span></div>`;
+  h+=`<div class="card" id="pirepBox"><h3>PIREPs · last 4 h</h3><span class="muted small">Loading…</span></div>`;
+  h+=`<div class="card" id="notamBox"><h3>NOTAMs</h3><span class="muted small">Loading…</span></div>`;
+  if(ap)h+=airportCard(ap,cur);
+  if(lat!=null)h+=sunCard(lat,lon);
+  box.innerHTML=h;
+  $('#stFav').onclick=()=>{toggleFav(id);loadStation(id,true)};
+  $('#stRef').onclick=()=>{cache.clear();loadStation(id)};
+  loadNotams(id);
+  if(lat!=null){loadAloft(lat,lon,id);loadPireps(id,lat,lon)}else{$('#aloftBox').remove();loadPireps(id,null,null)}
+}
+
+function metarCard(c,ap){
+  const cat=c.fltCat||catOf(visNum(c.visib),ceilingOf(c.clouds,c.vertVis)),ceil=ceilingOf(c.clouds,c.vertVis),p=fmtPress(c.altim),spread=c.temp!=null&&c.dewp!=null?c.temp-c.dewp:null;
+  const da=densAlt(c.elev,c.altim,c.temp),age=ageMin(c.obsTime);
+  const wxd=decodeWx(c.wxString);
+  let t=`<div class="card"><h3>${esc(c.metarType||'METAR')} · ${zt(c.obsTime)} · <span style="${age>75?'color:var(--warn)':''}">${ago(c.obsTime)}</span></h3><div class="grid">`;
+  t+=tile('Wind',windStr(c.wdir,c.wspd,c.wgst),c.wgst&&c.wspd!=null&&c.wgst-c.wspd>=10?'gusty':'',c.wgst&&c.wgst>=25?'warn':'');
+  t+=tile('Visibility',c.visib==null?'–':esc(String(c.visib).replace('+','+'))+' SM','',cat==='IFR'||cat==='LIFR'?'bad':'');
+  t+=tile('Sky',esc(cloudStr(c.clouds)),ceil!=null?'Ceiling '+ceil.toLocaleString('en-CA')+' ft AGL':'No ceiling',ceil!=null&&ceil<1000?'bad':ceil!=null&&ceil<=3000?'warn':'');
+  t+=tile('Weather',esc(wxd)||'None','',wxd?'warn':'');
+  t+=tile('Temp / Dew',fmtTemp(c.temp)+' / '+fmtTemp(c.dewp),spread!=null?'Spread '+Math.round(spread)+'°'+(spread<=2?' · fog/icing risk':''):'',spread!=null&&spread<=2?'warn':'');
+  t+=tile('Altimeter',p.main,p.sub);
+  if(da)t+=tile('Density alt',da.da.toLocaleString('en-CA')+' ft','Pressure alt '+da.pa.toLocaleString('en-CA')+' ft · ISA '+(da.isaDev>=0?'+':'')+da.isaDev+'°C',da.da-(c.elev*3.28084)>2000?'warn':'');
+  if(c.elev!=null)t+=tile('Field elev',Math.round(c.elev*3.28084).toLocaleString('en-CA')+' ft',Math.round(c.elev)+' m');
+  t+=`</div>`;
+  const xw=xwindHtml(c,ap);if(xw)t+=xw;
+  t+=`<div class="mono" style="margin-top:10px;padding:8px;background:#0c1424;border-radius:8px">${esc(c.rawOb||'')}</div></div>`;
+  return t;
+}
+function declOf(ap){if(!ap)return null;const k=Object.keys(ap).find(x=>/dec/i.test(x));if(!k||ap[k]==null)return null;const m=String(ap[k]).match(/(\d+(?:\.\d+)?)\s*([EW])?/i);if(!m)return null;const v=parseFloat(m[1]);return(m[2]||'E').toUpperCase()==='W'?-v:v}
+function rwyIds(ap){if(!ap)return[];const r=ap.runways||ap.rwys||[];if(!Array.isArray(r))return[];return r.map(x=>typeof x==='string'?x:(x.id||x.runway||x.rwyId||x.name)).filter(Boolean)}
+function xwindHtml(c,ap){
+  const ids=rwyIds(ap);if(!ids.length||c.wspd==null||c.wdir==null||c.wdir==='VRB'||c.wspd===0)return'';
+  const varE=declOf(ap);const rows=[];
+  for(const id of ids)for(const e of runwayEnds(id)){const x=crosswind(c.wdir,c.wspd,c.wgst,e.hdg,varE||0);rows.push({n:e.name,x})}
+  if(!rows.length)return'';
+  rows.sort((a,b)=>b.x.n.hw-a.x.n.hw);
+  const top=rows.slice(0,4).map(r=>{const side=r.x.n.xw>0?'R':'L',g=r.x.g?` <span class="muted">(G: HW ${r.x.g.hw}, XW ${Math.abs(r.x.g.xw)})</span>`:'';return`<tr><td><b>RWY ${esc(r.n)}</b></td><td>${r.x.n.hw>=0?'HW '+r.x.n.hw:'TW '+Math.abs(r.x.n.hw)}</td><td>XW ${Math.abs(r.x.n.xw)} kt${r.x.n.xw===0?'':' from '+(side==='R'?'right':'left')}${g}</td></tr>`}).join('');
+  return`<table style="margin-top:10px"><tr><th colspan="3">Best runways for this wind${varE==null?' (no variation data, approx.)':''}</th></tr>${top}</table>`;
+}
+function histCard(ms){
+  const rows=ms.slice(1,12).map(m=>{const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));const ceil=ceilingOf(m.clouds,m.vertVis);return`<div class="muted">${hz(m.obsTime)}</div><div><span class="dot ${cat}"></span>${esc(windStr(m.wdir,m.wspd,m.wgst).replace(' @ ','/').replace(' kt',''))} · ${esc(m.visib==null?'–':m.visib)} SM · ${ceil!=null?ceil.toLocaleString('en-CA')+' ft':'no ceiling'} · ${fmtTemp(m.temp)}</div>`}).join('');
+  return`<div class="card"><h3>Previous observations</h3><div class="hist">${rows}</div></div>`;
+}
+function tafCard(t){
+  let h=`<div class="card"><h3>TAF · issued ${t.issueTime?hz(Date.parse(t.issueTime)/1000):'–'} · valid ${hz(t.validTimeFrom)}–${hz(t.validTimeTo)}</h3>`;
+  for(const f of t.fcsts||[]){
+    const vis=visNum(f.visib),ceil=ceilingOf(f.clouds,f.vertVis),cat=(vis!=null||ceil!=null)?catOf(vis,ceil):null;
+    const lab=(f.fcstChange||'INITIAL')+(f.probability?' PROB'+f.probability:'');
+    const when=hz(f.timeFrom)+(f.timeTo?'–'+hz(f.timeTo):'')+(f.timeBec?' (to '+hz(f.timeBec)+')':'');
+    const parts=[];
+    if(f.wspd!=null)parts.push(windStr(f.wdir,f.wspd,f.wgst));
+    if(f.visib!=null)parts.push(String(f.visib)+' SM');
+    if(f.wxString)parts.push(decodeWx(f.wxString));
+    const sky=(f.clouds&&f.clouds.length)?cloudStr(f.clouds):'';if(sky)parts.push(sky);else if(f.vertVis!=null)parts.push('VV '+f.vertVis);
+    if(f.wshearSpd)parts.push('LLWS '+f.wshearHgt+' ft '+f.wshearDir+'°/'+f.wshearSpd+' kt');
+    h+=`<div class="per"><div class="bar ${cat||''}"></div><div><div class="t">${esc(lab)} · ${when} ${chip(cat)}</div><div class="small">${esc(parts.join(' · '))}</div></div></div>`;
+  }
+  h+=`<details style="margin-top:6px"><summary class="muted small">Raw TAF</summary><div class="mono" style="margin-top:6px">${esc(t.rawTAF||'')}</div></details></div>`;
+  return h;
+}
+function airportCard(ap){
+  let h=`<div class="card"><h3>Airport</h3><div class="small">`;
+  h+=`<div><b>${esc(ap.name||ap.icaoId||'')}</b> ${ap.iataId?'· '+esc(ap.iataId):''} ${ap.state?'· '+esc(ap.state)+(ap.country?', '+esc(ap.country):''):''}</div>`;
+  if(ap.elev!=null)h+=`<div class="muted">Elevation ${Math.round(ap.elev*3.28084).toLocaleString('en-CA')} ft (${Math.round(ap.elev)} m)${ap.magdec?' · variation '+esc(ap.magdec):''}</div>`;
+  const fq=ap.freqs;if(fq){const s=Array.isArray(fq)?fq.map(f=>typeof f==='string'?f:(f.type||f.name||'')+' '+(f.freq||f.frequency||'')).join(' · '):String(fq);h+=`<div style="margin-top:6px"><span class="muted">Freq</span> ${esc(s)}</div>`}
+  const ids=rwyIds(ap);if(ids.length)h+=`<div><span class="muted">Runways</span> ${esc(ids.join(' · '))}</div>`;
+  else if(Array.isArray(ap.runways))h+='';
+  h+=`</div></div>`;return h;
+}
+function sunCard(lat,lon){
+  const a=sunEvents(lat,lon,90.833),b=sunEvents(lat,lon,96);
+  const f=d=>d?hz(d.getTime()/1000)+' <span class="muted">('+two(d.getHours())+':'+two(d.getMinutes())+' local)</span>':'–';
+  if(a.polar)return`<div class="card"><h3>Sun</h3>${a.polar==='day'?'Sun does not set today':'Sun does not rise today'}</div>`;
+  const now=Date.now(),night=b.rise&&b.set&&(now<b.rise.getTime()||now>b.set.getTime());
+  return`<div class="card"><h3>Sunrise / sunset</h3><div class="grid">${tile('Sunrise',f(a.rise))}${tile('Sunset',f(a.set))}${tile('Civil twilight begins',f(b.rise))}${tile('Civil twilight ends',f(b.set),night?'It is night now (after civil twilight)':'','')}</div></div>`;
+}
+
+async function loadAloft(lat,lon,id){
+  const box=$('#aloftBox');if(!box)return;
+  try{
+    const lv=[925,850,700,600,500,400,300];
+    const hv=[];for(const l of lv)hv.push(`temperature_${l}hPa`,`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`);hv.push('freezing_level_height');
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${hv.join(',')}&wind_speed_unit=kn&timezone=GMT&forecast_days=2`;
+    const j=await cached(url,600000,()=>fetchJSON(url));
+    if(S.cur!==id)return;
+    const tm=new Date().toISOString().slice(0,13)+':00',i=Math.max(0,j.hourly.time.indexOf(tm));
+    let rows='';
+    for(const l of lv){const alt=j.hourly[`geopotential_height_${l}hPa`][i],ws=j.hourly[`wind_speed_${l}hPa`][i],wd=j.hourly[`wind_direction_${l}hPa`][i],tp=j.hourly[`temperature_${l}hPa`][i];if(alt==null)continue;rows+=`<tr><td>${Math.round(alt*3.28084/100)*100>=18000?'FL'+Math.round(alt*3.28084/1000)*10:Math.round(alt*3.28084/100)*100+' ft'}</td><td>${String(Math.round(wd)).padStart(3,'0')}° / ${Math.round(ws)} kt</td><td>${fmtTemp(tp)}</td><td class="muted">${l} hPa</td></tr>`}
+    const fz=j.hourly.freezing_level_height[i];
+    box.innerHTML=`<h3>Winds aloft · model · ${hz(Date.parse(tm+'Z')/1000)}</h3><table><tr><th>Altitude MSL</th><th>Wind (true)</th><th>Temp</th><th></th></tr>${rows}</table><div style="margin-top:8px">Freezing level: <b>${fz!=null?(Math.round(fz*3.28084/100)*100).toLocaleString('en-CA')+' ft MSL':'–'}</b></div><div class="muted small" style="margin-top:4px">Forecast model data (Open-Meteo), not observations. Not an official winds aloft forecast.</div>`;
+  }catch(e){if(box)box.innerHTML='<h3>Winds aloft · model</h3><span class="muted small">Unavailable ('+esc(e.message)+')</span>'}
+}
+function pirepSev(p){const t=(p.tbInt1||p.tbInt2||'').toUpperCase(),i=(p.icgInt1||p.icgInt2||'').toUpperCase();const rank=x=>/EXT|SEV/.test(x)?3:/MOD/.test(x)?2:/LGT|LIGHT/.test(x)?1:0;return Math.max(rank(t),rank(i))}
+function pirepHtml(p,ref){
+  const sev=pirepSev(p),parts=[];
+  if(p.tbInt1)parts.push('Turb '+p.tbInt1+(p.tbType1?' '+p.tbType1:''));if(p.icgInt1)parts.push('Ice '+p.icgInt1+(p.icgType1?' '+p.icgType1:''));
+  const d=ref&&p.lat!=null?Math.round(distNm(ref[0],ref[1],p.lat,p.lon)*1.1508)+' SM':'';
+  return`<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="small"><b>${hz(p.obsTime)}</b> · ${esc(p.reportType||p.pirepType||'PIREP')}${p.acType?' · '+esc(p.acType):''}${p.fltLvl!=null?' · FL'+esc(p.fltLvl):''}${d?' · '+d:''} ${parts.length?`<span class="sev ${sev>=3?'SEV':sev==2?'MOD':''}">${esc(parts.join(', '))}</span>`:''}</div><div class="mono muted">${esc(p.rawOb||'')}</div></div>`;
+}
+function sevText(t){t=String(t||'').toUpperCase();return/\b(SEV|EXTRM|EXTM)\b/.test(t)?3:/\bMOD\b/.test(t)?2:/\b(LGT|LIGHT)\b/.test(t)?1:0}
+function pirepRow(e){
+  const cls=e.sev>=3?'SEV':e.sev===2?'MOD':'';
+  return`<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="small"><b>${hz(e.t)}</b> · ${ago(e.t)}${e.dist!=null?' · '+Math.round(e.dist)+' NM':''} · <span class="muted">${esc(e.src)}</span>${cls?` · <span class="sev ${cls}">${cls==='SEV'?'SEVERE':'MODERATE'}</span>`:''}</div><div class="mono muted">${esc(e.raw)}</div></div>`;
+}
+/* PIREPs: NAV CANADA (official, covers Canada) merged with NOAA (US / oceanic) */
+async function loadPireps(id,lat,lon){
+  const box=$('#pirepBox');if(!box)return;
+  const[a,b]=await Promise.allSettled([lat!=null?aw('pirep',{id,distance:150,age:4}):Promise.resolve([]),isCan(id)?nc('pirep',id,{radius:200}):Promise.resolve([])]);
+  if(S.cur!==id)return;
+  if(a.status==='rejected'&&b.status==='rejected'){box.innerHTML='<h3>PIREPs</h3><span class="muted small">Unavailable ('+esc(a.reason&&a.reason.message||'network')+')</span>';return}
+  const out=[],seen=new Set(),cutoff=Date.now()/1000-4*3600;
+  const add=e=>{if(!e.raw||e.t<cutoff||(e.dist!=null&&e.dist>250))return;const k=e.raw.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(seen.has(k))return;seen.add(k);out.push(e)};
+  if(b.status==='fulfilled')for(const r of b.value){if(r.hasError)continue;add({t:ts(r.startValidity)/1000,raw:String(r.text||'').trim(),dist:r.position&&r.position.radialDistance!=null?r.position.radialDistance/1852:null,src:'NAV CANADA',sev:sevText(r.text)})}
+  if(a.status==='fulfilled')for(const p of Array.isArray(a.value)?a.value:[])add({t:p.obsTime,raw:String(p.rawOb||'').trim(),dist:p.lat!=null&&lat!=null?distNm(lat,lon,p.lat,p.lon):null,src:'NOAA',sev:pirepSev(p)});
+  out.sort((x,y)=>y.t-x.t);
+  box.innerHTML=`<h3>PIREPs · last 4 h · within 250 NM</h3>`+(out.length?out.slice(0,20).map(pirepRow).join(''):'<span class="muted small">None reported in the last 4 hours.</span>');
+}
+/* NOTAMs: NAV CANADA for Canadian stations, link-out elsewhere */
+const NT_CLOSE=/\b(CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT AVBL)\b/;
+async function loadNotams(id){
+  const box=$('#notamBox');if(!box)return;
+  if(!isCan(id)){box.innerHTML=`<h3>NOTAMs</h3><span class="muted small">In-app NOTAMs cover Canadian airports. For US airports use the <a href="https://notams.aim.faa.gov/notamSearch/" target="_blank" rel="noopener">FAA NOTAM search ↗</a>.</span>`;return}
+  try{
+    const d=await nc('notam',id);if(S.cur!==id)return;const now=Date.now();
+    const items=d.filter(n=>!n.hasError&&n.text).map(n=>({t:String(n.text).trim(),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s);
+    if(!items.length){box.innerHTML='<h3>NOTAMs</h3><span class="muted small">No active NOTAMs returned for '+esc(id)+'.</span>';return}
+    const idOf=t=>{const m=t.match(/([A-Z]\d{4}\/\d{2})\s+NOTAM[NRC]/);return m?m[1]:'NOTAM'};
+    const isRsc=t=>/\bRSC\b|\bRWYCC\b/.test(t),isClose=t=>NT_CLOSE.test(t);
+    const rsc=items.find(n=>isRsc(n.t));
+    const row=n=>`<details class="nt"><summary><b>${esc(idOf(n.t))}</b> ${isClose(n.t)?'<span class="chip IFR">CLSD / U/S</span> ':''}${isRsc(n.t)?'<span class="chip MVFR">RSC</span> ':''}<span class="muted small">${n.e?'until '+zt(n.e/1000):'no end time'}</span></summary><div class="mono pw" style="margin-top:6px">${esc(n.t)}</div></details>`;
+    const rest=items.filter(n=>n!==rsc),closures=rest.filter(n=>isClose(n.t)),others=rest.filter(n=>!isClose(n.t));
+    box.innerHTML=`<h3>NOTAMs · ${items.length} active · NAV CANADA</h3>`+
+      (rsc?`<div class="small muted">Latest runway surface report · ${ago(rsc.s/1000)}</div><div class="mono pw" style="margin:4px 0 10px;padding:8px;background:#0c1424;border-radius:8px">${esc(rsc.t)}</div>`:'')+
+      closures.map(row).join('')+others.slice(0,8).map(row).join('')+
+      (others.length>8?`<details class="nt"><summary class="muted small">Show ${others.length-8} more</summary>${others.slice(8).map(row).join('')}</details>`:'')+
+      `<div class="muted small" style="margin-top:8px">Check the full NOTAM package with NAV CANADA before flight.</div>`;
+  }catch(e){if(box)box.innerHTML='<h3>NOTAMs</h3><span class="muted small">Unavailable ('+esc(e.message)+')</span>'}
+}
+
+async function showNearby(){
+  const n=$('#nearby');
+  try{
+    toast('Finding your location…');const l=await locate();
+    const dl=1.2,dn=1.2/Math.max(.2,Math.cos(l.lat*Math.PI/180));
+    const d=await aw('metar',{bbox:[l.lat-dl,l.lon-dn,l.lat+dl,l.lon+dn].map(x=>x.toFixed(2)).join(',')});
+    const seen={};for(const m of d)if(!seen[m.icaoId]||m.obsTime>seen[m.icaoId].obsTime)seen[m.icaoId]=m;
+    const list=Object.values(seen).map(m=>({m,d:distNm(l.lat,l.lon,m.lat,m.lon)})).sort((a,b)=>a.d-b.d).slice(0,10);
+    if(!list.length){toast('No reporting airports within ~80 NM');return}
+    n.style.display='flex';n.innerHTML=list.map(x=>`<button class="btn sm" data-id="${esc(x.m.icaoId)}"><span class="dot ${x.m.fltCat||''}"></span>${esc(x.m.icaoId)} · ${Math.round(x.d)} NM</button>`).join('');
+    n.querySelectorAll('button').forEach(b=>b.onclick=()=>loadStation(b.dataset.id));
+    loadStation(list[0].m.icaoId);
+  }catch(e){toast(e.message)}
+}
+
+/* =====================================================================
+   FAVORITES
+   ===================================================================== */
+function toggleFav(id){const i=S.favs.indexOf(id);if(i>=0)S.favs.splice(i,1);else S.favs.push(id);LS.set('favs',S.favs)}
+async function loadFavs(){
+  const box=$('#favList');
+  if(!S.favs.length){box.innerHTML='<div class="card muted">No favorites yet. Add an airport above, or tap ☆ on any station.</div>';return}
+  box.innerHTML=S.favs.map(id=>favCard(id,null)).join('');wireFavs();
+  try{
+    const d=await aw('metar',{ids:S.favs.join(',')});const by={};for(const m of d)if(!by[m.icaoId]||m.obsTime>by[m.icaoId].obsTime)by[m.icaoId]=m;
+    box.innerHTML=S.favs.map(id=>favCard(id,by[id])).join('');wireFavs();
+  }catch(e){box.insertAdjacentHTML('afterbegin',netError(e))}
+}
+function favCard(id,m){
+  if(!m)return`<div class="card favc" data-id="${esc(id)}"><div class="stripe"></div><div class="main"><div class="id">${esc(id)}</div><div class="muted small">${m===null?'Loading…':'No METAR'}</div></div><button class="btn sm" data-rm="${esc(id)}">✕</button></div>`;
+  const ceil=ceilingOf(m.clouds,m.vertVis),cat=m.fltCat||catOf(visNum(m.visib),ceil);
+  return`<div class="card favc" data-id="${esc(id)}"><div class="stripe ${cat}"></div><div class="main"><div class="row"><span class="id">${esc(id)}</span>${chip(cat)}<span class="muted small" style="margin-left:auto">${ago(m.obsTime)}</span></div><div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(m.visib==null?'–':m.visib)} SM · ${ceil!=null?'ceil '+ceil.toLocaleString('en-CA'):'no ceiling'}</div><div class="small muted">${fmtTemp(m.temp)}/${fmtTemp(m.dewp)} · ${esc(fmtPress(m.altim).main)}${m.wxString?' · '+esc(decodeWx(m.wxString)):''}</div></div><button class="btn sm" data-rm="${esc(id)}">✕</button></div>`;
+}
+function wireFavs(){
+  $$('#favList .favc').forEach(c=>c.onclick=e=>{if(e.target.dataset.rm)return;openStation(c.dataset.id)});
+  $$('#favList [data-rm]').forEach(b=>b.onclick=e=>{e.stopPropagation();toggleFav(b.dataset.rm);loadFavs()});
+}
+function openStation(id){showTab('wx');loadStation(id)}
+
+/* =====================================================================
+   MAPS (shared)
+   ===================================================================== */
+const BASES={dark:['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19,attribution:'© OpenStreetMap © CARTO'}],street:['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}]};
+const maps=[];
+function mkMap(el){
+  if(typeof L==='undefined'){$('#'+el).innerHTML='<div style="padding:30px" class="muted">Map library failed to load (needs internet).</div>';return null}
+  const c=S.loc?[S.loc.lat,S.loc.lon]:[53,-114.5],z=S.loc?8:6;
+  const map=L.map(el,{zoomControl:false,preferCanvas:true}).setView(c,z);map.createPane('sat').style.zIndex=340;map.createPane('radar').style.zIndex=350;map.createPane('wxdots').style.zIndex=450;
+  setBase(map);maps.push(map);return map;
+}
+function setBase(map){if(map._base)map.removeLayer(map._base);const b=BASES[S.base];map._base=L.tileLayer(b[0],b[1]).addTo(map);map._base.setZIndex(1)}
+let meMarkers=[];
+function drawMe(){if(typeof L==='undefined'||!S.loc)return;meMarkers.forEach(m=>m.remove());meMarkers=[];maps.forEach(map=>{meMarkers.push(L.circleMarker([S.loc.lat,S.loc.lon],{radius:7,color:'#fff',weight:2,fillColor:'#4cc3ff',fillOpacity:1,interactive:false}).addTo(map))})}
+async function goMe(map){try{const l=await locate();map.setView([l.lat,l.lon],Math.max(map.getZoom(),9))}catch(e){toast(e.message)}}
+const debounce=(f,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}};
+
+/* ---------- radar / weather map ---------- */
+const M={map:null,frames:[],idx:0,timer:null,play:true,eccc:null,sat:null,metarG:null,sigG:null,pirG:null,sigData:null};
+const LAYER_DEFS=[['rv','Radar'],['eccc','Radar CA'],['sat','Satellite'],['metar','Airports'],['sigmet','SIGMET'],['pirep','PIREP']];
+function initMap(){
+  if(M.map)return;const map=M.map=mkMap('map');if(!map)return;
+  M.metarG=L.layerGroup().addTo(map);M.sigG=L.layerGroup().addTo(map);M.pirG=L.layerGroup().addTo(map);
+  map.attributionControl.addAttribution('<a href="https://www.rainviewer.com" target="_blank">Weather data by RainViewer</a> · ECCC');
+  drawMe();
+  $('#layerChips').innerHTML=LAYER_DEFS.map(([k,n])=>`<button class="chipb ${S.layers[k]?'on':''}" data-k="${k}">${n}</button>`).join('')+`<button class="chipb" id="baseTog">${S.base==='dark'?'Street':'Dark'}</button>`;
+  $$('#layerChips [data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;S.layers[k]=!S.layers[k];LS.set('layers',S.layers);b.classList.toggle('on',S.layers[k]);applyLayers()});
+  $('#baseTog').onclick=e=>{S.base=S.base==='dark'?'street':'dark';LS.set('base',S.base);maps.forEach(setBase);e.target.textContent=S.base==='dark'?'Street':'Dark'};
+  $('#mapLoc').onclick=()=>goMe(map);
+  $('#rPlay').onclick=()=>{M.play=!M.play;$('#rPlay').textContent=M.play?'⏸':'▶';M.play?radarLoop():clearTimeout(M.timer)};
+  $('#rSlider').oninput=e=>{M.play=false;$('#rPlay').textContent='▶';clearTimeout(M.timer);showFrame(+e.target.value)};
+  map.on('moveend',debounce(()=>{loadMapMetars();loadMapPireps()},500));
+  applyLayers();
+}
+function applyLayers(){
+  const L_=S.layers;
+  $('#radarBar').style.display=L_.rv?'flex':'none';
+  if(L_.rv)loadRadar();else clearRadar();
+  if(L_.eccc){if(!M.eccc){M.eccc=L.tileLayer.wms('https://geo.weather.gc.ca/geomet',{layers:'RADAR_1KM_RRAI',format:'image/png',transparent:true,version:'1.3.0',opacity:.7,pane:'radar',attribution:'Environment and Climate Change Canada'})}M.eccc.addTo(M.map)}else if(M.eccc)M.map.removeLayer(M.eccc);
+  if(L_.sat){if(!M.sat){M.sat=L.tileLayer.wms('https://geo.weather.gc.ca/geomet',{layers:'GOES-West_1km_DayVis-NightIR',format:'image/png',transparent:true,version:'1.3.0',opacity:.85,pane:'sat',attribution:'ECCC / NOAA GOES-West'})}M.sat.addTo(M.map)}else if(M.sat)M.map.removeLayer(M.sat);
+  if(L_.metar)loadMapMetars();else M.metarG.clearLayers();
+  if(L_.sigmet)loadSigmets();else M.sigG.clearLayers();
+  if(L_.pirep)loadMapPireps();else M.pirG.clearLayers();
+}
+function clearRadar(){clearTimeout(M.timer);M.frames.forEach(f=>M.map.removeLayer(f.layer));M.frames=[]}
+async function loadRadar(){
+  if(M.frames.length){radarLoop();return}
+  try{
+    const j=await cached('rv',240000,()=>fetchJSON('https://api.rainviewer.com/public/weather-maps.json'));
+    const host=j.host||'https://tilecache.rainviewer.com',past=(j.radar&&j.radar.past)||[];
+    if(!past.length){$('#rTime').textContent='no radar';return}
+    clearRadar();
+    M.frames=past.map(f=>({time:f.time,layer:L.tileLayer(`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,{opacity:0,maxNativeZoom:7,maxZoom:19,pane:'radar'}).addTo(M.map)}));
+    const sl=$('#rSlider');sl.max=M.frames.length-1;M.idx=M.frames.length-1;showFrame(M.idx);if(M.play)radarLoop();
+  }catch(e){$('#rTime').textContent='radar offline'}
+}
+function showFrame(i){M.idx=i;M.frames.forEach((f,k)=>f.layer.setOpacity(k===i?.65:0));$('#rSlider').value=i;const f=M.frames[i];if(f){const m=Math.round((f.time-Date.now()/1000)/60);$('#rTime').textContent=hz(f.time)+' ('+(m>=-1?'now':m+'m')+')'}}
+function radarLoop(){clearTimeout(M.timer);if(!M.play||!M.frames.length||S.tab!=='map')return;const last=M.idx===M.frames.length-1;M.timer=setTimeout(()=>{showFrame((M.idx+1)%M.frames.length);radarLoop()},last?1800:600)}
+
+const CATCOL={VFR:'#27c46b',MVFR:'#3b82f6',IFR:'#ef4444',LIFR:'#d946ef'};
+async function loadMapMetars(){
+  if(!S.layers.metar||!M.map)return;const z=M.map.getZoom();
+  if(z<5){M.metarG.clearLayers();$('#mapMsg').textContent='Zoom in to see airport weather';return}
+  $('#mapMsg').textContent='';
+  try{
+    const b=M.map.getBounds(),bbox=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(2)).join(',');
+    const d=await aw('metar',{bbox},60000);const seen={};for(const m of d)if(!seen[m.icaoId]||m.obsTime>seen[m.icaoId].obsTime)seen[m.icaoId]=m;
+    M.metarG.clearLayers();
+    Object.values(seen).forEach(m=>{
+      const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));
+      const mk=L.circleMarker([m.lat,m.lon],{radius:z>=8?7:5,color:'#fff',weight:1.2,fillColor:CATCOL[cat]||'#778',fillOpacity:.95,pane:'wxdots'});
+      if(z>=8)mk.bindTooltip(m.icaoId+' '+(m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+m.wspd+(m.wgst?'G'+m.wgst:''):''),{permanent:true,direction:'right',offset:[6,0]});
+      mk.bindPopup(`<b>${esc(m.icaoId)}</b> ${chip(cat)}<br>${esc(m.name||'')}<div class="mono" style="margin:6px 0">${esc(m.rawOb||'')}</div><button class="btn sm" onclick="openStation('${esc(m.icaoId)}')">Open station</button>`);
+      mk.addTo(M.metarG);
+    });
+  }catch(e){$('#mapMsg').textContent='Airport weather unavailable'}
+}
+const HAZCOL={TS:'#ff5a3c',TURB:'#f59e0b',ICE:'#4cc3ff',MTW:'#b36bff',VA:'#aaa',TC:'#ff5a3c',IFR:'#ef4444',MT_OBSC:'#f59e0b'};
+async function loadSigmets(){
+  if(!M.map)return;
+  try{
+    const d=await aw('isigmet',{},300000);M.sigG.clearLayers();const now=Date.now()/1000;let n=0;
+    for(const s of Array.isArray(d)?d:[]){
+      if(s.validTimeTo&&s.validTimeTo<now)continue;
+      const pts=(s.coords||[]).map(p=>Array.isArray(p)?[p[1],p[0]]:[p.lat,p.lon]).filter(p=>p[0]!=null&&p[1]!=null);if(pts.length<3)continue;
+      const col=HAZCOL[s.hazard]||'#f59e0b';
+      L.polygon(pts,{color:col,weight:2,fillOpacity:.12}).bindPopup(`<b>${esc(s.hazard||'SIGMET')}</b> ${esc(s.firName||s.firId||'')}<div class="mono" style="margin-top:6px">${esc(s.rawSigmet||s.rawAirSigmet||'')}</div>`).addTo(M.sigG);n++;
+    }
+    if(!n)toast('No active international SIGMETs in feed');
+  }catch(e){toast('SIGMETs unavailable')}
+}
+async function loadMapPireps(){
+  if(!S.layers.pirep||!M.map)return;if(M.map.getZoom()<5){M.pirG.clearLayers();return}
+  try{
+    const b=M.map.getBounds(),bbox=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(2)).join(',');
+    const d=await aw('pirep',{bbox,age:3},60000);M.pirG.clearLayers();
+    for(const p of d){if(p.lat==null)continue;const sev=pirepSev(p),col=sev>=3?'#ef4444':sev==2?'#f59e0b':sev==1?'#9be15d':'#8fa0c2';
+      L.circleMarker([p.lat,p.lon],{radius:5,color:'#000',weight:1,fillColor:col,fillOpacity:.95,pane:'wxdots'}).bindPopup(pirepHtml(p,null)).addTo(M.pirG)}
+  }catch(e){}
+}
+
+/* =====================================================================
+   TRAFFIC (ADS-B)
+   ===================================================================== */
+const T={map:null,markers:{},data:{},timer:null,paused:false,hideGnd:true,filter:'',sel:null,src:'',busy:false};
+const PLANE='<svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 1.5c.9 0 1.6 1 1.6 2.4v5.3l8.4 5v2.1l-8.4-2.6v4.6l2.1 1.7v1.7L12 20.9l-3.7 1.3v-1.7l2.1-1.7v-4.6L2 16.3v-2.1l8.4-5V3.9c0-1.4.7-2.4 1.6-2.4z" fill="COL" stroke="#06101c" stroke-width="1"/></svg>';
+function altColor(a){if(a==='ground'||a==null)return'#8a94a6';if(a<2000)return'#ffd34d';if(a<5000)return'#9be15d';if(a<10000)return'#35d6a1';if(a<20000)return'#3ec1ff';if(a<30000)return'#6a8bff';return'#b36bff'}
+function initTraffic(){
+  if(T.map)return;const map=T.map=mkMap('tmap');if(!map)return;drawMe();
+  $('#trLegend').innerHTML=[['Ground','#8a94a6'],['<2k','#ffd34d'],['<5k','#9be15d'],['<10k','#35d6a1'],['<FL200','#3ec1ff'],['<FL300','#6a8bff'],['FL300+','#b36bff']].map(([n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('');
+  $('#trLoc').onclick=()=>goMe(map);
+  $('#acFilter').oninput=e=>{T.filter=e.target.value.trim().toUpperCase();renderTraffic()};
+  $('#hideGnd').onclick=e=>{T.hideGnd=!T.hideGnd;e.target.classList.toggle('on',T.hideGnd);renderTraffic()};
+  $('#trPause').onclick=e=>{T.paused=!T.paused;e.target.classList.toggle('on',T.paused);e.target.textContent=T.paused?'Resume':'Pause';if(!T.paused)pollTraffic()};
+  map.on('click',()=>closeSheet());
+  map.on('moveend',debounce(()=>pollTraffic(),700));
+}
+function norm(a){ // adsb.lol / airplanes.live record
+  const alt=a.alt_baro==='ground'?'ground':(typeof a.alt_baro==='number'?a.alt_baro:(typeof a.alt_geom==='number'?a.alt_geom:null));
+  return{hex:a.hex,call:(a.flight||'').trim(),reg:a.r||'',type:a.t||'',alt,gs:a.gs,trk:a.track??a.true_heading??a.mag_heading??0,vs:a.baro_rate??a.geom_rate,sq:a.squawk,lat:a.lat,lon:a.lon,seen:a.seen_pos??a.seen,em:a.emergency&&a.emergency!=='none'?a.emergency:''};
+}
+function fromOpenSky(s){const ft=m=>m==null?null:Math.round(m*3.28084);return{hex:s[0],call:(s[1]||'').trim(),reg:'',type:'',alt:s[8]?'ground':ft(s[7]??s[13]),gs:s[9]!=null?s[9]*1.94384:null,trk:s[10]||0,vs:s[11]!=null?s[11]*196.85:null,sq:s[14],lat:s[6],lon:s[5],seen:0,em:''}}
+async function fetchTraffic(lat,lon,r,b){
+  const srcs=[['adsb.lol',`https://api.adsb.lol/v2/point/${lat.toFixed(3)}/${lon.toFixed(3)}/${r}`,j=>j.ac],['airplanes.live',`https://api.airplanes.live/v2/point/${lat.toFixed(3)}/${lon.toFixed(3)}/${r}`,j=>j.ac||j.aircraft],['opensky',`https://opensky-network.org/api/states/all?lamin=${b.getSouth().toFixed(3)}&lomin=${b.getWest().toFixed(3)}&lamax=${b.getNorth().toFixed(3)}&lomax=${b.getEast().toFixed(3)}`,j=>(j.states||[]).map(fromOpenSky)]];
+  const first=srcs.findIndex(s=>s[0]===T.src);if(first>0)srcs.unshift(srcs.splice(first,1)[0]);
+  let last;
+  for(const[n,u,get]of srcs){try{const j=await fetchJSON(u,9000);const arr=get(j)||[];T.src=n;return arr.map(a=>n==='opensky'?a:norm(a))}catch(e){last=e}}
+  throw last;
+}
+async function pollTraffic(){
+  clearTimeout(T.timer);
+  if(!T.map||S.tab!=='traffic'||T.paused||document.hidden||T.busy)return;
+  T.busy=true;
+  try{
+    const c=T.map.getCenter(),b=T.map.getBounds();const r=Math.min(250,Math.max(10,Math.ceil(distNm(c.lat,c.lng,b.getNorth(),b.getEast()))));
+    const list=await fetchTraffic(c.lat,c.lng,r,b);
+    T.data={};list.forEach(a=>{if(a.lat!=null&&a.lon!=null)T.data[a.hex]=a});
+    renderTraffic();$('#trStatus').textContent=`${Object.keys(T.data).length} aircraft · ${T.src} · r ${r} NM`+(r>=250?' · zoom in for full coverage':'');
+  }catch(e){$('#trStatus').textContent='Traffic feed unreachable ('+(e.message||'error')+')'}
+  T.busy=false;T.timer=setTimeout(pollTraffic,8000);
+}
+function acIcon(a){return L.divIcon({className:'ac',iconSize:[28,28],iconAnchor:[14,14],html:`<div style="transform:rotate(${Math.round(a.trk||0)}deg)">${PLANE.replace('COL',a.em||['7500','7600','7700'].includes(a.sq)?'#ff3b3b':altColor(a.alt))}</div>`})}
+function renderTraffic(){
+  if(!T.map)return;const f=T.filter,keep=new Set();
+  for(const a of Object.values(T.data)){
+    if(T.hideGnd&&a.alt==='ground')continue;
+    if(f&&!((a.call+a.reg+a.type+a.hex).toUpperCase().includes(f)))continue;
+    keep.add(a.hex);let m=T.markers[a.hex];const key=Math.round((a.trk||0)/3)+'|'+altColor(a.alt)+(a.em||a.sq);
+    if(!m){m=T.markers[a.hex]=L.marker([a.lat,a.lon],{icon:acIcon(a),keyboard:false}).addTo(T.map);m._key=key;m.on('click',e=>{L.DomEvent.stopPropagation(e);openSheet(a.hex)})}
+    else{m.setLatLng([a.lat,a.lon]);if(m._key!==key){m.setIcon(acIcon(a));m._key=key}}
+    const tipTxt=a.call||a.reg||a.hex;m.unbindTooltip();if(T.map.getZoom()>=9)m.bindTooltip(tipTxt,{permanent:true,direction:'right',offset:[10,0]});
+  }
+  for(const h of Object.keys(T.markers))if(!keep.has(h)){T.markers[h].remove();delete T.markers[h]}
+  if(T.sel)openSheet(T.sel,true);
+}
+function fmtAlt(a){if(a==='ground')return'Ground';if(a==null)return'–';return a>=18000?'FL'+String(Math.round(a/100)).padStart(3,'0'):Math.round(a).toLocaleString('en-CA')+' ft'}
+function openSheet(hex,refresh){
+  const a=T.data[hex];if(!a){if(!refresh)closeSheet();return}T.sel=hex;
+  const sh=$('#acSheet'),d=S.loc?Math.round(distNm(S.loc.lat,S.loc.lon,a.lat,a.lon)):null;
+  const emerg=a.em||({7500:'HIJACK',7600:'RADIO FAIL',7700:'EMERGENCY'})[a.sq];
+  sh.classList.remove('hidden');
+  sh.innerHTML=`<div class="row"><div style="font-size:20px;font-weight:800">${esc(a.call||a.reg||a.hex)}</div>${a.type?`<span class="chip">${esc(a.type)}</span>`:''}${emerg?`<span class="chip IFR">${esc(emerg)}</span>`:''}<span style="flex:1"></span><button class="btn sm" onclick="closeSheet()">✕</button></div>
+  <div class="grid" style="margin-top:8px">${tile('Altitude',fmtAlt(a.alt),a.vs!=null&&a.alt!=='ground'?(a.vs>100?'▲ ':a.vs<-100?'▼ ':'– ')+Math.abs(Math.round(a.vs)).toLocaleString('en-CA')+' fpm':'')}${tile('Ground speed',a.gs!=null?Math.round(a.gs)+' kt':'–','Track '+String(Math.round(a.trk||0)).padStart(3,'0')+'°')}${tile('Registration',esc(a.reg||'–'),'Hex '+esc(a.hex))}${tile('Squawk',esc(a.sq||'–'),d!=null?d+' NM from you':'')}</div>
+  <div class="btnrow" style="margin-top:8px"><a class="btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://globe.adsb.lol/?icao=${encodeURIComponent(a.hex)}">Open on globe.adsb.lol ↗</a></div>`;
+}
+function closeSheet(){T.sel=null;$('#acSheet').classList.add('hidden')}
+
+/* =====================================================================
+   MORE / SETTINGS
+   ===================================================================== */
+/* CHARTS: Canadian GFA images relayed by NOAA (plain <img>, no CORS needed) */
+const CF={reg:LS.get('cfreg','pr'),prod:LS.get('cfprod','cldwx'),t:LS.get('cft','00')};
+const CF_REGS=[['pa','Pacific'],['pr','Prairies'],['oq','ON/QC'],['at','Atlantic'],['nw','Yukon/NWT'],['nu','Nunavut'],['ar','Arctic']];
+let chartsInit=false;
+function initCharts(){
+  const seg=(el,opts,key,lk)=>{const box=$(el);box.innerHTML=opts.map(([v,n])=>`<button class="chipb ${CF[key]===v?'on':''}" data-v="${v}">${n}</button>`).join('');box.querySelectorAll('button').forEach(b=>b.onclick=()=>{CF[key]=b.dataset.v;LS.set(lk,CF[key]);box.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));setChart()})};
+  seg('#cfReg',CF_REGS,'reg','cfreg');seg('#cfProd',[['cldwx','Clouds & weather'],['icetb','Icing & turbulence']],'prod','cfprod');seg('#cfTime',[['00','Analysis'],['06','+6 h'],['12','+12 h']],'t','cft');
+  $('#cfWrap').onclick=()=>$('#cfWrap').classList.toggle('z');
+  $('#cfImg').onerror=()=>{$('#cfNote').textContent='Chart failed to load. Try another region, or use the official GFA link below.'};
+  $('#cfImg').onload=()=>{$('#cfNote').textContent='Tap the chart to zoom. Images are relayed by NOAA and refresh about every 10 minutes in this app. For the official, current GFA use NAV CANADA.'};
+  setChart();
+}
+function setChart(){$('#cfImg').src=`https://aviationweather.gov/data/products/fax/F${CF.t}_canfa_${CF.prod}_${CF.reg}.gif?t=${Math.floor(Date.now()/600000)}`}
+
+const WORKER=String.raw`const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/)/;
+
+export default {
+  async fetch(req) {
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (req.method === 'OPTIONS')
+      return new Response(null, { headers: { ...cors, 'Access-Control-Allow-Headers': '*' } });
+    const u = new URL(req.url).searchParams.get('url') || '';
+    if (!ALLOW.test(u)) return new Response('blocked', { status: 403, headers: cors });
+    const r = await fetch(u, {
+      headers: { 'User-Agent': 'GoFlyWx/1.0' },
+      cf: { cacheTtl: 60, cacheEverything: true }
+    });
+    return new Response(r.body, {
+      status: r.status,
+      headers: { ...cors, 'Content-Type': r.headers.get('Content-Type') || 'application/json' }
+    });
+  }
+};`;
+function initMore(){
+  $('#workerCode').textContent=WORKER;$('#proxyUrl').value=S.proxy;$('#uTemp').value=S.units.temp;$('#uP').value=S.units.p;$('#autoRef').checked=S.auto;
+  $('#workerToggle').onclick=()=>{const b=$('#workerBox');const open=b.style.display==='none';b.style.display=open?'block':'none';$('#workerToggle').textContent=open?'Hide proxy code':'Show proxy code'};
+  $('#workerCopy').onclick=async()=>{try{await navigator.clipboard.writeText(WORKER);toast('Copied')}catch(e){const r=document.createRange();r.selectNodeContents($('#workerCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Select + copy manually')}};
+  $('#proxySave').onclick=()=>{S.proxy=$('#proxyUrl').value.trim();LS.set('proxy',S.proxy);S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
+  $('#proxyTest').onclick=async()=>{
+    const o=$('#testOut'),nm={own:'your proxy',direct:'direct',allorigins:'public relay',corsproxy:'public relay'};o.textContent='Testing…';cache.clear();
+    const one=async(label,fn)=>{const t0=performance.now();try{await fn();return`<div><span style="color:var(--VFR)">✓ ${label}</span> via ${nm[S.routeBy[label==='NOAA (METAR/TAF)'?'aw':'nc']]||'?'} · ${Math.round(performance.now()-t0)} ms</div>`}catch(e){return`<div><span style="color:var(--IFR)">✗ ${label}</span> ${esc(e.message)}</div>`}};
+    const r1=await one('NOAA (METAR/TAF)',()=>aw('metar',{ids:'CYYC'},0)),r2=await one('NAV CANADA (NOTAM/PIREP)',()=>nc('metar','CYYC',{},0));
+    o.innerHTML=r1+r2+((r1.includes('✗')||r2.includes('✗'))?'<div class="muted" style="margin-top:4px">Set up your own proxy above for reliable access.</div>':'');
+  };
+  $('#uTemp').onchange=e=>{S.units.temp=e.target.value;LS.set('units',S.units)};
+  $('#uP').onchange=e=>{S.units.p=e.target.value;LS.set('units',S.units)};
+  $('#autoRef').onchange=e=>{S.auto=e.target.checked;LS.set('auto',S.auto)};
+}
+
+/* =====================================================================
+   NAV / BOOT
+   ===================================================================== */
+const WX_SUBS=['wx','map','charts','fav'];
+S.wxSub=LS.get('wxsub','wx');
+function sectionOf(t){return WX_SUBS.includes(t)?'wx':t}
+function showSection(s){if(s==='wx')showTab(S.wxSub||'wx');else showTab(s)}
+function showTab(t){
+  S.tab=t;const sec=sectionOf(t);if(sec==='wx'){S.wxSub=t;LS.set('wxsub',t)}LS.set('sec',sec==='wx'?'wx':t);
+  $$('.tab').forEach(e=>e.classList.toggle('active',e.id==='tab-'+t));
+  $$('#topnav button').forEach(b=>b.classList.toggle('on',b.dataset.s===sec));
+  $$('#subnav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  $('#subnav').classList.toggle('hidden',sec!=='wx');
+  $('#gear').style.opacity=t==='more'?1:.75;
+  if(t==='sched'&&typeof schRender==='function')schRender();
+  if(t==='map'){initMap();if(M.map){setTimeout(()=>M.map.invalidateSize(),30);applyLayersLight()}}
+  if(t==='traffic'){initTraffic();if(T.map){setTimeout(()=>{T.map.invalidateSize();pollTraffic()},30)}}
+  else{clearTimeout(T.timer)}
+  if(t!=='map')clearTimeout(M.timer);
+  if(t==='charts'&&!chartsInit){chartsInit=true;initCharts()}
+  $('#lgFab').style.display=t==='log'?'block':'none';
+  if(t==='log')lgRender();
+  if(t==='fav')loadFavs();
+}
+function applyLayersLight(){if(S.layers.rv&&M.frames.length)radarLoop();else if(S.layers.rv)loadRadar();loadMapMetars()}
+$$('#topnav button').forEach(b=>b.onclick=()=>showSection(b.dataset.s));
+$$('#subnav button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+$('#gear').onclick=()=>showTab(S.tab==='more'?(S.prevTab||'wx'):(S.prevTab=S.tab,'more'));
+$('#qGo').onclick=()=>loadStation($('#q').value);
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();loadStation(e.target.value)}});
+$('#qLoc').onclick=showNearby;
+$('#favAddGo').onclick=()=>{const id=normId($('#favAdd').value);if(!id)return;if(!S.favs.includes(id)){S.favs.push(id);LS.set('favs',S.favs)}$('#favAdd').value='';loadFavs()};
+$('#favAdd').addEventListener('keydown',e=>{if(e.key==='Enter')$('#favAddGo').click()});
+$('#favRefresh').onclick=()=>{cache.clear();loadFavs()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.tab==='traffic')pollTraffic()});
+setInterval(()=>{if(!S.auto||document.hidden)return;cache.clear();if(S.tab==='wx')loadStation(S.cur,true);if(S.tab==='fav')loadFavs();if(S.tab==='map')loadMapMetars()},300000);
+initMore();
+loadStation(S.cur);
+try{if(navigator.permissions)navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')locate().catch(()=>{})}).catch(()=>{})}catch(e){}
+</script>
+<script>
+'use strict';
+/* =====================================================================
+   LOGBOOK - stored on this device only (localStorage)
+   ===================================================================== */
+const LF=[ // key, CSV header, kind
+ ['date','Date','date'],['fno','Flight No','text'],['type','Aircraft Type','text'],['reg','Registration','text'],['from','From','ap'],['to','To','ap'],
+ ['out','Out UTC','time'],['off','Off UTC','time'],['on','On UTC','time'],['in','In UTC','time'],['block','Block Time','dur'],['air','Flight Time','dur'],
+ ['pic','PIC','dur'],['sic','SIC','dur'],['picus','PICUS','dur'],['dual','Dual','dur'],['night','Night','dur'],['ifrAct','IFR Actual','dur'],['ifrSim','IFR Simulated','dur'],
+ ['xc','Cross Country','dur'],['appr','Approaches','int'],['apprType','Approach Type','text'],['toDay','Day T/O','int'],['toNight','Night T/O','int'],['ldDay','Day Ldg','int'],['ldNight','Night Ldg','int'],
+ ['sim','Sim/FTD','dur'],['instr','Instructor Time','dur'],['other','Other Pilot','text'],['pos','Crew Position','text'],['remarks','Remarks','text']];
+const LK=Object.fromEntries(LF.map(f=>[f[0],f]));
+const nk=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const LALIAS={};
+LF.forEach(([k,h])=>{LALIAS[nk(h)]=k;LALIAS[nk(k)]=k});
+Object.entries({fno:'flightnumber flight flt',type:'type actype aircraft model aircraftmodel',reg:'tail tailnumber aircraftid ident',from:'dep departure origin',to:'arr arrival dest destination',
+ out:'out blockout',off:'off takeoff',on:'on touchdown',in:'in blockin',block:'block blocktime totaltime total duration',air:'airtime flighttime',
+ ifrAct:'actualinstrument actual imc instrumentactual',ifrSim:'simulatedinstrument hood instrumentsimulated',xc:'xc crosscountry',appr:'approaches app apps',
+ toDay:'daytakeoffs dayto daytakeoff',toNight:'nighttakeoffs nightto nighttakeoff',ldDay:'daylandings dayldg daylanding daylandingsfullstop',ldNight:'nightlandings nightldg nightlanding nightlandingsfullstop',
+ sim:'sim simulator ftd simftd',instr:'instructor instructortime dualgiven',other:'picname captain otherpilot crew',pos:'position role crewposition seat',remarks:'remarks comments notes'}).forEach(([k,v])=>v.split(' ').forEach(a=>LALIAS[a]=k));
+
+const LG={flights:LS.get('log',[]),bf:LS.get('logbf',[]),set:Object.assign({fmt:'dec',basis:'block'},LS.get('logset',{})),view:'flights',q:'',year:'all',limit:150,imp:null,armed:null};
+function lgPersist(){try{localStorage.setItem('gfw_log',JSON.stringify(LG.flights));localStorage.setItem('gfw_logbf',JSON.stringify(LG.bf));localStorage.setItem('gfw_logset',JSON.stringify(LG.set));return true}catch(e){toast('Storage full: export a backup');return false}}
+const lgId=()=>'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const sortKey=f=>(f.date||'')+(f.out||f.off||'0000');
+function lgSort(){LG.flights.sort((a,b)=>sortKey(b)<sortKey(a)?-1:sortKey(b)>sortKey(a)?1:0)}
+
+/* ---- parsing / formatting ---- */
+function parseDur(v){if(v==null)return null;if(typeof v==='number')return isFinite(v)?v:null;const s=String(v).trim();if(!s)return null;let m=s.match(/^(\d+):(\d{1,2})$/);if(m)return+m[1]+ +m[2]/60;m=s.match(/^(\d+)h\s*(\d+)?m?$/i);if(m)return+m[1]+(+m[2]||0)/60;const n=parseFloat(s.replace(',','.'));return isNaN(n)?null:n}
+const fmtDur=h=>{if(h==null||h==='')return'';h=+h;if(LG.set.fmt==='hm'){const t=Math.round(h*60);return Math.floor(t/60)+':'+two(t%60)}return(Math.round(h*10)/10).toFixed(1)};
+const fmtTot=h=>{h=+h||0;if(LG.set.fmt==='hm'){const t=Math.round(h*60);return Math.floor(t/60).toLocaleString('en-CA')+':'+two(t%60)}return(Math.round(h*10)/10).toLocaleString('en-CA',{minimumFractionDigits:1,maximumFractionDigits:1})};
+function parseTime(v){const s=String(v==null?'':v).replace(/[^0-9]/g,'');if(!s)return'';const p=s.padStart(4,'0').slice(-4);return+p.slice(0,2)<24&&+p.slice(2)<60?p:''}
+const MON3=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function parseDate(v){
+  if(v==null)return'';let s=String(v).trim();if(!s)return'';let m;
+  if((m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)))return m[1]+'-'+two(m[2])+'-'+two(m[3]);
+  if((m=s.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[A-Za-z]*[-/ ](\d{2,4})/))){const mo=MON3.indexOf(m[2].toLowerCase())+1;if(mo){const y=m[3].length===2?'20'+m[3]:m[3];return y+'-'+two(mo)+'-'+two(m[1])}}
+  if((m=s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/))){let a=+m[1],b=+m[2];const y=m[3].length===2?'20'+m[3]:m[3];const[mo,d]=a>12?[b,a]:[a,b];return y+'-'+two(mo)+'-'+two(d)}
+  if(/^\d{5}$/.test(s)){const d=new Date(Date.UTC(1899,11,30)+(+s)*86400000);return d.toISOString().slice(0,10)}
+  return'';
+}
+const dms=d=>Date.parse(d+'T00:00:00Z');
+const todayUTC=()=>new Date().toISOString().slice(0,10);
+const fmtD=d=>{const x=new Date(dms(d));return x.getUTCDate()+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[x.getUTCMonth()]+' '+x.getUTCFullYear()};
+const minsBetween=(a,b)=>{if(!a||!b)return null;let m=(+b.slice(0,2)*60+ +b.slice(2))-(+a.slice(0,2)*60+ +a.slice(2));if(m<0)m+=1440;return m};
+function cleanFlight(f){
+  const o={id:f.id||lgId()};
+  for(const[k,,kind]of LF){let v=f[k];if(v==null||v==='')continue;
+    if(kind==='dur'){v=parseDur(v);if(v==null||v===0)continue;v=Math.round(v*10000)/10000}
+    else if(kind==='int'){v=parseInt(v,10);if(!v)continue}
+    else if(kind==='time'){v=parseTime(v);if(!v)continue}
+    else if(kind==='date'){v=parseDate(v);if(!v)continue}
+    else if(kind==='ap'){v=String(v).trim().toUpperCase()}
+    else v=String(v).trim();
+    if(v!=='')o[k]=v}
+  if(o.block==null){const m=minsBetween(o.out,o.in);if(m)o.block=Math.round(m/60*10000)/10000}
+  if(o.air==null){const m=minsBetween(o.off,o.on);if(m)o.air=Math.round(m/60*10000)/10000}
+  return o;
+}
+const dupKey=f=>[f.date,nk(f.fno),f.from,f.to,f.out||''].join('|');
+
+/* ---- sun / night ---- */
+function sunElev(lat,lon,ms){
+  const r=Math.PI/180,d=ms/86400000+2440587.5-2451545.0;
+  const g=(357.529+0.98560028*d)*r,q=280.459+0.98564736*d,L=(q+1.915*Math.sin(g)+0.020*Math.sin(2*g))*r,e=(23.439-0.00000036*d)*r;
+  const ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)),dec=Math.asin(Math.sin(e)*Math.sin(L));
+  const gmst=((18.697374558+24.06570982441908*d)%24+24)%24,ha=(gmst*15+lon)*r-ra;
+  return Math.asin(Math.sin(lat*r)*Math.sin(dec)+Math.cos(lat*r)*Math.cos(dec)*Math.cos(ha))/r;
+}
+const NIGHT_EL=-6; // night = end of evening civil twilight to start of morning civil twilight
+function gcPoint(a,b,f){const r=Math.PI/180,[la1,lo1,la2,lo2]=[a[0]*r,a[1]*r,b[0]*r,b[1]*r];const dd=2*Math.asin(Math.sqrt(Math.sin((la2-la1)/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin((lo2-lo1)/2)**2));if(dd<1e-9)return a;const A=Math.sin((1-f)*dd)/Math.sin(dd),B=Math.sin(f*dd)/Math.sin(dd);const x=A*Math.cos(la1)*Math.cos(lo1)+B*Math.cos(la2)*Math.cos(lo2),y=A*Math.cos(la1)*Math.sin(lo1)+B*Math.cos(la2)*Math.sin(lo2),z=A*Math.sin(la1)+B*Math.sin(la2);return[Math.atan2(z,Math.hypot(x,y))/r,Math.atan2(y,x)/r]}
+/* Built-in airport positions (approximate, for night calculation only). The logbook never asks other tabs or the internet.
+   Add missing airports under Import & backup → Airport positions. */
+const LG_AP=(`CYYC 51.13 -114.01|CYEG 53.31 -113.58|CYVR 49.19 -123.18|CYYZ 43.68 -79.63|CYUL 45.47 -73.74|CYOW 45.32 -75.67|CYWG 49.91 -97.24|CYXE 52.17 -106.70|CYQR 50.43 -104.67|CYYJ 48.65 -123.43|CYLW 49.96 -119.38|CYXX 49.03 -122.36|CYKA 50.70 -120.44|CYXS 53.89 -122.68|CYXJ 56.24 -120.74|CYQU 55.18 -118.88|CYMM 56.65 -111.22|CYQL 49.63 -112.80|CYXH 50.02 -110.72|CYBW 51.10 -114.37|CYQF 52.18 -113.89|CYOJ 58.62 -117.16|CYPE 56.23 -117.45|CYOD 54.40 -110.28|CYLL 53.31 -110.07|CYZF 62.46 -114.44|CYXY 60.71 -135.07|CYFB 63.76 -68.56|CYHY 60.84 -115.78|CYRB 74.72 -94.97|CYTH 55.80 -97.86|CYQD 53.97 -101.09|CYBR 49.91 -99.95|CYYN 50.29 -107.69|CYPA 53.21 -105.67|CYQT 48.37 -89.32|CYAM 46.49 -84.51|CYSB 46.63 -80.80|CYTS 48.57 -81.38|CYQG 42.28 -82.96|CYXU 43.04 -81.15|CYHM 43.17 -79.93|CYKF 43.46 -80.38|CYTZ 43.63 -79.40|CYQB 46.79 -71.39|CYHZ 44.88 -63.51|CYQM 46.11 -64.68|CYFC 45.87 -66.53|CYSJ 45.32 -65.89|CYYG 46.29 -63.12|CYYT 47.62 -52.75|CYDF 49.21 -57.39|CYQX 48.94 -54.57|CYQY 46.16 -60.05|CYYR 53.32 -60.43|CYPR 54.29 -130.44|CYYD 54.82 -127.18|CYXT 54.47 -128.58|CYCD 49.05 -123.87|CYQQ 49.71 -124.89|CYYF 49.46 -119.60|CYCG 49.30 -117.63|CYXC 49.61 -115.78|CYYE 58.84 -122.60|`+
+`KLAX 33.94 -118.41|KSFO 37.62 -122.38|KSEA 47.45 -122.31|KPDX 45.59 -122.60|KLAS 36.08 -115.15|KPHX 33.43 -112.01|KDEN 39.86 -104.67|KDFW 32.90 -97.04|KIAH 29.98 -95.34|KORD 41.98 -87.90|KMDW 41.79 -87.75|KMSP 44.88 -93.22|KATL 33.64 -84.43|KMCO 28.43 -81.31|KMIA 25.79 -80.29|KFLL 26.07 -80.15|KTPA 27.98 -82.53|KRSW 26.54 -81.76|KPBI 26.68 -80.10|KJFK 40.64 -73.78|KEWR 40.69 -74.17|KLGA 40.78 -73.87|KBOS 42.36 -71.01|KSAN 32.73 -117.19|KSNA 33.68 -117.87|KONT 34.06 -117.60|KPSP 33.83 -116.51|KSMF 38.70 -121.59|KSJC 37.36 -121.93|KOAK 37.72 -122.22|KSLC 40.79 -111.98|KBOI 43.56 -116.22|KGEG 47.62 -117.53|KBZN 45.78 -111.15|KGTF 47.48 -111.37|KMSO 46.92 -114.09|KFCA 48.31 -114.26|KTUS 32.12 -110.94|KAZA 33.31 -111.66|KABQ 35.04 -106.61|KAUS 30.19 -97.67|KSAT 29.53 -98.47|KMSY 29.99 -90.26|KBNA 36.12 -86.68|KMCI 39.30 -94.71|KSTL 38.75 -90.37|KDTW 42.21 -83.35|KCLT 35.21 -80.94|KIAD 38.94 -77.46|KDCA 38.85 -77.04|KPHL 39.87 -75.24|KFAT 36.78 -119.72|KEGE 39.64 -106.92|KRNO 39.50 -119.77|KMFR 42.37 -122.87|KBLI 48.79 -122.54|KPAE 47.91 -122.28|KFAR 46.92 -96.82|KBIL 45.81 -108.54|KRAP 44.05 -103.06|PHNL 21.32 -157.92|PHOG 20.90 -156.43|PHKO 19.74 -156.05|PHLI 21.98 -159.34|PANC 61.17 -149.99|`+
+`MMUN 21.04 -86.88|MMPR 20.68 -105.25|MMSD 23.15 -109.72|MMZH 17.60 -101.46|MMMX 19.44 -99.07|MMGL 20.52 -103.31|MMMZ 23.16 -106.27|MMHO 29.10 -111.05|MMCZ 20.52 -86.93|MMBT 15.78 -96.26|MMMY 25.78 -100.11|MKJS 18.50 -77.91|MKJP 17.94 -76.79|MDPC 18.57 -68.36|MDPP 19.76 -70.57|MDSD 18.43 -69.67|MUVR 23.03 -81.44|MUHA 22.99 -82.41|MUCC 22.46 -78.33|MUHG 20.79 -76.32|MUCU 19.97 -75.84|TNCA 12.50 -70.02|TBPB 13.07 -59.49|TLPL 13.73 -60.95|TAPA 17.14 -61.79|MBPV 21.77 -72.27|MYNN 25.04 -77.47|MWCR 19.29 -81.36|MROC 9.99 -84.21|MRLB 10.59 -85.54|MZBZ 17.54 -88.31|MPTO 9.07 -79.38|TJSJ 18.44 -66.00|TIST 18.34 -64.97|MGGT 14.58 -90.53|MSLP 13.44 -89.06|MHRO 16.32 -86.52|`+
+`EGLL 51.47 -0.45|EGKK 51.15 -0.19|EGCC 53.35 -2.27|EGPH 55.95 -3.37|EGPF 55.87 -4.43|EIDW 53.42 -6.27|LFPG 49.01 2.55|EHAM 52.31 4.76|EDDF 50.03 8.56|LEBL 41.30 2.08|LEMD 40.47 -3.56|LIRF 41.80 12.25|LPPT 38.78 -9.14|BIKF 63.98 -22.61|RJAA 35.77 140.39|RJTT 35.55 139.78|RKSI 37.46 126.44`).split('|').reduce((o,r)=>{const[k,a,b]=r.split(' ');o[k]=[+a,+b];return o},{});
+const lgApUser=()=>LS.get('logap',{});
+function lgApKey(id){id=String(id||'').trim().toUpperCase();const all={...LG_AP,...lgApUser()};if(all[id])return id;
+  if(/^[A-Z]{3}$/.test(id))for(const p of['C','K','P','M','T'])if(all[p+id])return p+id;return null}
+async function apCoords(ids){const all={...LG_AP,...lgApUser()};return ids.map(i=>{const k=lgApKey(i);return k?all[k]:null})}
+/* returns {night h, toNight bool, ldNight bool} using the off/on (or out/in) times along the great circle */
+async function calcNight(f){
+  const t1=f.off||f.out,t2=f.on||f.in;if(!f.date||!t1||!t2||!f.from||!f.to)throw new Error('Needs date, from, to and times');
+  const[a,b]=await apCoords([f.from,f.to]);if(!a||!b){const e=new Error('No position for '+[!a&&f.from,!b&&f.to].filter(Boolean).join(' and '));e.missing=[!a&&f.from,!b&&f.to].filter(Boolean);throw e}
+  const base=dms(f.date);let s=base+(+t1.slice(0,2)*60+ +t1.slice(2))*60000;
+  if(f.out&&f.off&&t1===f.off&&f.off<f.out)s+=86400000;
+  const dur=minsBetween(t1,t2);let n=0;
+  for(let i=0;i<dur;i++){const p=gcPoint(a,b,(i+.5)/dur);if(sunElev(p[0],p[1],s+(i+.5)*60000)<NIGHT_EL)n++}
+  const blk=f.block!=null?f.block:(minsBetween(f.out,f.in)||dur)/60;
+  /* scale night to the logged total (block) so night <= total */
+  const night=Math.min(blk,Math.round((n/dur)*blk*100)/100);
+  return{night:n?night:0,toNight:sunElev(a[0],a[1],s)<NIGHT_EL,ldNight:sunElev(b[0],b[1],s+dur*60000)<NIGHT_EL};
+}
+
+/* ---- totals ---- */
+const tTime=f=>LG.set.basis==='air'?(f.air??f.block??0):(f.block??f.air??0);
+function sumF(list){const t={total:0,pic:0,sic:0,picus:0,dual:0,night:0,ifr:0,xc:0,sim:0,instr:0,appr:0,to:0,ld:0,ldN:0,sectors:0};
+  for(const f of list){t.total+=tTime(f);t.pic+=f.pic||0;t.sic+=f.sic||0;t.picus+=f.picus||0;t.dual+=f.dual||0;t.night+=f.night||0;t.ifr+=(f.ifrAct||0)+(f.ifrSim||0);t.xc+=f.xc||0;t.sim+=f.sim||0;t.instr+=f.instr||0;t.appr+=f.appr||0;t.to+=(f.toDay||0)+(f.toNight||0);t.ld+=(f.ldDay||0)+(f.ldNight||0);t.ldN+=f.ldNight||0;if(tTime(f)>0)t.sectors++}
+  return t}
+function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,dim));return d.getTime()}
+
+/* ---- UI: shell ---- */
+const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['currency','Currency'],['data','Import & backup']];
+function lgRender(){
+  $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
+  $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
+  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,currency:lgCurrency,data:lgData})[LG.view]();
+}
+
+/* ---- stats, routes, people ---- */
+const crewOf=f=>String(f.other||'').split(/[;/]|\s&\s/).map(s=>s.trim()).filter(Boolean);
+function lgBars(items,fmt=v=>v){const max=Math.max(1,...items.map(x=>x[1]));return items.length?items.map(([k,v])=>`<div style="margin:8px 0"><div class="row small"><span style="flex:1">${esc(k)}</span><b>${fmt(v)}</b></div><div style="height:8px;background:var(--card2);border-radius:5px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${v>0?Math.max(2,v/max*100):0}%;background:var(--acc)"></div></div></div>`).join(''):'<span class="muted small">No data yet.</span>'}
+function countBy(list,fn,val=()=>1){const m=new Map();for(const f of list){for(const k of[].concat(fn(f)||[])){if(k)m.set(k,(m.get(k)||0)+val(f))}}return[...m].sort((a,b)=>b[1]-a[1])}
+function lgInsights(){
+  const fl=LG.flights;if(!fl.length){$('#lgView').innerHTML='<div class="card muted">Stats appear once you log or import flights.</div>';return}
+  const aps=new Set(fl.flatMap(f=>[f.from,f.to]).filter(Boolean)),routes=countBy(fl,f=>f.from&&f.to?f.from+' → '+f.to:''),t=sumF(fl);
+  const ppl=new Map();for(const f of fl)for(const p of crewOf(f)){const k=p.toLowerCase(),o=ppl.get(k)||{n:p,c:0,h:0,last:''};o.c++;o.h+=tTime(f);if((f.date||'')>o.last)o.last=f.date;ppl.set(k,o)}
+  const people=[...ppl.values()].sort((a,b)=>b.c-a.c);
+  const mon=[];const d=new Date();for(let i=11;i>=0;i--){const x=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-i,1));const k=x.toISOString().slice(0,7);mon.push([fmtD(k+'-01').split(' ').slice(1).join(' '),sumF(fl.filter(f=>(f.date||'').startsWith(k))).total])}
+  let h=`<div class="card"><div class="grid">${tile('Flights',fl.length.toLocaleString('en-CA'))}${tile('Avg sector',fmtDur(t.sectors?t.total/t.sectors:0)+' h')}${tile('Airports',aps.size)}${tile('Routes',routes.length,routes[0]?'Top: '+esc(routes[0][0]):'')}${tile('Registrations',new Set(fl.map(f=>f.reg).filter(Boolean)).size)}${tile('Crew flown with',people.length)}</div></div>
+  <div class="card"><h3>Hours by month · last 12</h3>${lgBars(mon,fmtTot)}</div>
+  <div class="card"><h3>Top routes</h3>${lgBars(routes.slice(0,10))}</div>
+  <div class="card"><h3>Top airports (departures + arrivals)</h3>${lgBars(countBy(fl,f=>[f.from,f.to]).slice(0,10))}</div>
+  <div class="card"><h3>Aircraft types (sectors)</h3>${lgBars(countBy(fl,f=>f.type).slice(0,10))}</div>
+  <div class="card"><h3>People flown with</h3>${people.length?`<input id="pplQ" type="search" placeholder="Find a name" style="margin-bottom:6px"><table id="pplT"><tr><th>Name</th><th>Flights</th><th>Hours</th><th>Last</th></tr>${people.map(p=>`<tr data-n="${esc(p.n.toLowerCase())}"><td>${esc(p.n)}</td><td>${p.c}</td><td>${fmtTot(p.h)}</td><td>${esc(p.last)}</td></tr>`).join('')}</table><div class="small muted" style="margin-top:6px">From the Other pilot field. Separate several names with ; on one flight.</div>`:'<span class="muted small">Fill in Other pilot on your flights to build this list.</span>'}</div>
+  <div class="card"><h3>Airports visited · ${aps.size}</h3><div class="small mono">${[...aps].sort().map(esc).join(' · ')}</div></div><div style="height:70px"></div>`;
+  $('#lgView').innerHTML=h;
+  const q=$('#pplQ');if(q)q.oninput=()=>{const v=q.value.trim().toLowerCase();$$('#pplT tr[data-n]').forEach(r=>r.style.display=!v||r.dataset.n.includes(v)?'':'none')};
+}
+
+/* ---- flights list ---- */
+function lgFlights(){
+  const v=$('#lgView');
+  if(!LG.flights.length){v.innerHTML=`<div class="card"><h3>Your logbook</h3><p style="margin-top:0">No flights yet. Tap <b>+</b> to log one, or go to <b>Import &amp; backup</b> to bring in a CSV from another logbook.</p><p class="small muted" style="margin-bottom:0">Entries are stored only in this browser on this device. Back up regularly.</p></div>`;return}
+  const years=[...new Set(LG.flights.map(f=>(f.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
+  const q=LG.q.toUpperCase();
+  const list=LG.flights.filter(f=>(LG.year==='all'||(f.date||'').startsWith(LG.year))&&(!q||[f.fno,f.from,f.to,f.type,f.reg,f.other,f.remarks,f.pos].join(' ').toUpperCase().includes(q)));
+  const t=sumF(list);
+  let h=`<div class="row" style="margin-bottom:6px"><input id="lgQ" type="search" placeholder="Search flight, airport, type, reg, name…" value="${esc(LG.q)}"><select id="lgYear" style="width:auto">${['all',...years].map(y=>`<option value="${y}" ${LG.year===y?'selected':''}>${y==='all'?'All years':y}</option>`).join('')}</select></div>`;
+  h+=`<div class="small muted" style="margin:0 2px 4px">${list.length.toLocaleString('en-CA')} flights · ${fmtTot(t.total)} h${LG.q||LG.year!=='all'?' (filtered)':''}</div>`;
+  let mon='',shown=0;
+  for(const f of list){if(shown>=LG.limit)break;shown++;
+    const mk=(f.date||'').slice(0,7);
+    if(mk!==mon){mon=mk;const mt=sumF(list.filter(x=>(x.date||'').startsWith(mk)));h+=`<div class="lgmon"><span>${mk?fmtD(mk+'-01').split(' ').slice(1).join(' '):'No date'}</span><span>${fmtTot(mt.total)} h · ${mt.sectors}</span></div>`}
+    const x=new Date(dms(f.date||'1970-01-01'));
+    const ldg=(f.ldDay||0)+(f.ldNight||0);
+    h+=`<div class="lgr" data-id="${esc(f.id)}"><div class="d">${x.getUTCDate()}<small>${'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[x.getUTCDay()]}</small></div><div class="m"><b>${esc(f.from||'?')} → ${esc(f.to||'?')}</b> ${f.fno?'<span class="muted">'+esc(f.fno)+'</span>':''}<div class="s">${esc([f.type,f.reg,f.pos,f.other].filter(Boolean).join(' · '))}${ldg?' · 🛬'+ldg:''}${f.night?' · 🌙':''}</div></div><div class="b">${fmtDur(tTime(f))||'–'}</div></div>`}
+  if(list.length>shown)h+=`<button class="btn" id="lgMore" style="width:100%;margin-top:10px">Show more (${(list.length-shown).toLocaleString('en-CA')} left)</button>`;
+  h+='<div style="height:70px"></div>';
+  v.innerHTML=h;
+  const qi=$('#lgQ');qi.oninput=debounce(()=>{LG.q=qi.value.trim();LG.limit=150;lgFlights();const n=$('#lgQ');n.focus();n.setSelectionRange(n.value.length,n.value.length)},300);
+  $('#lgYear').onchange=e=>{LG.year=e.target.value;LG.limit=150;lgFlights()};
+  if($('#lgMore'))$('#lgMore').onclick=()=>{LG.limit+=300;lgFlights()};
+  $$('#lgView .lgr').forEach(r=>r.onclick=()=>lgOpen(r.dataset.id));
+}
+
+/* ---- entry form ---- */
+let LGF=null; // {f, isNew, auto:Set}
+function lgOpen(id){
+  let f,isNew=false;
+  if(id){f={...LG.flights.find(x=>x.id===id)}}
+  else{isNew=true;const last=LG.flights[0]||{};const role=['pic','sic','picus','dual'].find(k=>last[k]);f={date:todayUTC(),from:last.to||'',type:last.type||'',reg:last.reg||'',pos:last.pos||'',_role:role||''}}
+  LGF={f,isNew,auto:new Set(isNew?['block','air']:[])};
+  if(!isNew)LGF.f._role=['pic','sic','picus','dual'].find(k=>f[k]&&Math.abs(f[k]-(f.block||0))<.02)||'';
+  lgFormRender();$('#lgForm').classList.remove('hidden');$('#lgForm').scrollTop=0;
+}
+const fi=(k,lab,cls='',ph='')=>{const[,,kind]=LK[k];const v=LGF.f[k];const val=kind==='dur'?fmtDur(v):(v==null?'':v);
+  const im=kind==='dur'?'decimal':kind==='int'||kind==='time'?'numeric':'text';
+  return`<div class="${cls}"><label for="lf_${k}">${lab}</label><input id="lf_${k}" data-k="${k}" ${kind==='date'?'type="date"':''} inputmode="${im}" ${kind==='ap'||k==='reg'||k==='type'||k==='fno'?'autocapitalize="characters"':''} autocomplete="off" placeholder="${ph}" value="${esc(val)}"></div>`};
+function lgFormRender(){
+  const F=LGF.f,roles=[['pic','PIC'],['sic','SIC'],['picus','PICUS'],['dual','Dual']];
+  $('#lgForm').innerHTML=`
+  <div class="row" style="margin-bottom:10px"><button class="btn" id="lfCancel">Cancel</button><div style="flex:1;text-align:center;font-weight:700">${LGF.isNew?'New flight':'Edit flight'}</div><button class="btn pri" id="lfSave">Save</button></div>
+  <div class="card"><h3>Flight</h3><div class="fg">
+    ${fi('date','Date (UTC)')}${fi('fno','Flight no.','','WS123')}
+    ${fi('from','From','','CYYC')}${fi('to','To','','CYEG')}
+    ${fi('type','Aircraft type','','B38M')}${fi('reg','Registration','','C-FXXX')}
+    ${fi('pos','Crew position','','CA / FO')}${fi('other','Other pilot','','Name')}
+  </div></div>
+  <div class="card"><h3>Times (UTC, HHMM)</h3><div class="fg c4">${fi('out','Out','','0700')}${fi('off','Off')}${fi('on','On')}${fi('in','In','','0915')}</div>
+    <div class="fg" style="margin-top:8px">${fi('block','Block (h)','','auto')}${fi('air','Air time (h)','','auto')}</div>
+    <div class="small muted" style="margin-top:6px">Block and air time fill in from the times. Durations accept 2.3 or 2:18.</div></div>
+  <div class="card"><h3>Role</h3>
+    <div class="seg">${roles.map(([k,n])=>`<button class="chipb ${F._role===k?'on':''}" data-role="${k}">${n}</button>`).join('')}</div>
+    <div class="fg c4">${fi('pic','PIC')}${fi('sic','SIC')}${fi('picus','PICUS')}${fi('dual','Dual')}</div>
+    <div class="small muted" style="margin-top:6px">Picking a role fills that column with the block time.</div></div>
+  <div class="card"><h3>Night, takeoffs &amp; landings</h3>
+    <div class="btnrow" style="margin-bottom:8px"><button class="btn sm" id="lfPF">I was pilot flying</button><button class="btn sm" id="lfNight">🌙 Calculate night</button></div>
+    <div class="fg c4">${fi('toDay','Day T/O')}${fi('toNight','Night T/O')}${fi('ldDay','Day ldg')}${fi('ldNight','Night ldg')}</div>
+    <div class="fg" style="margin-top:8px">${fi('night','Night (h)')}${fi('xc','Cross-country (h)')}</div>
+    <div id="lfNightOut" class="small muted" style="margin-top:6px">Night is calculated from the sun position along the route (civil twilight).</div></div>
+  <div class="card"><h3>Instrument &amp; other</h3><div class="fg">
+    ${fi('ifrAct','IFR actual (h)')}${fi('ifrSim','IFR simulated (h)')}
+    ${fi('appr','Approaches')}${fi('apprType','Approach type','','ILS 35R')}
+    ${fi('sim','Sim / FTD (h)')}${fi('instr','Instructor (h)')}
+    <div class="full"><label for="lf_remarks">Remarks</label><input id="lf_remarks" data-k="remarks" value="${esc(F.remarks||'')}" autocomplete="off"></div>
+  </div></div>
+  ${LGF.isNew?'':`<button class="btn danger" id="lfDel" style="width:100%">Delete flight</button>`}`;
+  const read=()=>{$$('#lgForm input[data-k]').forEach(i=>{F[i.dataset.k]=i.value})};
+  const setv=(k,v)=>{const i=$('#lf_'+k);if(i)i.value=LK[k][2]==='dur'?fmtDur(v):(v||'');F[k]=i?i.value:v};
+  const recalc=()=>{read();const b=minsBetween(parseTime(F.out),parseTime(F.in)),a=minsBetween(parseTime(F.off),parseTime(F.on));
+    if(b&&LGF.auto.has('block'))setv('block',b/60);if(a&&LGF.auto.has('air'))setv('air',a/60);
+    if(F._role&&LGF.auto.has('role'))setv(F._role,parseDur(F.block)||0)};
+  $$('#lgForm input[data-k]').forEach(i=>{const k=i.dataset.k;
+    i.addEventListener('input',()=>{if(k==='block'||k==='air'){LGF.auto.delete(k)}if(['pic','sic','picus','dual'].includes(k))LGF.auto.delete('role');if(['out','off','on','in','block'].includes(k))recalc();else F[k]=i.value});
+    if(LK[k][2]==='ap'||k==='reg'||k==='type')i.addEventListener('change',()=>{i.value=i.value.trim().toUpperCase();F[k]=i.value});
+    if(LK[k][2]==='time')i.addEventListener('change',()=>{const t=parseTime(i.value);if(i.value&&!t)toast('Use 24 h UTC, like 0715');i.value=t;F[k]=t;recalc()});
+  });
+  $$('#lgForm [data-role]').forEach(b=>b.onclick=()=>{read();const k=b.dataset.role;F._role=F._role===k?'':k;LGF.auto.add('role');
+    for(const[r]of roles)setv(r,r===F._role?(parseDur(F.block)||0):'');$$('#lgForm [data-role]').forEach(x=>x.classList.toggle('on',x.dataset.role===F._role))});
+  $('#lfPF').onclick=async()=>{read();let tn=false,ln=false;try{const r=await calcNight(cleanFlight(F));tn=r.toNight;ln=r.ldNight}catch(e){}
+    setv('toDay',tn?'':1);setv('toNight',tn?1:'');setv('ldDay',ln?'':1);setv('ldNight',ln?1:'');toast(`Logged 1 ${tn?'night':'day'} T/O and 1 ${ln?'night':'day'} landing`)};
+  $('#lfNight').onclick=async()=>{read();const o=$('#lfNightOut');o.textContent='Calculating…';
+    try{const r=await calcNight(cleanFlight(F));setv('night',r.night||'');
+      if((+F.toDay||0)+(+F.toNight||0)===1){setv('toDay',r.toNight?'':1);setv('toNight',r.toNight?1:'')}
+      if((+F.ldDay||0)+(+F.ldNight||0)===1){setv('ldDay',r.ldNight?'':1);setv('ldNight',r.ldNight?1:'')}
+      o.innerHTML=`Night <b>${fmtDur(r.night)||'0.0'} h</b> · takeoff in ${r.toNight?'darkness':'daylight'} · landing in ${r.ldNight?'darkness':'daylight'}`}
+    catch(e){if(!e.missing){o.textContent=e.message;return}
+      o.innerHTML=`<div style="color:var(--warn)">${esc(e.message)}. Add it once and it's remembered:</div>`+e.missing.map(id=>`<div class="fg c3" style="margin-top:6px"><div><label>Airport</label><input value="${esc(String(id).toUpperCase())}" disabled></div><div><label>Latitude</label><input data-aplat="${esc(id)}" inputmode="decimal" placeholder="51.13"></div><div><label>Longitude</label><input data-aplon="${esc(id)}" inputmode="decimal" placeholder="-114.01"></div></div>`).join('')+`<button class="btn sm" id="lfApSave" style="margin-top:6px">Save and calculate</button><div class="small muted" style="margin-top:4px">Decimal degrees; west and south are negative.</div>`;
+      $('#lfApSave').onclick=()=>{const u=lgApUser();for(const id of e.missing){const la=parseFloat($(`[data-aplat="${id}"]`).value),lo=parseFloat($(`[data-aplon="${id}"]`).value);if(!(Math.abs(la)<=90&&Math.abs(lo)<=180)){toast('Check the latitude/longitude for '+id);return}u[String(id).toUpperCase()]=[la,lo]}LS.set('logap',u);$('#lfNight').click()}}};
+  $('#lfCancel').onclick=lgClose;
+  $('#lfSave').onclick=()=>{read();const c=cleanFlight({...F,id:F.id});if(!c.date){toast('Date is required');return}
+    const i=LG.flights.findIndex(x=>x.id===c.id);if(i>=0)LG.flights[i]=c;else LG.flights.push(c);lgSort();
+    if(lgPersist()){toast('Flight saved');lgClose();lgRender()}};
+  if($('#lfDel'))$('#lfDel').onclick=e=>{if(LG.armed!=='del'){LG.armed='del';e.target.textContent='Tap again to delete';setTimeout(()=>{LG.armed=null;if(e.target.isConnected)e.target.textContent='Delete flight'},3000);return}
+    LG.armed=null;LG.flights=LG.flights.filter(x=>x.id!==F.id);lgPersist();toast('Flight deleted');lgClose();lgRender()};
+}
+function lgClose(){$('#lgForm').classList.add('hidden');LGF=null}
+$('#lgFab').onclick=()=>lgOpen(null);
+
+/* ---- totals ---- */
+function lgTotals(){
+  const fl=LG.flights,now=Date.now(),bf=LG.bf.reduce((t,b)=>{for(const k of['total','pic','sic','night','ifr','ld'])t[k]+=+b[k]||0;return t},{total:0,pic:0,sic:0,night:0,ifr:0,ld:0});
+  const all=sumF(fl);for(const k in bf)all[k]+=bf[k];
+  const win=(ms)=>sumF(fl.filter(f=>dms(f.date)>now-ms));
+  const yr=new Date().getUTCFullYear(),ytd=sumF(fl.filter(f=>(f.date||'').startsWith(String(yr))));
+  let h=`<div class="card"><h3>Career totals${LG.bf.length?' (incl. prior experience)':''}</h3><div class="grid">
+    ${tile('Total time',fmtTot(all.total)+' h',LG.set.basis==='air'?'air time basis':'block time basis')}${tile('PIC',fmtTot(all.pic)+' h',all.picus?'PICUS '+fmtTot(all.picus)+' h':'')}
+    ${tile('SIC',fmtTot(all.sic)+' h')}${tile('Night',fmtTot(all.night)+' h')}
+    ${tile('Instrument',fmtTot(all.ifr)+' h',all.appr+' approaches')}${tile('Landings',all.ld.toLocaleString('en-CA'),all.ldN+' night')}
+    ${tile('Sectors',all.sectors.toLocaleString('en-CA'))}${tile('Sim / FTD',fmtTot(all.sim)+' h',all.instr?'Instructor '+fmtTot(all.instr)+' h':'')}
+  </div></div>`;
+  const per=[['Last 7 days',win(7*864e5)],['Last 30 days',win(30*864e5)],['Last 90 days',win(90*864e5)],['Last 12 months',win(365*864e5)],[yr+' to date',ytd]];
+  h+=`<div class="card"><h3>Recent flying</h3><table><tr><th></th><th>Total</th><th>Night</th><th>Ldg</th><th>Sectors</th></tr>${per.map(([n,t])=>`<tr><td>${n}</td><td><b>${fmtTot(t.total)}</b></td><td>${fmtTot(t.night)}</td><td>${t.ld}</td><td>${t.sectors}</td></tr>`).join('')}</table></div>`;
+  const byType={};for(const f of fl){const k=f.type||'(no type)';(byType[k]=byType[k]||[]).push(f)}
+  for(const b of LG.bf)if(b.type){(byType[b.type]=byType[b.type]||[]);}
+  const types=Object.keys(byType).map(k=>{const t=sumF(byType[k]);for(const b of LG.bf)if(b.type===k){t.total+=+b.total||0;t.pic+=+b.pic||0;t.sic+=+b.sic||0;t.ld+=+b.ld||0}return[k,t]}).sort((a,b)=>b[1].total-a[1].total);
+  if(types.length)h+=`<div class="card"><h3>By aircraft type</h3><table><tr><th>Type</th><th>Total</th><th>PIC</th><th>SIC</th><th>Ldg</th></tr>${types.map(([k,t])=>`<tr><td><b>${esc(k)}</b></td><td>${fmtTot(t.total)}</td><td>${fmtTot(t.pic)}</td><td>${fmtTot(t.sic)}</td><td>${t.ld}</td></tr>`).join('')}</table></div>`;
+  const byYr={};for(const f of fl){const y=(f.date||'????').slice(0,4);(byYr[y]=byYr[y]||[]).push(f)}
+  const yrs=Object.keys(byYr).sort().reverse();
+  if(yrs.length)h+=`<div class="card"><h3>By year</h3><table><tr><th>Year</th><th>Total</th><th>PIC</th><th>SIC</th><th>Night</th><th>Ldg</th></tr>${yrs.map(y=>{const t=sumF(byYr[y]);return`<tr><td><b>${y}</b></td><td>${fmtTot(t.total)}</td><td>${fmtTot(t.pic)}</td><td>${fmtTot(t.sic)}</td><td>${fmtTot(t.night)}</td><td>${t.ld}</td></tr>`}).join('')}</table></div>`;
+  if(!fl.length&&!LG.bf.length)h=`<div class="card muted">Totals appear once you log or import flights.</div>`;
+  $('#lgView').innerHTML=h+'<div style="height:70px"></div>';
+}
+
+/* ---- currency ---- */
+/* events newest-first; find when the Nth most recent unit happened, and when it drops out of the window */
+function recency(events,need,winEnd,winStart){
+  const now=Date.now(),start=winStart(now);let have=0;for(const e of events)if(e.t>start)have+=e.n;
+  let acc=0,anchor=null;for(const e of events){acc+=e.n;if(acc>=need-1e-9){anchor=e.t;break}}
+  const exp=anchor!=null?winEnd(anchor):null;
+  return{have,need,exp,ok:exp!=null&&exp>now};
+}
+const days=n=>({end:t=>t+(n+1)*864e5,start:t=>t-n*864e5});
+const months=n=>({end:t=>addMonthsMs(t,n)+864e5,start:t=>addMonthsMs(t,-n)});
+function evs(list,fn){return list.map(f=>({t:dms(f.date),n:fn(f)})).filter(e=>e.n>0&&!isNaN(e.t)).sort((a,b)=>b.t-a.t)}
+function curRow(title,sub,parts){
+  const now=Date.now(),ok=parts.every(p=>p.ok),exp=Math.min(...parts.map(p=>p.exp||0));
+  const soon=ok&&exp-now<21*864e5,col=!ok?'var(--IFR)':soon?'var(--warn)':'var(--VFR)';
+  const st=!ok?'Not current':'Current until '+fmtD(new Date(exp-864e5).toISOString().slice(0,10));
+  return`<div class="cur"><span class="st" style="background:${col}"></span><div class="x"><div><b>${title}</b></div><div class="small muted">${sub}</div><div class="small">${parts.map(p=>`${p.label} ${Math.round(p.have*10)/10}/${p.need}`).join(' · ')}</div></div><div class="small" style="text-align:right;color:${col};max-width:42%">${st}</div></div>`;
+}
+function lgCurrency(){
+  const fl=LG.flights;
+  if(!fl.length){$('#lgView').innerHTML='<div class="card muted">Currency appears once you log or import flights with takeoffs and landings.</div>';return}
+  const to=evs(fl,f=>(f.toDay||0)+(f.toNight||0)),ld=evs(fl,f=>(f.ldDay||0)+(f.ldNight||0)),toN=evs(fl,f=>f.toNight||0),ldN=evs(fl,f=>f.ldNight||0);
+  const ins=evs(fl,f=>(f.ifrAct||0)+(f.ifrSim||0)),ap=evs(fl,f=>f.appr||0);
+  const R=(ev,n,w,label)=>({...recency(ev,n,w.end,w.start),label});
+  let h=`<div class="card"><h3>Takeoff &amp; landing recency</h3>
+    ${curRow('90 days, any type','3 T/O and 3 landings in the last 90 days',[R(to,3,days(90),'T/O'),R(ld,3,days(90),'Ldg')])}
+    ${curRow('90 days, night','3 night T/O and 3 night landings in the last 90 days',[R(toN,3,days(90),'T/O'),R(ldN,3,days(90),'Ldg')])}
+    ${curRow('CARs 401.05: passengers, day','5 T/O and 5 landings in the last 6 months',[R(to,5,months(6),'T/O'),R(ld,5,months(6),'Ldg')])}
+    ${curRow('CARs 401.05: passengers, night','5 night T/O and 5 night landings in the last 6 months',[R(toN,5,months(6),'T/O'),R(ldN,5,months(6),'Ldg')])}
+  </div>
+  <div class="card"><h3>Instrument recency</h3>
+    ${curRow('CARs 401.05: IFR','6 h instrument time and 6 approaches in the last 6 months',[R(ins,6,months(6),'Hours'),R(ap,6,months(6),'Appr')])}
+  </div>`;
+  const cutoff=Date.now()-365*864e5,types=[...new Set(fl.filter(f=>dms(f.date)>cutoff&&f.type).map(f=>f.type))];
+  if(types.length)h+=`<div class="card"><h3>By type · 3 landings in 90 days</h3>${types.map(t=>{const sub=fl.filter(f=>f.type===t);return curRow(esc(t),'',[R(evs(sub,f=>(f.toDay||0)+(f.toNight||0)),3,days(90),'T/O'),R(evs(sub,f=>(f.ldDay||0)+(f.ldNight||0)),3,days(90),'Ldg')])}).join('')}</div>`;
+  h+=`<div class="card small muted">Counts come only from flights in this logbook, including sim sessions you logged with landings. It doesn't track PPCs, type-rating recurrency or company requirements, and rules vary, so check them against the CARs and your operator's manual.</div><div style="height:70px"></div>`;
+  $('#lgView').innerHTML=h;
+}
+
+/* ---- import / export / backup ---- */
+function parseCSV(text){
+  const rows=[];let row=[],cell='',q=false;text=text.replace(/^﻿/,'');
+  const d=(text.split('\n')[0].match(/;/g)||[]).length>(text.split('\n')[0].match(/,/g)||[]).length?';':(text.split('\n')[0].includes('\t')?'\t':',');
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}
+    else if(c==='"')q=true;else if(c===d){row.push(cell);cell=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);cell='';if(row.some(x=>x.trim()))rows.push(row);row=[]}
+    else cell+=c}
+  row.push(cell);if(row.some(x=>x.trim()))rows.push(row);return rows;
+}
+function lgImportPreview(text,name){
+  if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
+  const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
+  if(hi<0){toast('No "Date" column found in that file');return}
+  const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
+  const have=new Set(LG.flights.map(dupKey));const recs=[];let bad=0,dup=0;
+  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}if(have.has(dupKey(c))){dup++;continue}have.add(dupKey(c));recs.push(c)}
+  LG.imp={recs,name};
+  $('#lgImp').innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Import preview · ${esc(name)}</h3>
+    <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} duplicates skipped`:''}${bad?` · ${bad} rows without a valid date skipped`:''}</div>
+    <div class="small muted" style="margin-top:6px">Matched columns: ${esc(mapped.map(k=>LK[k][1]).join(', '))}</div>
+    ${skipped.length?`<div class="small muted" style="margin-top:4px">Ignored columns: ${esc(skipped.join(', '))}</div>`:''}
+    ${recs.length?`<div class="small" style="margin-top:6px">First: ${esc(recs[0].date)} ${esc(recs[0].from||'')}→${esc(recs[0].to||'')} ${fmtDur(recs[0].block)}</div>`:''}
+    <div class="btnrow" style="margin-top:10px">${recs.length?`<button class="btn pri" id="lgImpGo">Import ${recs.length.toLocaleString('en-CA')} flights</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{LG.flights.push(...LG.imp.recs);lgSort();if(lgPersist())toast(`Imported ${LG.imp.recs.length} flights`);LG.imp=null;lgRender()};
+  $('#lgImpX').onclick=()=>{LG.imp=null;$('#lgImp').innerHTML=''};
+}
+function lgRestore(text){
+  let j;try{j=JSON.parse(text)}catch(e){toast('Not a valid backup file');return}
+  if(!j||!Array.isArray(j.flights)){toast('Not a Go Fly logbook backup');return}
+  $('#lgImp').innerHTML=`<div class="card" style="border-color:var(--warn)"><h3>Restore backup</h3><div>${j.flights.length.toLocaleString('en-CA')} flights, ${(j.bf||[]).length} prior-experience entries${j.saved?' · saved '+esc(String(j.saved).slice(0,16).replace('T',' '))+'Z':''}.</div><div class="small muted" style="margin-top:4px">This replaces the ${LG.flights.length.toLocaleString('en-CA')} flights currently on this device.</div><div class="btnrow" style="margin-top:10px"><button class="btn pri" id="lgRsMerge">Merge into this device</button><button class="btn" id="lgRsGo">Replace everything</button><button class="btn" id="lgRsX">Cancel</button></div><div class="small muted" style="margin-top:6px">Merge adds flights this device doesn't have and keeps everything already here. Use it to combine an iPad and a phone.</div></div>`;
+  $('#lgRsMerge').onclick=()=>{const ids=new Set(LG.flights.map(f=>f.id)),keys=new Set(LG.flights.map(dupKey));let n=0;
+    for(const raw of j.flights){const c=cleanFlight(raw);if(ids.has(c.id)||keys.has(dupKey(c))||!c.date)continue;ids.add(c.id);keys.add(dupKey(c));LG.flights.push(c);n++}
+    if(j.airports)LS.set('logap',{...j.airports,...lgApUser()});const bids=new Set(LG.bf.map(b=>b.id));for(const b of j.bf||[])if(b&&b.id&&!bids.has(b.id))LG.bf.push(b);
+    lgSort();if(lgPersist())toast(`Merged ${n} new flights`);lgRender()};
+  $('#lgRsGo').onclick=()=>{LG.flights=j.flights.map(cleanFlight);LG.bf=Array.isArray(j.bf)?j.bf:[];if(j.airports)LS.set('logap',{...lgApUser(),...j.airports});if(j.settings)Object.assign(LG.set,j.settings);lgSort();if(lgPersist())toast('Backup restored');lgRender()};
+  $('#lgRsX').onclick=()=>{$('#lgImp').innerHTML=''};
+}
+function dl(name,text,mime){const b=new Blob([text],{type:mime});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+const csvCell=v=>{v=v==null?'':String(v);return/[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+function lgCSV(){const h=LF.map(f=>f[1]);const rows=[...LG.flights].reverse().map(f=>LF.map(([k,,kind])=>csvCell(kind==='dur'&&f[k]!=null?Math.round(f[k]*100)/100:f[k])).join(','));return[h.join(','),...rows].join('\r\n')}
+const stamp=()=>new Date().toISOString().slice(0,10);
+function lgData(){
+  const set=LG.set;
+  $('#lgView').innerHTML=`<div id="lgImp"></div>
+  <div class="card"><h3>Back up</h3>
+    <p class="small muted" style="margin-top:0">Your logbook lives only in this browser on this device${LG.flights.length?` (${LG.flights.length.toLocaleString('en-CA')} flights)`:''}. Clearing website data or deleting the home-screen app erases it, so keep a backup in Files, Drive or email.</p>
+    <div class="btnrow"><button class="btn pri" id="lgBak">Download backup (.json)</button><button class="btn" id="lgExp">Export CSV</button></div>
+    <div class="small muted" style="margin-top:6px" id="lgLastBak">Last backup: ${LS.get('logbak','')?esc(LS.get('logbak','')):'never'}</div></div>
+  <div class="card"><h3>Import</h3>
+    <p class="small muted" style="margin-top:0">CSV from another logbook (columns are matched by name: Date, From, To, Block Time, PIC, SIC, Night, Day Ldg…), or a Go Fly .json backup to restore. Duplicates are skipped.</p>
+    <label class="btn" for="lgFile" id="lgImpBtn" style="display:inline-block;cursor:pointer">Choose file…</label></div>
+  <div class="card"><h3>Prior experience (brought forward)</h3>
+    <p class="small muted" style="margin-top:0">Hours from before this logbook. They count toward career totals, not currency.</p>
+    ${LG.bf.length?`<table><tr><th>Period</th><th>Type</th><th>Total</th><th>PIC</th><th></th></tr>${LG.bf.map(b=>`<tr><td>${esc(b.label||'')}</td><td>${esc(b.type||'')}</td><td>${fmtTot(b.total)}</td><td>${fmtTot(b.pic)}</td><td><button class="btn sm" data-bfrm="${esc(b.id)}">✕</button></td></tr>`).join('')}</table>`:''}
+    <div class="fg c3" style="margin-top:8px">
+      <div class="full"><label>Description</label><input id="bf_label" placeholder="All flying before 2020"></div>
+      <div><label>Type (optional)</label><input id="bf_type" autocapitalize="characters" placeholder="DHC8"></div>
+      <div><label>Total h</label><input id="bf_total" inputmode="decimal"></div><div><label>PIC h</label><input id="bf_pic" inputmode="decimal"></div>
+      <div><label>SIC h</label><input id="bf_sic" inputmode="decimal"></div><div><label>Night h</label><input id="bf_night" inputmode="decimal"></div><div><label>Instrument h</label><input id="bf_ifr" inputmode="decimal"></div>
+    </div><button class="btn" id="bfAdd" style="margin-top:8px">Add prior experience</button></div>
+  <div class="card"><h3>Airport positions</h3>
+    <p class="small muted" style="margin-top:0">Night time uses ${Object.keys(LG_AP).length} built-in airports (all major Canadian airports plus common US, sun and Europe destinations). Add any others here.</p>
+    ${Object.keys(lgApUser()).length?`<table><tr><th>Airport</th><th>Lat</th><th>Lon</th><th></th></tr>${Object.entries(lgApUser()).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${v[0]}</td><td>${v[1]}</td><td><button class="btn sm" data-aprm="${esc(k)}">✕</button></td></tr>`).join('')}</table>`:''}
+    <div class="fg c3" style="margin-top:8px"><div><label>Airport</label><input id="ap_id" autocapitalize="characters" placeholder="CYXD"></div><div><label>Latitude</label><input id="ap_lat" inputmode="decimal"></div><div><label>Longitude</label><input id="ap_lon" inputmode="decimal"></div></div>
+    <button class="btn" id="apAdd" style="margin-top:8px">Add airport</button></div>
+  <div class="card"><h3>Display</h3><div class="grid">
+    <div><label class="small muted">Time format</label><select id="lgFmt"><option value="dec">Decimal (2.3)</option><option value="hm">Hours:min (2:18)</option></select></div>
+    <div><label class="small muted">Total time counts</label><select id="lgBasis"><option value="block">Block time</option><option value="air">Air time</option></select></div></div></div>
+  <div class="card"><h3>Erase</h3><button class="btn danger" id="lgWipe">Delete all logbook data on this device</button></div>
+  <div style="height:70px"></div>`;
+  $('#lgFmt').value=set.fmt;$('#lgBasis').value=set.basis;
+  $('#lgFmt').onchange=e=>{set.fmt=e.target.value;lgPersist()};$('#lgBasis').onchange=e=>{set.basis=e.target.value;lgPersist()};
+  $('#lgBak').onclick=()=>{dl(`gofly-logbook-${stamp()}.json`,JSON.stringify({app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),settings:LG.set,bf:LG.bf,airports:lgApUser(),flights:LG.flights}),'application/json');const st=new Date().toISOString().slice(0,16).replace('T',' ')+'Z';LS.set('logbak',st);$('#lgLastBak').textContent='Last backup: '+st};
+  $('#lgExp').onclick=()=>{if(!LG.flights.length){toast('No flights to export');return}dl(`gofly-logbook-${stamp()}.csv`,lgCSV(),'text/csv')};
+  $('#apAdd').onclick=()=>{const id=$('#ap_id').value.trim().toUpperCase(),la=parseFloat($('#ap_lat').value),lo=parseFloat($('#ap_lon').value);
+    if(!/^[A-Z0-9]{3,4}$/.test(id)||!(Math.abs(la)<=90&&Math.abs(lo)<=180)){toast('Enter an airport code and decimal lat/lon');return}const u=lgApUser();u[id]=[la,lo];LS.set('logap',u);toast('Added '+id);lgData()};
+  $$('[data-aprm]').forEach(b=>b.onclick=()=>{const u=lgApUser();delete u[b.dataset.aprm];LS.set('logap',u);lgData()});
+  $$('[data-bfrm]').forEach(b=>b.onclick=()=>{LG.bf=LG.bf.filter(x=>x.id!==b.dataset.bfrm);lgPersist();lgData()});
+  $('#bfAdd').onclick=()=>{const g=k=>$('#bf_'+k).value.trim();const b={id:lgId(),label:g('label'),type:g('type').toUpperCase()};for(const k of['total','pic','sic','night','ifr']){const v=parseDur(g(k));if(v)b[k]=v}
+    if(!b.total){toast('Enter total hours');return}LG.bf.push(b);lgPersist();toast('Added');lgData()};
+  $('#lgWipe').onclick=e=>{if(LG.armed!=='wipe'){LG.armed='wipe';e.target.textContent='Tap again: erases every flight';setTimeout(()=>{LG.armed=null;if(e.target.isConnected)e.target.textContent='Delete all logbook data on this device'},4000);return}
+    LG.armed=null;LG.flights=[];LG.bf=[];lgPersist();toast('Logbook erased');lgData()};
+}
+$('#lgFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>{LG.view='data';lgRender();lgImportPreview(String(r.result),f.name)};r.readAsText(f)};
+</script>
+<script>
+'use strict';
+/* SCHEDULE: self-contained; shares no data with the logbook */
+(function(){
+window.schRender=()=>schRender();
+const sId=()=>'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const dms=d=>Date.parse(d+'T00:00:00Z');
+const todayUTC=()=>new Date().toISOString().slice(0,10);
+const fmtD=d=>{const x=new Date(dms(d));return x.getUTCDate()+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[x.getUTCMonth()]+' '+x.getUTCFullYear()};
+const minsBetween=(a,b)=>{if(!a||!b)return null;let m=(+b.slice(0,2)*60+ +b.slice(2))-(+a.slice(0,2)*60+ +a.slice(2));if(m<0)m+=1440;return m};
+const fmtDur=h=>(Math.round(h*10)/10).toFixed(1);
+function parseTime(v){const s=String(v==null?'':v).replace(/[^0-9]/g,'');if(!s)return'';const p=s.padStart(4,'0').slice(-4);return+p.slice(0,2)<24&&+p.slice(2)<60?p:''}
+function parseDate(v){const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[0]:''}
+/* =====================================================================
+   SCHEDULE - upcoming flights; manual entry or .ics calendar import
+   ===================================================================== */
+const SCH={items:LS.get('sched',[]),showPast:false,adding:false,armed:null};
+const schSave=()=>{try{localStorage.setItem('gfw_sched',JSON.stringify(SCH.items));return true}catch(e){toast('Storage full');return false}};
+const schStart=x=>{if(x.allDay)return dms(x.date);const mins=x.dep?+x.dep.slice(0,2)*60+ +x.dep.slice(2):0;
+  if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);return new Date(y,mo-1,d,0,mins).getTime()} /* FLICA local times */
+  return dms(x.date)+mins*60000};
+const hm2=t=>t?t.slice(0,2)+':'+t.slice(2):'';
+function schSort(){SCH.items.sort((a,b)=>schStart(a)-schStart(b))}
+const hhmmLocal=ms=>{const d=new Date(ms);return two(d.getHours())+':'+two(d.getMinutes())};
+function schRow(x){
+  const st=schStart(x),dur=x.dep&&x.arr?minsBetween(x.dep,x.arr):null;
+  const route=x.from||x.to?`${esc(x.from||'?')} → ${esc(x.to||'?')}`:esc(x.title||'Event');
+  const times=x.allDay?'All day':x.lt?`${hm2(x.dep)}${x.arr?'–'+hm2(x.arr):''} local${dur?' · '+fmtDur(dur/60)+' h':''}`:x.dep?`${x.dep}Z${x.arr?'–'+x.arr+'Z':''} <span class="muted">(${hhmmLocal(st)} local)</span>${dur?' · '+fmtDur(dur/60)+' h':''}`:'';
+  const isFlight=!!(x.from&&x.to);
+  return`<div class="sch" data-id="${esc(x.id)}"><div class="h"><b style="font-size:15px">${route}</b>${x.fno?`<span class="muted">${esc(x.fno)}</span>`:''}${x.dh?'<span class="chip MVFR">DH</span>':''}${x.trip?`<span class="chip">${esc(x.trip)}</span>`:''}<span style="flex:1"></span><button class="btn sm" data-sdel="${esc(x.id)}">✕</button></div>
+  <div class="small">${times}${x.report?` · report ${esc(x.report)}Z`:''}</div>
+  ${x.title&&isFlight?`<div class="small muted">${esc(x.title)}</div>`:''}${x.notes?`<div class="small muted">${esc(x.notes)}</div>`:''}
+  ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm" data-swx="${esc(x.from)}">☁️ ${esc(x.from)}</button><button class="btn sm" data-swx="${esc(x.to)}">☁️ ${esc(x.to)}</button></div>`:''}</div>`;
+}
+function schRender(){
+  const v=$('#schView');if(!v)return;
+  const now=Date.now(),dayStart=dms(todayUTC());
+  const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
+  const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
+  let h='';
+  if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card" style="border-color:var(--acc)"><h3>Next flight</h3><div style="font-size:20px;font-weight:800">${esc(next.from)} → ${esc(next.to||'?')} <span class="muted" style="font-size:15px">${esc(next.fno||'')}</span></div><div class="small">${fmtD(next.date)} · ${next.dep}Z (${hhmmLocal(schStart(next))} local) · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px"><button class="btn sm" data-swx="${esc(next.from)}">☁️ ${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">☁️ ${esc(next.to)} weather</button>`:''}</div></div>`}
+  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">✈ Import from FLICA</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
+  if(SCH.flica)h+=flicaWizardHTML();
+  if(SCH.adding)h+=schFormHTML();
+  if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or import a calendar file (.ics) exported from your crew scheduling app or calendar.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
+  let day='';
+  if(up.length){h+='<div class="card">';for(const x of up){if(x.date!==day){day=x.date;const d=new Date(dms(day));h+=`<div class="schday">${day===todayUTC()?'Today · ':''}${'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[d.getUTCDay()]} ${fmtD(day)}</div>`}h+=schRow(x)}h+='</div>'}
+  else if(SCH.items.length)h+='<div class="card muted">Nothing upcoming.</div>';
+  if(past.length)h+=`<div class="card"><details ${SCH.showPast?'open':''} id="schPast"><summary class="muted small">Past (${past.length})</summary>${past.slice(0,60).map(schRow).join('')}</details></div>`;
+  if(SCH.items.length)h+=`<button class="btn danger" id="schClear" style="width:100%;margin-top:4px">Clear schedule</button>`;
+  h+='<div style="height:40px"></div>';
+  v.innerHTML=h;
+  $('#schAdd').onclick=()=>{SCH.adding=!SCH.adding;schRender()};
+  $('#schFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};
+  if(SCH.flica)flicaWire();
+  if($('#schPast'))$('#schPast').ontoggle=e=>{SCH.showPast=e.target.open};
+  $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
+  $$('#schView [data-sdel]').forEach(b=>b.onclick=()=>{SCH.items=SCH.items.filter(i=>i.id!==b.dataset.sdel);schSave();schRender()});
+  if($('#schClear'))$('#schClear').onclick=e=>{if(SCH.armed!=='clr'){SCH.armed='clr';e.target.textContent='Tap again to clear the whole schedule';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Clear schedule'},3500);return}SCH.armed=null;SCH.items=[];schSave();schRender()};
+  if(SCH.adding)schFormWire();
+}
+function schFormHTML(){return`<div class="card" style="border-color:var(--acc)"><h3>Add flight</h3><div class="fg">
+  <div><label>Date (UTC)</label><input type="date" id="sf_date" value="${todayUTC()}"></div><div><label>Flight no.</label><input id="sf_fno" autocapitalize="characters" placeholder="WS123"></div>
+  <div><label>From</label><input id="sf_from" autocapitalize="characters" placeholder="CYYC"></div><div><label>To</label><input id="sf_to" autocapitalize="characters" placeholder="CYEG"></div>
+  </div><div class="fg c3" style="margin-top:8px"><div><label>Report Z</label><input id="sf_report" inputmode="numeric" placeholder="0600"></div><div><label>Dep Z</label><input id="sf_dep" inputmode="numeric" placeholder="0700"></div><div><label>Arr Z</label><input id="sf_arr" inputmode="numeric" placeholder="0815"></div></div>
+  <div class="fg" style="margin-top:8px"><div class="full"><label>Notes</label><input id="sf_notes" placeholder="Pairing, aircraft, hotel…"></div></div>
+  <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="sfSave">Add</button><button class="btn" id="sfCancel">Cancel</button><label class="row small" style="margin-left:auto"><input type="checkbox" id="sfMore" style="width:auto"> add another</label></div></div>`}
+function schFormWire(){
+  const g=k=>$('#sf_'+k).value.trim();
+  $('#sfCancel').onclick=()=>{SCH.adding=false;schRender()};
+  $('#sfSave').onclick=()=>{const date=parseDate(g('date'));if(!date){toast('Date is required');return}
+    const x={id:sId(),date,fno:g('fno').toUpperCase(),from:normId(g('from')),to:normId(g('to')),report:parseTime(g('report')),dep:parseTime(g('dep')),arr:parseTime(g('arr')),notes:g('notes')};
+    if(!x.from&&!x.to&&!x.notes){toast('Add a route or a note');return}
+    SCH.items.push(x);schSort();schSave();const more=$('#sfMore').checked;SCH.adding=more;schRender();
+    if(more){$('#sf_date').value=date;$('#sf_from').value=x.to;$('#sfMore').checked=true;$('#sf_fno').focus()}toast('Added')};
+}
+/* ---- .ics import ---- */
+function icsParse(text){
+  const lines=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);const evs=[];let cur=null;
+  for(const ln of lines){if(ln==='BEGIN:VEVENT'){cur={};continue}if(ln==='END:VEVENT'){if(cur)evs.push(cur);cur=null;continue}if(!cur)continue;
+    const i=ln.indexOf(':');if(i<0)continue;const head=ln.slice(0,i),val=ln.slice(i+1).replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1');const[name,...params]=head.split(';');cur[name]={val,params:params.join(';')}}
+  return evs;
+}
+function icsTime(p){ // returns {ms, allDay}
+  if(!p)return null;const v=p.val.trim();
+  if(/VALUE=DATE(?!-)/.test(p.params)||/^\d{8}$/.test(v))return{allDay:true,ms:Date.UTC(+v.slice(0,4),+v.slice(4,6)-1,+v.slice(6,8))};
+  const m=v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);if(!m)return null;
+  const args=[+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0)];
+  return{allDay:false,ms:m[7]?Date.UTC(...args):new Date(...args).getTime()}; // floating / TZID times read as this device's time zone
+}
+const AP_RE=/\b([A-Z]{3,4})\s*(?:-|–|—|>|→|\/|to)\s*([A-Z]{3,4})\b/,FNO_RE=/\b([A-Z]{2}[A-Z]?\s?\d{1,4}[A-Z]?)\b/;
+function icsImport(text){
+  const evs=icsParse(text);if(!evs.length){toast('No events found in that file');return}
+  const have=new Set(SCH.items.map(x=>x.uid||(x.date+x.fno+x.from+x.to+x.dep)));let n=0,skip=0;
+  for(const e of evs){
+    const s=icsTime(e.DTSTART),en=icsTime(e.DTEND);if(!s)continue;
+    const title=(e.SUMMARY&&e.SUMMARY.val||'').trim(),blob=(title+' '+(e.LOCATION&&e.LOCATION.val||'')+' '+(e.DESCRIPTION&&e.DESCRIPTION.val||'')).toUpperCase();
+    const ap=blob.match(AP_RE),fn=title.toUpperCase().match(FNO_RE);
+    const iso=new Date(s.ms).toISOString(),hm=x=>{const d=new Date(x);return two(d.getUTCHours())+two(d.getUTCMinutes())};
+    const x={id:sId(),uid:e.UID&&e.UID.val||'',date:iso.slice(0,10),title,allDay:s.allDay};
+    if(ap){x.from=normId(ap[1]);x.to=normId(ap[2])}
+    if(fn&&ap)x.fno=fn[1].replace(/\s/g,'');
+    if(!s.allDay){x.dep=hm(s.ms);if(en&&!en.allDay)x.arr=hm(en.ms)}
+    const loc=e.LOCATION&&e.LOCATION.val;if(loc&&!ap)x.notes=loc;
+    const key=x.uid||(x.date+(x.fno||'')+(x.from||'')+(x.to||'')+(x.dep||''));if(have.has(key)){skip++;continue}have.add(key);
+    SCH.items.push(x);n++}
+  schSort();schSave();schRender();toast(`Imported ${n} events${skip?`, ${skip} already there`:''}`);
+}
+/* ---- FLICA import (FC View style: download each month's calendar file from FLICA, then process here) ---- */
+const FL_STOP=new Set('RPT REL RLS DHD DH LAY LAYOVER HTL HOTEL BLK BLOCK CRD CREDIT TAFB DUTY DUT FDP CRW CREW PAY SIT TTL TOT TOTAL DAY OFF TRN TRIP REPORT RELEASE EQP EQUIP CA FO FA FLT GRD THE AND FOR LOCAL UTC GMT ZULU MON TUE WED THU FRI SAT SUN JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC PRG PAIRING SEQ CHK ARR DEP STA DPT ARV NEW LEG LEGS RES RSV RSRV'.split(' '));
+const isHHMM=t=>/^([01]\d|2[0-3]):?[0-5]\d[LZ]?$/.test(t);
+const hhmm=t=>t.replace(/[:LZ]/g,'');
+const ymKey=ms=>new Date(ms).toISOString().slice(0,7);
+function flicaMonths(){const d=new Date(),y=d.getUTCFullYear(),m=d.getUTCMonth();return[[-1,'Last month'],[0,'This month'],[1,'Next month']].map(([o,n])=>[new Date(Date.UTC(y,m+o,1)).toISOString().slice(0,7),n])}
+/* one schedule line -> leg, or null. Looks for two airport codes in a row, a flight number before them and two times after them */
+function flicaLegLine(line,baseDate){
+  const toks=line.toUpperCase().replace(/[-–—>→/]/g,' ').split(/[\s|,;()]+/).filter(Boolean);
+  let ci=-1;for(let i=0;i<toks.length-1;i++){const a=toks[i],b=toks[i+1];if(/^[A-Z]{3,4}$/.test(a)&&/^[A-Z]{3,4}$/.test(b)&&a!==b&&normId(a)!==normId(b)&&!FL_STOP.has(a)&&!FL_STOP.has(b)){ci=i;break}}
+  if(ci<0)return null;
+  const leg={from:normId(toks[ci]),to:normId(toks[ci+1])};
+  const before=toks.slice(0,ci),after=toks.slice(ci+2);
+  let fi=-1;for(let i=before.length-1;i>=0;i--){if(/^(?:[A-Z]{2,3}|[A-Z]\d)?\d{1,4}[A-Z]?$/.test(before[i])&&!/^(DH|DHD)$/.test(before[i])){fi=i;break}}
+  /* a lone 1-2 digit number at the very start is a day of month, not a flight number */
+  if(fi===0&&/^\d{1,2}$/.test(before[0])&&before.length>1)fi=-1;
+  const fnTok=fi>=0?before[fi]:null;
+  if(fnTok)leg.fno=fnTok;
+  const tms=after.filter(isHHMM).map(hhmm);if(tms.length>=2){leg.dep=tms[0];leg.arr=tms[1]}else if(tms.length===1)leg.dep=tms[0];
+  if(before.some(t=>/^(DH|DHD|DEADHEAD)$/.test(t))||/^DH/.test(leg.fno||'')||after.slice(0,4).some(t=>/^(DH|DHD)$/.test(t)))leg.dh=true;
+  const dayTok=before.find((t,i)=>i!==fi&&/^(?:[A-Z]{2})?(\d{1,2})(?:[A-Z]{3})?$/.test(t)&&/\d/.test(t));
+  if(dayTok&&baseDate){const dd=+dayTok.match(/(\d{1,2})/)[1],b=new Date(dms(baseDate));if(dd>=1&&dd<=31){let d=new Date(Date.UTC(b.getUTCFullYear(),b.getUTCMonth(),dd));if(dd<b.getUTCDate()-7)d=new Date(Date.UTC(b.getUTCFullYear(),b.getUTCMonth()+1,dd));leg.date=d.toISOString().slice(0,10)}}
+  return leg;
+}
+function flicaFromICS(text){
+  const evs=icsParse(text),out=[];
+  for(const e of evs){
+    const s=icsTime(e.DTSTART),en=icsTime(e.DTEND);if(!s)continue;
+    const title=(e.SUMMARY&&e.SUMMARY.val||'').trim(),desc=(e.DESCRIPTION&&e.DESCRIPTION.val||''),date=new Date(s.ms).toISOString().slice(0,10);
+    const all=(title+'\n'+desc).toUpperCase();
+    const rpt=(all.match(/\b(?:RPT|REPORT|CHECK[- ]?IN)\D{0,4}(\d{2}:?\d{2})/)||[])[1];
+    const tripM=title.match(/^(?:TRIP|PAIRING|PRG|SEQ)?\s*#?\s*([A-Z]?\d{3,5}[A-Z]?)\b/i);
+    const trip=tripM?tripM[1].toUpperCase():'';
+    /* a) one event per leg: route in the title, real start/end times */
+    const tLeg=flicaLegLine(title,date);
+    const dLegs=desc.split(/\n+/).map(l=>flicaLegLine(l,date)).filter(Boolean);
+    const hm=x=>{const d=new Date(x);return two(d.getUTCHours())+two(d.getUTCMinutes())};
+    if(tLeg&&!s.allDay&&dLegs.length<=1){
+      out.push({...tLeg,date,dep:hm(s.ms),arr:en&&!en.allDay?hm(en.ms):tLeg.arr,lt:false,title,report:rpt?hhmm(rpt):'',trip:''});continue}
+    /* b) one event per trip/day with the legs listed in the description */
+    if(dLegs.length){let cur=date,prev=null;
+      dLegs.forEach((l,i)=>{if(l.date)cur=l.date;else if(prev&&l.dep&&prev.arr&&+l.dep+600<+prev.arr)cur=new Date(dms(cur)+864e5).toISOString().slice(0,10);
+        out.push({...l,date:cur,lt:true,trip,title:i===0?title:'',report:i===0&&rpt?hhmm(rpt):''});prev=l});continue}
+    if(tLeg&&s.allDay){out.push({...tLeg,date,lt:true,trip,title});continue}
+    /* c) anything else (days off, reserve, training) */
+    out.push({date,title:title||'Event',allDay:s.allDay,dep:s.allDay?'':hm(s.ms),arr:!s.allDay&&en&&!en.allDay?hm(en.ms):'',report:rpt?hhmm(rpt):'',notes:(e.LOCATION&&e.LOCATION.val)||''});
+  }
+  return out;
+}
+function flicaApply(items){
+  if(!items.length)return{n:0,legs:0,months:[]};
+  const dates=items.map(x=>x.date).sort(),lo=dates[0],hi=dates[dates.length-1];
+  /* replace earlier FLICA imports in the same date span, keep anything added by hand */
+  const old=SCH.items.filter(x=>x.src==='flica'&&x.date>=lo&&x.date<=hi);
+  SCH.items=SCH.items.filter(x=>!(x.src==='flica'&&x.date>=lo&&x.date<=hi));
+  for(const it of items)SCH.items.push({id:sId(),src:'flica',...it})
+  schSort();schSave();
+  const FM=LS.get('flicaMonths',{}),months=[...new Set(items.map(x=>x.date.slice(0,7)))];
+  for(const m of months)FM[m]={at:new Date().toISOString().slice(0,16).replace('T',' ')+'Z',legs:items.filter(x=>x.date.startsWith(m)&&x.from).length,n:items.filter(x=>x.date.startsWith(m)).length};
+  LS.set('flicaMonths',FM);
+  return{n:items.length,legs:items.filter(x=>x.from).length,months,replaced:old.length};
+}
+function flicaWizardHTML(){
+  const FM=LS.get('flicaMonths',{});
+  return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
+  <ol class="small" style="padding-left:18px;margin:0 0 10px">
+    <li>Tap <b>Open FLICA</b> and log in. Use a normal browser window, not private mode.</li>
+    <li>Go to <b>Schedules</b>, pick a month, and use FLICA's download-to-calendar option. It saves a file like <b>MS_CalendarUpd.exe</b> (or an .ics). Don't open it; just save it to Files or Downloads.</li>
+    <li>Repeat for each month below, then come back and tap <b>Choose downloaded files</b>. You can pick several at once. Go Fly reads the schedule out of the file; the program itself is never run.</li>
+  </ol>
+  <div class="btnrow" style="margin-bottom:10px"><a class="btn" style="text-decoration:none" href="https://www.flica.net/" target="_blank" rel="noopener">Open FLICA ↗</a><label class="btn pri" for="flicaFile" id="flPick" style="display:inline-block;cursor:pointer">Choose downloaded files</label></div>
+  ${flicaMonths().map(([m,n])=>{const r=FM[m];return`<div class="row small" style="padding:5px 0;border-top:1px solid var(--line)"><span style="font-size:16px;color:${r?'var(--VFR)':'var(--mut)'}">${r?'✓':'○'}</span><b style="width:92px">${n}</b><span class="muted">${fmtD(m+'-01').split(' ').slice(1).join(' ')}</span><span class="muted" style="margin-left:auto">${r?`${r.legs?r.legs+' legs':(r.n||0)+' duties'} · ${esc(r.at.slice(5))}`:'not imported'}</span></div>`}).join('')}
+  <div id="flOut" class="small" style="margin-top:8px"></div>
+  <div class="small muted" style="margin-top:8px">Re-import a month any time: it replaces that month's FLICA legs and keeps flights you added by hand. Download last month again after it ends so it reflects what you actually flew. FLICA files only include the report time for the first day of a trip.</div></div>`;
+}
+/* FLICA "download to calendar" tool (MS_CalendarUpd.exe): a zip with the bid period as a small text file (.PRDATA).
+   Read it straight out of the file in the browser; the program itself is never run. */
+async function unzipFirst(buf,want=/\.(PRDATA|txt|csv)$/i){
+  const u=new Uint8Array(buf),dv=new DataView(buf),u16=p=>dv.getUint16(p,true),u32=p=>dv.getUint32(p,true);
+  let e=-1;for(let p=u.length-22;p>=Math.max(0,u.length-65600);p--){if(u32(p)===0x06054b50){e=p;break}}
+  if(e<0)throw new Error('No schedule data found inside that file');
+  const cdSize=u32(e+12),cdOff=u32(e+16),pre=e-cdSize-cdOff;let p=pre+cdOff;
+  for(let i=0;i<u16(e+10);i++){
+    if(u32(p)!==0x02014b50)break;
+    const method=u16(p+10),csize=u32(p+20),nlen=u16(p+28),elen=u16(p+30),clen=u16(p+32),lho=u32(p+42);
+    const name=new TextDecoder().decode(u.subarray(p+46,p+46+nlen));
+    if(want.test(name)){const lh=pre+lho,start=lh+30+u16(lh+26)+u16(lh+28),raw=u.subarray(start,start+csize);
+      if(method===0)return new TextDecoder('latin1').decode(raw);
+      if(method===8){if(typeof DecompressionStream==='undefined')throw new Error('This browser cannot unpack the file. Update iOS/Safari or use Chrome.');
+        const ds=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(ds).text()}
+      throw new Error('Unsupported compression in that file')}
+    p+=46+nlen+elen+clen}
+  throw new Error('No schedule data found inside that file');
+}
+/* PRDATA lines: start,end,code,url-encoded description. Times are as FLICA lists them (local). */
+function flicaFromPR(text){
+  const out=[],bid=text.match(/Bid Period \[(\d{2})(\d{2})\]/i);
+  const re=/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*,\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*,([^,]*),(.*)$/;
+  for(const ln of text.split(/\r?\n/)){const m=ln.trim().match(re);if(!m)continue;
+    let desc=m[12];try{desc=decodeURIComponent(desc.replace(/\+/g,' '))}catch(e){}
+    const date=`${m[3]}-${two(m[1])}-${two(m[2])}`,dep=two(m[4])+m[5],arr=two(m[9])+m[10],code=m[11].trim();
+    const dl=desc.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const type=((desc.match(/Type:\s*(\w+)/i)||[])[1]||'');
+    const d2=(desc.match(/Description:\s*(.+)/i)||[])[1]||'';
+    const legs=dl.filter(l=>!/^(Type|Description):/i.test(l)||/Description:.*[A-Z]{3}\s*[-–> ]\s*[A-Z]{3}/i.test(l)).map(l=>flicaLegLine(l.replace(/^Description:\s*/i,''),date)).filter(Boolean);
+    if(!legs.length){const t=flicaLegLine(code+' '+d2,date);if(t)legs.push(t)}
+    if(legs.length){let cur=date,prev=null;legs.forEach((l,i)=>{if(l.date)cur=l.date;else if(prev&&l.dep&&prev.arr&&+l.dep+600<+prev.arr)cur=new Date(dms(cur)+864e5).toISOString().slice(0,10);
+        out.push({...l,date:cur,lt:true,trip:code,report:i===0?dep:'',title:''});prev=l});continue}
+    out.push({date,title:code,dep,arr,lt:true,kind:type,notes:d2&&d2.trim()!==code?d2.trim():''});
+  }
+  return{items:out,bid:bid?`20${bid[2]}-${bid[1]}`:''};
+}
+function flicaWire(){}
+$('#flicaFile').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;const res=[];
+  for(const f of files){let items;
+    try{
+      const buf=await f.arrayBuffer(),head=new Uint8Array(buf.slice(0,4));
+      const isBin=(head[0]===0x4D&&head[1]===0x5A)||(head[0]===0x50&&head[1]===0x4B);
+      const text=isBin?await unzipFirst(buf):new TextDecoder().decode(buf);
+      if(/BEGIN:VCALENDAR/.test(text))items=flicaFromICS(text);
+      else{const pr=flicaFromPR(text);if(!pr.items.length&&!/Bid Period/i.test(text))throw new Error('not a FLICA schedule file');items=pr.items}
+    }catch(err){res.push(`<div style="color:var(--IFR)">✗ ${esc(f.name)}: ${esc(err.message)}</div>`);continue}
+    const r=flicaApply(items);
+    res.push(r.n?`<div style="color:var(--VFR)">✓ ${esc(f.name)}: ${r.legs} legs, ${r.n-r.legs} other events (${r.months.map(m=>fmtD(m+'-01').split(' ').slice(1).join(' ')).join(', ')})${r.replaced?` · replaced ${r.replaced} older entries`:''}</div>`:`<div style="color:var(--warn)">⚠ ${esc(f.name)}: no events found</div>`)}
+  SCH.flica=true;schRender();$('#flOut').innerHTML=res.join('');
+};
+
+$('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>icsImport(String(r.result));r.readAsText(f)};
+const sec0=LS.get('sec','wx');if(sec0&&!['wx','more'].includes(sec0))showSection(sec0);else if(S.wxSub&&S.wxSub!=='wx')showTab(S.wxSub);
+
+})();
+</script>
+</body>
+</html>
