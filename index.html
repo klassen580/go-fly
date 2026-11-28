@@ -165,6 +165,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
   </div>
   <div id="subnav">
     <button data-t="wx" class="on">Airport</button>
+    <button data-t="route">Route</button>
     <button data-t="map">Radar</button>
     <button data-t="charts">Charts</button>
     <button data-t="fav">Favorites</button>
@@ -179,6 +180,17 @@ main{padding-bottom:env(safe-area-inset-bottom)}
       </div>
       <div id="nearby" class="near" style="display:none"></div>
       <div id="station"></div>
+    </section>
+
+    <!-- ROUTE BRIEFING -->
+    <section id="tab-route" class="tab">
+      <div class="card">
+        <div class="fg"><div class="full"><label for="rtRoute">Route (departure … destination)</label><input id="rtRoute" autocapitalize="characters" autocomplete="off" placeholder="CYYC CYVR"></div>
+        <div><label for="rtAlt">Alternate (optional)</label><input id="rtAlt" autocapitalize="characters" autocomplete="off" placeholder="CYYJ"></div>
+        <div><label for="rtWidth">Corridor</label><select id="rtWidth"><option value="25">±25 NM</option><option value="50" selected>±50 NM</option><option value="100">±100 NM</option></select></div></div>
+        <button class="btn pri" id="rtGo" style="margin-top:10px;width:100%">Brief this route</button>
+      </div>
+      <div id="rtOut"></div>
     </section>
 
     <!-- MAP / RADAR -->
@@ -529,11 +541,34 @@ async function loadPireps(id,lat,lon){
   out.sort((x,y)=>y.t-x.t);
   box.innerHTML=`<h3>PIREPs · last 4 h · within 250 NM</h3>`+(out.length?out.slice(0,20).map(pirepRow).join(''):'<span class="muted small">None reported in the last 4 hours.</span>');
 }
+/* US NOTAMs: FAA NOTAM Search, POSTed through your own proxy (public relays can't do this) */
+async function loadFaaNotams(id){
+  const box=$('#notamBox');if(!box)return;
+  const link='<a href="https://notams.aim.faa.gov/notamSearch/" target="_blank" rel="noopener">FAA NOTAM search ↗</a>';
+  if(!S.proxy){box.innerHTML=`<h3>NOTAMs</h3><span class="muted small">US NOTAMs need your proxy (⚙️ Data connection). Meanwhile use the ${link}.</span>`;return}
+  const loc=id.length===4&&id[0]==='K'?id.slice(1):id;
+  const FAA='https://notams.aim.faa.gov/notamSearch/search';
+  const form=new URLSearchParams({searchType:'0',designatorsForLocation:loc,offset:'0',notamsOnly:'false'}).toString();
+  try{
+    const j=await cached('faa:'+loc,300000,()=>fetchJSON(S.proxy.replace(/\/+$/,'')+'/?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000));
+    if(S.cur!==id)return;
+    const list=(j&&Array.isArray(j.notamList)?j.notamList:[]).filter(n=>!n.cancelledOrExpired);
+    const txt=n=>String(n.icaoMessage||n.traditionalMessage||n.message||'').trim();
+    const items=list.map(n=>({t:txt(n),num:n.notamNumber||n.notamID||'',end:n.endDate||''})).filter(n=>n.t);
+    if(!items.length){box.innerHTML=`<h3>NOTAMs · FAA</h3><span class="muted small">No active NOTAMs returned for ${esc(id)}. Double-check with the ${link}.</span>`;return}
+    const isClose=t=>NT_CLOSE.test(t);
+    const row=n=>`<details class="nt"><summary><b>${esc(n.num||(n.t.match(/^!?\S+\s+(\S+)/)||[])[1]||'NOTAM')}</b> ${isClose(n.t)?'<span class="chip IFR">CLSD / U/S</span> ':''}<span class="muted small">${n.end?'until '+esc(n.end):''}</span></summary><div class="mono pw" style="margin-top:6px">${esc(n.t)}</div></details>`;
+    const closures=items.filter(n=>isClose(n.t)),others=items.filter(n=>!isClose(n.t));
+    box.innerHTML=`<h3>NOTAMs · ${items.length} active · FAA</h3>`+closures.map(row).join('')+others.slice(0,8).map(row).join('')+
+      (others.length>8?`<details class="nt"><summary class="muted small">Show ${others.length-8} more</summary>${others.slice(8).map(row).join('')}</details>`:'')+
+      `<div class="muted small" style="margin-top:8px">From the FAA NOTAM search. Check the full package before flight.</div>`;
+  }catch(e){if(box)box.innerHTML=`<h3>NOTAMs</h3><span class="muted small">FAA NOTAMs unavailable (${esc(e.message)}). Use the ${link}.</span>`}
+}
 /* NOTAMs: NAV CANADA for Canadian stations, link-out elsewhere */
 const NT_CLOSE=/\b(CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT AVBL)\b/;
 async function loadNotams(id){
   const box=$('#notamBox');if(!box)return;
-  if(!isCan(id)){box.innerHTML=`<h3>NOTAMs</h3><span class="muted small">In-app NOTAMs cover Canadian airports. For US airports use the <a href="https://notams.aim.faa.gov/notamSearch/" target="_blank" rel="noopener">FAA NOTAM search ↗</a>.</span>`;return}
+  if(!isCan(id)){loadFaaNotams(id);return}
   try{
     const d=await nc('notam',id);if(S.cur!==id)return;const now=Date.now();
     const items=d.filter(n=>!n.hasError&&n.text).map(n=>({t:String(n.text).trim(),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s);
@@ -550,6 +585,70 @@ async function loadNotams(id){
       `<div class="muted small" style="margin-top:8px">Check the full NOTAM package with NAV CANADA before flight.</div>`;
   }catch(e){if(box)box.innerHTML='<h3>NOTAMs</h3><span class="muted small">Unavailable ('+esc(e.message)+')</span>'}
 }
+
+
+/* =====================================================================
+   ROUTE BRIEFING: weather at each end plus everything along the corridor
+   ===================================================================== */
+const R_NM=3440.065,rad=Math.PI/180;
+function gcDist(a,b){return distNm(a[0],a[1],b[0],b[1])/R_NM} // angular
+function bearing(a,b){const[la1,lo1,la2,lo2]=[a[0]*rad,a[1]*rad,b[0]*rad,b[1]*rad];return Math.atan2(Math.sin(lo2-lo1)*Math.cos(la2),Math.cos(la1)*Math.sin(la2)-Math.sin(la1)*Math.cos(la2)*Math.cos(lo2-lo1))}
+/* distance of point p from the leg a→b: {xt: cross-track NM, at: along-track NM, inLeg} */
+function legPos(a,b,p){const d13=gcDist(a,p),t13=bearing(a,p),t12=bearing(a,b),d12=gcDist(a,b);
+  const xt=Math.asin(Math.sin(d13)*Math.sin(t13-t12)),at=Math.acos(Math.max(-1,Math.min(1,Math.cos(d13)/Math.cos(xt))));
+  const ahead=Math.cos(t13-t12)>=0;const atn=(ahead?at:-at)*R_NM;return{xt:Math.abs(xt)*R_NM,at:atn,inLeg:atn>=-30&&atn<=d12*R_NM+30}}
+function routePos(pts,p){let best=null,base=0;for(let i=0;i<pts.length-1;i++){const r=legPos(pts[i],pts[i+1],p);if(r.inLeg&&(!best||r.xt<best.xt))best={xt:r.xt,along:base+Math.max(0,r.at)};base+=gcDist(pts[i],pts[i+1])*R_NM}return best}
+const worstCat=cs=>['LIFR','IFR','MVFR','VFR'].find(c=>cs.includes(c))||'';
+function tafWorst(t,from,to){const cats=[];for(const f of t.fcsts||[]){const end=f.timeTo||t.validTimeTo;if(end<from||f.timeFrom>to)continue;const v=visNum(f.visib),c=ceilingOf(f.clouds,f.vertVis);if(v!=null||c!=null)cats.push(catOf(v,c))}return worstCat(cats)}
+async function briefRoute(){
+  const ids=($('#rtRoute').value||'').toUpperCase().split(/[\s,>-]+/).map(normId).filter(Boolean),alt=normId($('#rtAlt').value||''),W=+$('#rtWidth').value||50;
+  const out=$('#rtOut');
+  if(ids.length<2){out.innerHTML='<div class="card muted">Enter at least a departure and a destination, like CYYC CYVR.</div>';return}
+  LS.set('rtroute',ids.join(' '));LS.set('rtalt',alt);
+  out.innerHTML='<div class="card muted">Building briefing…</div>';
+  const ends=[...new Set([...ids,alt].filter(Boolean))];
+  try{
+    const[ap,mE,tE]=await Promise.allSettled([aw('airport',{ids:ends.join(',')},3600000),aw('metar',{ids:ends.join(','),hours:2}),aw('taf',{ids:ends.join(',')})]);
+    const pos={};for(const a of ap.status==='fulfilled'&&Array.isArray(ap.value)?ap.value:[])if(a.icaoId&&a.lat!=null)pos[a.icaoId]=[+a.lat,+a.lon];
+    const latestM={};for(const m of mE.status==='fulfilled'&&Array.isArray(mE.value)?mE.value:[]){if(m.lat!=null&&!pos[m.icaoId])pos[m.icaoId]=[+m.lat,+m.lon];if(!latestM[m.icaoId]||m.obsTime>latestM[m.icaoId].obsTime)latestM[m.icaoId]=m}
+    const tafs={};for(const t of tE.status==='fulfilled'&&Array.isArray(tE.value)?tE.value:[])tafs[t.icaoId]=t;
+    const miss=ids.filter(i=>!pos[i]);if(miss.length){out.innerHTML=netError(new Error('No position found for '+miss.join(', ')));return}
+    const pts=ids.map(i=>pos[i]),pad=Math.max(1,W/50);
+    const lats=pts.map(p=>p[0]),lons=pts.map(p=>p[1]),bbox=[Math.min(...lats)-pad,Math.min(...lons)-pad*1.5,Math.max(...lats)+pad,Math.max(...lons)+pad*1.5].map(x=>x.toFixed(2)).join(',');
+    const[mB,pB,sB]=await Promise.allSettled([aw('metar',{bbox},60000),aw('pirep',{bbox,age:3},60000),aw('isigmet',{},300000)]);
+    const seen={};for(const m of mB.status==='fulfilled'&&Array.isArray(mB.value)?mB.value:[])if(!seen[m.icaoId]||m.obsTime>seen[m.icaoId].obsTime)seen[m.icaoId]=m;
+    const enroute=Object.values(seen).filter(m=>!ends.includes(m.icaoId)&&m.lat!=null).map(m=>({m,r:routePos(pts,[m.lat,m.lon])})).filter(x=>x.r&&x.r.xt<=W).sort((a,b)=>a.r.along-b.r.along);
+    const total=pts.slice(1).reduce((s,p,i)=>s+gcDist(pts[i],p)*R_NM,0);
+    const pireps=(pB.status==='fulfilled'&&Array.isArray(pB.value)?pB.value:[]).filter(p=>p.lat!=null).map(p=>({p,r:routePos(pts,[p.lat,p.lon])})).filter(x=>x.r&&x.r.xt<=Math.max(W,75)).sort((a,b)=>a.r.along-b.r.along);
+    const now=Date.now()/1000,sig=(sB.status==='fulfilled'&&Array.isArray(sB.value)?sB.value:[]).filter(x=>!x.validTimeTo||x.validTimeTo>now).filter(x=>(x.coords||[]).some(c=>{const q=Array.isArray(c)?[c[1],c[0]]:[c.lat,c.lon];const r=routePos(pts,q);return r&&r.xt<=150}));
+    const catM=m=>m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
+    const endCard=(id,label)=>{const m=latestM[id],t=tafs[id],c=catM(m),tw=t?tafWorst(t,now,now+6*3600):'';
+      return`<div class="card"><div class="title"><h2 style="font-size:18px">${esc(id)}</h2>${chip(c)}<span class="muted small">${label}</span><span class="sp"></span><button class="btn sm" onclick="openStation('${esc(id)}')">Full</button></div>
+      ${m?`<div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(m.visib??'–')} SM · ${esc(cloudStr(m.clouds))}${m.wxString?' · '+esc(decodeWx(m.wxString)):''} · ${ago(m.obsTime)}</div><div class="mono muted" style="margin-top:4px">${esc(m.rawOb||'')}</div>`:'<div class="muted small">No METAR</div>'}
+      ${t?`<div class="small" style="margin-top:8px">TAF, next 6 h worst: ${chip(tw)||'<span class="muted">n/a</span>'}</div><details><summary class="muted small">Raw TAF</summary><div class="mono" style="margin-top:4px">${esc(t.rawTAF||'')}</div></details>`:'<div class="muted small" style="margin-top:6px">No TAF</div>'}</div>`};
+    const strip=[{id:ids[0],m:latestM[ids[0]]},...enroute.map(x=>({id:x.m.icaoId,m:x.m})),{id:ids[ids.length-1],m:latestM[ids[ids.length-1]]}];
+    let h=`<div class="card"><h3>${esc(ids.join(' → '))} · ${Math.round(total)} NM · ±${W} NM</h3><div style="display:flex;gap:3px;margin:6px 0">${strip.map(x=>`<div title="${esc(x.id)}" style="flex:1;height:10px;border-radius:3px;background:${CATCOL[catM(x.m)]||'#5b6b8c'}"></div>`).join('')}</div>
+      <div class="small muted">${enroute.length} reporting stations en route · ${pireps.length} PIREPs · ${sig.length} SIGMETs near the route</div></div>`;
+    h+=endCard(ids[0],'Departure');for(const i of ids.slice(1,-1))h+=endCard(i,'Via');h+=endCard(ids[ids.length-1],'Destination');if(alt)h+=endCard(alt,'Alternate');
+    if(enroute.length)h+=`<div class="card"><h3>En route</h3><table><tr><th>Station</th><th>NM</th><th>Wind</th><th>Vis</th><th>Ceiling</th></tr>${enroute.map(({m,r})=>{const c=catM(m),ce=ceilingOf(m.clouds,m.vertVis);return`<tr onclick="openStation('${esc(m.icaoId)}')" style="cursor:pointer"><td><span class="dot ${c}"></span><b>${esc(m.icaoId)}</b></td><td>${Math.round(r.along)}</td><td>${esc(m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+m.wspd+(m.wgst?'G'+m.wgst:''):'–')}</td><td>${esc(m.visib??'–')}</td><td>${ce!=null?ce.toLocaleString('en-CA'):'–'}${m.wxString?' <span class="muted">'+esc(m.wxString)+'</span>':''}</td></tr>`}).join('')}</table><div class="small muted" style="margin-top:6px">NM = distance along the route from ${esc(ids[0])}. Tap a station for full weather.</div></div>`;
+    if(sig.length)h+=`<div class="card"><h3>SIGMETs near the route</h3>${sig.map(x=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(x.hazard||'SIGMET')}</b> <span class="muted small">${esc(x.firName||x.firId||'')}</span><div class="mono muted">${esc(x.rawSigmet||x.rawAirSigmet||'')}</div></div>`).join('')}</div>`;
+    h+=`<div class="card"><h3>PIREPs along the route · 3 h</h3>${pireps.length?pireps.slice(0,20).map(x=>pirepHtml(x.p,null)).join(''):'<span class="muted small">None in this feed. Canadian PIREPs are thin here; check each airport page, which also includes NAV CANADA reports.</span>'}</div>`;
+    h+=`<div class="card" id="rtAloft"><h3>Winds aloft · midpoint · model</h3><span class="muted small">Loading…</span></div>`;
+    h+=`<div class="card small muted">Not an official briefing. Get a full briefing and NOTAMs from NAV CANADA or the FAA before flight.</div>`;
+    out.innerHTML=h;
+    const mid=pts.length===2?gcMid(pts[0],pts[1]):pts[Math.floor(pts.length/2)];routeAloft(mid);
+  }catch(e){out.innerHTML=netError(e)}
+}
+function gcMid(a,b){const[la1,lo1,la2,lo2]=[a[0]*rad,a[1]*rad,b[0]*rad,b[1]*rad];const Bx=Math.cos(la2)*Math.cos(lo2-lo1),By=Math.cos(la2)*Math.sin(lo2-lo1);return[Math.atan2(Math.sin(la1)+Math.sin(la2),Math.hypot(Math.cos(la1)+Bx,By))/rad,(lo1+Math.atan2(By,Math.cos(la1)+Bx))/rad]}
+async function routeAloft(p){const box=$('#rtAloft');if(!box)return;
+  try{const lv=[850,700,500,400,300,250],hv=[];for(const l of lv)hv.push(`temperature_${l}hPa`,`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`);hv.push('freezing_level_height');
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${p[0].toFixed(2)}&longitude=${p[1].toFixed(2)}&hourly=${hv.join(',')}&wind_speed_unit=kn&timezone=GMT&forecast_days=2`;
+    const j=await cached(url,600000,()=>fetchJSON(url)),tm=new Date().toISOString().slice(0,13)+':00',i=Math.max(0,j.hourly.time.indexOf(tm));
+    const rows=lv.map(l=>{const ft=j.hourly[`geopotential_height_${l}hPa`][i]*3.28084;return`<tr><td>${ft>=18000?'FL'+Math.round(ft/1000)*10:Math.round(ft/100)*100+' ft'}</td><td>${String(Math.round(j.hourly[`wind_direction_${l}hPa`][i])).padStart(3,'0')}° / ${Math.round(j.hourly[`wind_speed_${l}hPa`][i])} kt</td><td>${fmtTemp(j.hourly[`temperature_${l}hPa`][i])}</td></tr>`}).join('');
+    const fz=j.hourly.freezing_level_height[i];
+    box.innerHTML=`<h3>Winds aloft · midpoint ${p[0].toFixed(1)}, ${p[1].toFixed(1)} · model</h3><table><tr><th>Altitude</th><th>Wind (true)</th><th>Temp</th></tr>${rows}</table><div class="small" style="margin-top:6px">Freezing level ${fz!=null?(Math.round(fz*3.28084/100)*100).toLocaleString('en-CA')+' ft MSL':'–'}</div>`}
+  catch(e){box.innerHTML='<h3>Winds aloft</h3><span class="muted small">Unavailable</span>'}}
+window.openRoute=(r,a)=>{$('#rtRoute').value=r||'';$('#rtAlt').value=a||'';showSection('wx');showTab('route');briefRoute()};
 
 async function showNearby(){
   const n=$('#nearby');
@@ -774,19 +873,28 @@ function initCharts(){
 }
 function setChart(){$('#cfImg').src=`https://aviationweather.gov/data/products/fax/F${CF.t}_canfa_${CF.prod}_${CF.reg}.gif?t=${Math.floor(Date.now()/600000)}`}
 
-const WORKER=String.raw`const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/)/;
+const WORKER=String.raw`// Go Fly Wx proxy: fetches aviation data that browsers can't get directly.
+const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$)/;
+const POST_OK = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
 
 export default {
   async fetch(req) {
     const cors = { 'Access-Control-Allow-Origin': '*' };
+    const url = new URL(req.url);
+    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { 'Content-Type': 'text/plain' } });
     if (req.method === 'OPTIONS')
       return new Response(null, { headers: { ...cors, 'Access-Control-Allow-Headers': '*' } });
-    const u = new URL(req.url).searchParams.get('url') || '';
-    if (!ALLOW.test(u)) return new Response('blocked', { status: 403, headers: cors });
-    const r = await fetch(u, {
-      headers: { 'User-Agent': 'GoFlyWx/1.0' },
-      cf: { cacheTtl: 60, cacheEverything: true }
-    });
+    const u = url.searchParams.get('url') || '';
+    if (!ALLOW.test(u)) return new Response('Go Fly Wx proxy: only aviation weather requests are allowed.', { status: 403, headers: cors });
+    const post = url.searchParams.get('post');
+    let r;
+    if (post != null) {
+      if (!POST_OK.test(u)) return new Response('POST not allowed for this source', { status: 403, headers: cors });
+      r = await fetch(u, { method: 'POST', body: post,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'GoFlyWx/1.0' } });
+    } else {
+      r = await fetch(u, { headers: { 'User-Agent': 'GoFlyWx/1.0' }, cf: { cacheTtl: 60, cacheEverything: true } });
+    }
     return new Response(r.body, {
       status: r.status,
       headers: { ...cors, 'Content-Type': r.headers.get('Content-Type') || 'application/json' }
@@ -812,7 +920,7 @@ function initMore(){
 /* =====================================================================
    NAV / BOOT
    ===================================================================== */
-const WX_SUBS=['wx','map','charts','fav'];
+const WX_SUBS=['wx','route','map','charts','fav'];
 S.wxSub=LS.get('wxsub','wx');
 function sectionOf(t){return WX_SUBS.includes(t)?'wx':t}
 function showSection(s){if(s==='wx')showTab(S.wxSub||'wx');else showTab(s)}
@@ -840,6 +948,9 @@ $('#gear').onclick=()=>showTab(S.tab==='more'?(S.prevTab||'wx'):(S.prevTab=S.tab
 $('#qGo').onclick=()=>loadStation($('#q').value);
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();loadStation(e.target.value)}});
 $('#qLoc').onclick=showNearby;
+$('#rtGo').onclick=()=>briefRoute();
+['rtRoute','rtAlt'].forEach(i=>$('#'+i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();briefRoute()}}));
+$('#rtRoute').value=LS.get('rtroute','');$('#rtAlt').value=LS.get('rtalt','');
 $('#favAddGo').onclick=()=>{const id=normId($('#favAdd').value);if(!id)return;if(!S.favs.includes(id)){S.favs.push(id);LS.set('favs',S.favs)}$('#favAdd').value='';loadFavs()};
 $('#favAdd').addEventListener('keydown',e=>{if(e.key==='Enter')$('#favAddGo').click()});
 $('#favRefresh').onclick=()=>{cache.clear();loadFavs()};
@@ -1012,13 +1123,26 @@ function lgOpen(id){
   let f,isNew=false;
   if(id){f={...LG.flights.find(x=>x.id===id)}}
   else{isNew=true;const last=LG.flights[0]||{};const role=['pic','sic','picus','dual'].find(k=>last[k]);f={date:todayUTC(),from:last.to||'',type:last.type||'',reg:last.reg||'',pos:last.pos||'',_role:role||''}}
-  LGF={f,isNew,auto:new Set(isNew?['block','air']:[])};
+  LGF={f,isNew,auto:new Set(isNew?['block','air']:[]),typeAuto:isNew};
   if(!isNew)LGF.f._role=['pic','sic','picus','dual'].find(k=>f[k]&&Math.abs(f[k]-(f.block||0))<.02)||'';
   lgFormRender();$('#lgForm').classList.remove('hidden');$('#lgForm').scrollTop=0;
 }
 const fi=(k,lab,cls='',ph='')=>{const[,,kind]=LK[k];const v=LGF.f[k];const val=kind==='dur'?fmtDur(v):(v==null?'':v);
   const im=kind==='dur'?'decimal':kind==='int'||kind==='time'?'numeric':'text';
-  return`<div class="${cls}"><label for="lf_${k}">${lab}</label><input id="lf_${k}" data-k="${k}" ${kind==='date'?'type="date"':''} inputmode="${im}" ${kind==='ap'||k==='reg'||k==='type'||k==='fno'?'autocapitalize="characters"':''} autocomplete="off" placeholder="${ph}" value="${esc(val)}"></div>`};
+  const dl=LG_SUG.includes(kind==='ap'?'ap':k)?`list="dl_${kind==='ap'?'ap':k}"`:'';
+  return`<div class="${cls}"><label for="lf_${k}">${lab}</label><input id="lf_${k}" data-k="${k}" ${dl} ${kind==='date'?'type="date"':''} inputmode="${im}" ${kind==='ap'||k==='reg'||k==='type'||k==='fno'?'autocapitalize="characters"':''} autocomplete="off" placeholder="${ph}" value="${esc(val)}"></div>`};
+/* suggestions from your own past flights (most used first) */
+const LG_SUG=['other','type','reg','ap','pos','apprType'];
+function lgDatalists(){
+  const cnt=(vals)=>{const m=new Map();for(const v of vals){const t=String(v||'').trim();if(t)m.set(t,(m.get(t)||0)+1)}return[...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0]).slice(0,300)};
+  const fl=LG.flights,lists={
+    other:cnt(fl.flatMap(f=>String(f.other||'').split(/[;/]|\s&\s/))),
+    type:cnt(fl.map(f=>f.type)),reg:cnt(fl.map(f=>f.reg)),pos:cnt(fl.map(f=>f.pos).concat(['CA','FO'])),apprType:cnt(fl.map(f=>f.apprType)),
+    ap:[...new Set(cnt(fl.flatMap(f=>[f.from,f.to])).concat(Object.keys(lgApUser()),Object.keys(LG_AP)))]};
+  return Object.entries(lists).map(([k,v])=>`<datalist id="dl_${k}">${v.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`).join('');
+}
+/* aircraft type you last logged with this registration */
+function lgTypeForReg(reg){reg=String(reg||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!reg)return'';const f=LG.flights.find(x=>x.type&&String(x.reg||'').toUpperCase().replace(/[^A-Z0-9]/g,'')===reg);return f?f.type:''}
 function lgFormRender(){
   const F=LGF.f,roles=[['pic','PIC'],['sic','SIC'],['picus','PICUS'],['dual','Dual']];
   $('#lgForm').innerHTML=`
@@ -1047,7 +1171,7 @@ function lgFormRender(){
     ${fi('sim','Sim / FTD (h)')}${fi('instr','Instructor (h)')}
     <div class="full"><label for="lf_remarks">Remarks</label><input id="lf_remarks" data-k="remarks" value="${esc(F.remarks||'')}" autocomplete="off"></div>
   </div></div>
-  ${LGF.isNew?'':`<button class="btn danger" id="lfDel" style="width:100%">Delete flight</button>`}`;
+  ${LGF.isNew?'':`<button class="btn danger" id="lfDel" style="width:100%">Delete flight</button>`}${lgDatalists()}`;
   const read=()=>{$$('#lgForm input[data-k]').forEach(i=>{F[i.dataset.k]=i.value})};
   const setv=(k,v)=>{const i=$('#lf_'+k);if(i)i.value=LK[k][2]==='dur'?fmtDur(v):(v||'');F[k]=i?i.value:v};
   const recalc=()=>{read();const b=minsBetween(parseTime(F.out),parseTime(F.in)),a=minsBetween(parseTime(F.off),parseTime(F.on));
@@ -1055,7 +1179,9 @@ function lgFormRender(){
     if(F._role&&LGF.auto.has('role'))setv(F._role,parseDur(F.block)||0)};
   $$('#lgForm input[data-k]').forEach(i=>{const k=i.dataset.k;
     i.addEventListener('input',()=>{if(k==='block'||k==='air'){LGF.auto.delete(k)}if(['pic','sic','picus','dual'].includes(k))LGF.auto.delete('role');if(['out','off','on','in','block'].includes(k))recalc();else F[k]=i.value});
-    if(LK[k][2]==='ap'||k==='reg'||k==='type')i.addEventListener('change',()=>{i.value=i.value.trim().toUpperCase();F[k]=i.value});
+    if(LK[k][2]==='ap'||k==='reg'||k==='type')i.addEventListener('change',()=>{i.value=i.value.trim().toUpperCase();F[k]=i.value;
+      if(k==='type')LGF.typeAuto=false;
+      if(k==='reg'){const t=lgTypeForReg(i.value),ti=$('#lf_type');if(t&&ti&&(!ti.value||LGF.typeAuto)&&ti.value!==t){ti.value=t;F.type=t;LGF.typeAuto=true;toast(i.value+' → '+t)}}});
     if(LK[k][2]==='time')i.addEventListener('change',()=>{const t=parseTime(i.value);if(i.value&&!t)toast('Use 24 h UTC, like 0715');i.value=t;F[k]=t;recalc()});
   });
   $$('#lgForm [data-role]').forEach(b=>b.onclick=()=>{read();const k=b.dataset.role;F._role=F._role===k?'':k;LGF.auto.add('role');
@@ -1270,7 +1396,7 @@ function schRender(){
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
   let h='';
-  if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card" style="border-color:var(--acc)"><h3>Next flight</h3><div style="font-size:20px;font-weight:800">${esc(next.from)} → ${esc(next.to||'?')} <span class="muted" style="font-size:15px">${esc(next.fno||'')}</span></div><div class="small">${fmtD(next.date)} · ${next.dep}Z (${hhmmLocal(schStart(next))} local) · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px"><button class="btn sm" data-swx="${esc(next.from)}">☁️ ${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">☁️ ${esc(next.to)} weather</button>`:''}</div></div>`}
+  if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card" style="border-color:var(--acc)"><h3>Next flight</h3><div style="font-size:20px;font-weight:800">${esc(next.from)} → ${esc(next.to||'?')} <span class="muted" style="font-size:15px">${esc(next.fno||'')}</span></div><div class="small">${fmtD(next.date)} · ${next.dep}Z (${hhmmLocal(schStart(next))} local) · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">🧭 Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">☁️ ${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">☁️ ${esc(next.to)} weather</button>`:''}</div></div>`}
   h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">✈ Import from FLICA</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
   if(SCH.flica)h+=flicaWizardHTML();
   if(SCH.adding)h+=schFormHTML();
@@ -1287,6 +1413,7 @@ function schRender(){
   if(SCH.flica)flicaWire();
   if($('#schPast'))$('#schPast').ontoggle=e=>{SCH.showPast=e.target.open};
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
+  $$('#schView [data-sroute]').forEach(b=>b.onclick=()=>window.openRoute(b.dataset.sroute,''));
   $$('#schView [data-sdel]').forEach(b=>b.onclick=()=>{SCH.items=SCH.items.filter(i=>i.id!==b.dataset.sdel);schSave();schRender()});
   if($('#schClear'))$('#schClear').onclick=e=>{if(SCH.armed!=='clr'){SCH.armed='clr';e.target.textContent='Tap again to clear the whole schedule';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Clear schedule'},3500);return}SCH.armed=null;SCH.items=[];schSave();schRender()};
   if(SCH.adding)schFormWire();
