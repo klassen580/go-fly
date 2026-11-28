@@ -4,7 +4,7 @@
 
 import { runCheck } from '../_alerts.js';
 
-const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs']);
+const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 /* ---------- Cloudflare Access JWT check ---------- */

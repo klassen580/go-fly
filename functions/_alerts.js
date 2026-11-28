@@ -72,18 +72,38 @@ export async function runCheck(env, nowMs = Date.now()) {
   await kvSet(env, 'lastCron', nowMs);
   const prefs = { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true, ...JSON.parse((await kvGet(env, 'alertPrefs')) || '{}') };
   if (!prefs.enabled) return { skipped: 'disabled' };
+  const out = [];
+  // 0) licence and check expiries: one push when it enters its reminder window, at 7 days, on the day, and once expired
+  {
+    const lp0 = tzParts(nowMs, prefs.tz), today = Date.UTC(lp0.y, lp0.mo - 1, lp0.d);
+    if (lp0.h >= 7 && lp0.h < 21) {
+      const { results: cr } = await env.DB.prepare("SELECT data FROM records WHERE store='checks' AND deleted=0").all();
+      for (const r of cr) {
+        let c; try { c = JSON.parse(r.data); } catch (e) { continue; }
+        if (!c || !c.expires || !/^\d{4}-\d{2}-\d{2}$/.test(c.expires) || c.remind === 0) continue;
+        const days = Math.round((Date.UTC(+c.expires.slice(0, 4), +c.expires.slice(5, 7) - 1, +c.expires.slice(8, 10)) - today) / 864e5);
+        const win = c.remind || 60;
+        const stage = days < 0 ? 'expired' : days === 0 ? 'today' : days <= 7 ? '7' : days <= win ? 'due' : null;
+        if (!stage || days < -30) continue;
+        const key = `chk:${c.id}:${c.expires}:${stage}`;
+        if (await kvGet(env, key)) continue;
+        const when = days < 0 ? `expired ${-days} day${days < -1 ? 's' : ''} ago` : days === 0 ? 'expires today' : `expires in ${days} day${days > 1 ? 's' : ''}`;
+        out.push({ id: key, title: `${c.name || 'Check'} ${when}`, body: `Expiry ${c.expires}.${c.notes ? ' ' + String(c.notes).slice(0, 120) : ''}`, url: '/' });
+        await kvSet(env, key, nowMs);
+      }
+    }
+  }
   const { results } = await env.DB.prepare("SELECT data FROM records WHERE store='sched' AND deleted=0").all();
   const legs = results.map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } })
     .filter(it => it && it.from && it.to && !it.dh)
     .map(it => ({ it, t: flightTimes(it, prefs.tz) })).filter(x => x.t && x.t.dep > nowMs - 1800e3 && x.t.dep < nowMs + 24 * 3600e3)
     .sort((a, b) => a.t.dep - b.t.dep);
-  if (!legs.length) return { legs: 0 };
+  if (!legs.length) { await saveAlerts(env, out, nowMs); return { legs: 0, alerts: out.length }; }
   const ids = [...new Set(legs.flatMap(x => [x.it.from, x.it.to]))].slice(0, 40).join(',');
   const [tafs, metars] = await Promise.all([getJSON('taf', { ids }), getJSON('metar', { ids, hours: 2 })]);
   const TAF = {}; for (const t of tafs) TAF[t.icaoId] = t;
   const MET = {}; for (const m of metars) if (!MET[m.icaoId] || m.obsTime > MET[m.icaoId].obsTime) MET[m.icaoId] = m;
   const metCat = m => m ? (m.fltCat || catOf(visNum(m.visib), ceilingOf(m.clouds, m.vertVis))) : null;
-  const out = [];
 
   // 1) morning brief (once a day, at the chosen local time)
   const lp = tzParts(nowMs, prefs.tz), localDay = `${lp.y}-${two(lp.mo)}-${two(lp.d)}`, mins = lp.h * 60 + lp.mi, mm = +prefs.morning.slice(0, 2) * 60 + +prefs.morning.slice(3);
@@ -109,9 +129,11 @@ export async function runCheck(env, nowMs = Date.now()) {
     }
   }
 
-  if (out.length) {
-    await env.DB.batch(out.map(a => env.DB.prepare('INSERT OR IGNORE INTO alerts (id, created, title, body, url) VALUES (?, ?, ?, ?, ?)').bind(a.id, nowMs, a.title, a.body, a.url)));
-    if (env.VAPID_PRIVATE_JWK) await pushAll(env);
-  }
+  await saveAlerts(env, out, nowMs);
   return { legs: legs.length, alerts: out.length };
+}
+async function saveAlerts(env, out, nowMs) {
+  if (!out.length) return;
+  await env.DB.batch(out.map(a => env.DB.prepare('INSERT OR IGNORE INTO alerts (id, created, title, body, url) VALUES (?, ?, ?, ?, ?)').bind(a.id, nowMs, a.title, a.body, a.url)));
+  if (env.VAPID_PRIVATE_JWK) await pushAll(env);
 }

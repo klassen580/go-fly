@@ -313,6 +313,10 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .dleg.hd{margin-top:8px}.dleg.hd span{font:600 11px var(--f-head);letter-spacing:1.2px;text-transform:uppercase;color:var(--mut);text-align:center}
 .dleg .btn.sm{padding:6px 8px}
 @media(min-width:700px){.dgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ck{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:9px 10px 9px 12px;border:1px solid var(--rule);border-left:5px solid var(--VFR);border-radius:var(--r-sm);margin-top:6px}
+.ck.warn{border-left-color:var(--warn)}.ck.bad{border-left-color:var(--IFR)}.ck:not(.ok):not(.warn):not(.bad){border-left-color:var(--rule)}
+.ck-main{display:flex;flex-direction:column;min-width:0}.ck-main b{font:600 15px var(--f-head);letter-spacing:.8px;text-transform:uppercase}
+.ck-left{font:600 13px var(--f-mono);text-align:right}.ck.warn .ck-left{color:var(--warn)}.ck.bad .ck-left{color:var(--IFR)}
 </style>
 </head>
 <body>
@@ -363,6 +367,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     <button data-t="map">Radar</button>
     <button data-t="charts">Charts</button>
     <button data-t="fav">Favorites</button>
+    <button data-t="tools">Tools</button>
   </div>
   <main>
     <!-- DASHBOARD -->
@@ -441,6 +446,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     <section id="tab-sched" class="tab"><div id="schView"></div></section>
 
     <!-- CHARTS -->
+    <section id="tab-tools" class="tab"><div id="toolsBody"></div></section>
     <section id="tab-charts" class="tab">
       <div class="card">
         <h3>Canadian graphic area forecast (GFA)</h3>
@@ -909,6 +915,13 @@ async function briefRoute(){
     h+=endCard(ids[0],'Departure');for(const i of ids.slice(1,-1))h+=endCard(i,'Via');h+=endCard(ids[ids.length-1],'Destination');if(alt)h+=endCard(alt,'Alternate');
     if(enroute.length)h+=`<div class="card"><h3>En route</h3><table><tr><th>Station</th><th>NM</th><th>Wind</th><th>Vis</th><th>Ceiling</th></tr>${enroute.map(({m,r})=>{const c=catM(m),ce=ceilingOf(m.clouds,m.vertVis);return`<tr onclick="openStation('${esc(m.icaoId)}')" style="cursor:pointer"><td><span class="dot ${c}"></span><b>${esc(m.icaoId)}</b></td><td>${Math.round(r.along)}</td><td>${esc(m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+m.wspd+(m.wgst?'G'+m.wgst:''):'–')}</td><td>${esc(m.visib??'–')}</td><td>${ce!=null?ce.toLocaleString('en-CA'):'–'}${m.wxString?' <span class="muted">'+esc(m.wxString)+'</span>':''}</td></tr>`}).join('')}</table><div class="small muted" style="margin-top:6px">NM = distance along the route from ${esc(ids[0])}. Tap a station for full weather.</div></div>`;
     if(sig.length)h+=`<div class="card"><h3>SIGMETs near the route</h3>${sig.map(x=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(x.hazard||'SIGMET')}</b> <span class="muted small">${esc(x.firName||x.firId||'')}</span><div class="mono muted">${esc(x.rawSigmet||x.rawAirSigmet||'')}</div></div>`).join('')}</div>`;
+    {const tbR=p=>{const t=String(p.tbInt1||p.tbInt2||'').toUpperCase();return/EXT/.test(t)?4:/SEV/.test(t)?3:/MOD/.test(t)?2:/LGT|LIGHT/.test(t)?1:/NEG|SMTH|SMOOTH|NIL/.test(t)?0:-1};
+      const TBN=['Smooth','Light','Moderate','Severe','Extreme'],tb=pireps.map(x=>({...x,tr:tbR(x.p)})).filter(x=>x.tr>=0),sigT=sig.filter(x=>/TURB/i.test(x.hazard||'')),
+        bands=[['Below FL100',0,100],['FL100–199',100,200],['FL200–299',200,300],['FL300 and up',300,999]].map(([n,a,b])=>{const r=tb.filter(x=>x.p.fltLvl!=null&&+x.p.fltLvl>=a&&+x.p.fltLvl<b);return{n,r,w:r.length?Math.max(...r.map(x=>x.tr)):null}});{const nl=tb.filter(x=>x.p.fltLvl==null);if(nl.length)bands.push({n:'Level not given',r:nl,w:Math.max(...nl.map(x=>x.tr))})}
+      h+=`<div class="card"><h3>Turbulence along the route</h3>${tb.length?`<div class="rvr-grid">${bands.map(b=>`<div class="rvr ${b.w>=3?'bad':b.w===2?'warn':''}"><span class="rw">${b.n}</span><b style="font-size:15px">${b.w==null?'No reports':TBN[b.w]}</b><span class="small muted">${b.r.length?b.r.length+' report'+(b.r.length>1?'s':''):''}</span></div>`).join('')}</div>
+        <div style="margin-top:8px">${tb.filter(x=>x.tr>=1).slice(0,8).map(x=>`<div class="small" style="padding:4px 0;border-top:1px solid var(--line)"><b>${Math.round(x.r.along)} NM</b> · FL${esc(x.p.fltLvl??'?')} · <span class="sev ${x.tr>=3?'SEV':x.tr===2?'MOD':''}">${TBN[x.tr]}</span>${x.p.acType?' · '+esc(x.p.acType):''} · ${hz(x.p.obsTime)}</div>`).join('')}</div>`:'<div class="small muted">No turbulence reports along the route in the last 3 hours.</div>'}
+        ${sigT.length?`<div class="small" style="margin-top:8px"><b>${sigT.length} turbulence SIGMET${sigT.length>1?'s':''}</b> near the route (listed below).</div>`:''}
+        <div class="small muted" style="margin-top:6px">From pilot reports within the route corridor. For the forecast, see Charts → GFA icing, turbulence and freezing level panel.</div></div>`}
     h+=`<div class="card"><h3>PIREPs along the route · 3 h</h3>${pireps.length?pireps.slice(0,20).map(x=>pirepHtml(x.p,null)).join(''):'<span class="muted small">None in this feed. Canadian PIREPs are thin here; check each airport page, which also includes NAV CANADA reports.</span>'}</div>`;
     h+=`<div class="card" id="rtAloft"><h3>Winds aloft · midpoint · model</h3><span class="muted small">Loading…</span></div>`;
     h+=`<div class="card small muted">Not an official briefing. Get a full briefing and NOTAMs from NAV CANADA or the FAA before flight.</div>`;
@@ -1228,12 +1241,13 @@ async function renderDash(){
       <div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dRoute">Route brief</button><button class="btn sm" data-dst="${esc(nx.from)}">${esc(nx.from)}</button><button class="btn sm" data-dst="${esc(nx.to)}">${esc(nx.to)}</button></div></div>`}
   else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
   body.innerHTML=`<div class="card" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
-    ${window.dutyDashHTML?window.dutyDashHTML():''}${nf}
+    ${window.dutyDashHTML?window.dutyDashHTML():''}${nf}${window.checksDashHTML?window.checksDashHTML():''}
     <div class="card wide"><h3>Favourites board</h3><div id="dFav" class="fboard small muted">Loading…</div></div>
     <div class="card wide" id="dAlertCard" style="display:none"><h3>Recent alerts</h3><div id="dAlerts"></div></div>`;
   if(nx)$('#dRoute').onclick=()=>window.openRoute&&window.openRoute(nx.from+' '+nx.to,'');
   if($('#dSched'))$('#dSched').onclick=()=>showSection('sched');
   if($('#dDuty'))$('#dDuty').onclick=()=>window.openDuty();
+  if($('#dChecks'))$('#dChecks').onclick=()=>window.openChecks();
   $$('#dashBody [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst));
   /* station */
   aw('metar',{ids:id,hours:2}).then(d=>{if(seq!==dashSeq)return;const m=(Array.isArray(d)?d:[]).sort((a,b)=>b.obsTime-a.obsTime)[0];const el=$('#dStn');if(!el)return;
@@ -1253,9 +1267,74 @@ async function renderDash(){
 }
 
 /* =====================================================================
+   TOOLS - winter and everyday calculators
+   ===================================================================== */
+const RCAM={6:['Good','Dry'],5:['Good','Frost; wet (water 3 mm or less); slush, dry or wet snow 3 mm or less'],4:['Good to medium','Compacted snow at OAT −15 °C and below'],3:['Medium','Wet "slippery wet"; dry or wet snow over 3 mm; dry or wet snow on compacted snow; compacted snow above −15 °C'],2:['Medium to poor','Standing water over 3 mm; slush over 3 mm'],1:['Poor','Ice'],0:['Less than poor','Wet ice; water on compacted snow; dry or wet snow on ice']};
+function ctCorr(alt,elev,t,hss){const L=0.0019812,H=alt-hss,t0=t+L*elev;if(H<=0)return 0;return H*((15-t0)/(273+t0-0.5*L*(H+hss)))}
+function xwComp(rwyHdg,wdir,spd){const a=(wdir-rwyHdg)*Math.PI/180;return{hw:spd*Math.cos(a),xw:spd*Math.sin(a)}}
+function rscDecode(txt){
+  const s=String(txt||'').toUpperCase().replace(/\s+/g,' ');const out=[];
+  const re=/(?:RSC\s+)?(\d{2}[LRC]?)\s+([0-6])\/([0-6])\/([0-6])\b([^]*?)(?=(?:\s\d{2}[LRC]?\s+[0-6]\/[0-6]\/[0-6]\b)|$)/g;let m;
+  while((m=re.exec(s))){const rest=m[5].replace(/^[\s.,]+/,'').trim();out.push({rwy:m[1],codes:[+m[2],+m[3],+m[4]],desc:rest.split(/\s*,\s*/).slice(0,3)})}
+  return out}
+function renderTools(){
+  const el=$('#toolsBody');if(!el||el.dataset.ready)return;el.dataset.ready='1';
+  const ap=S.cur||'CYYC';
+  el.innerHTML=`
+  <div class="card"><h3>Cold temperature correction</h3>
+    <div class="fg c3"><div><label>Aerodrome temp °C</label><input id="ct_t" inputmode="numeric" value="-25"></div><div><label>Aerodrome elev ft</label><input id="ct_e" inputmode="numeric" value="3557"></div><div><label>Altimeter source elev ft</label><input id="ct_s" inputmode="numeric" placeholder="same as aerodrome"></div></div>
+    <div class="fg" style="margin-top:8px"><div class="full"><label>Published altitudes (ft, comma separated)</label><input id="ct_a" value="7000, 5500, 4800, 3800"></div></div>
+    <div id="ct_out" style="margin-top:10px"></div>
+    <div class="small muted" style="margin-top:6px">Transport Canada simplified method (AC 500-020): correction = H × (15 − t₀) ÷ (273 + t₀ − 0.5 × L₀ × (H + Hss)). Applies when the aerodrome is below 0 °C. Corrections are added to published minimum IFR altitudes; tell ATC before correcting an assigned altitude.</div></div>
+  <div class="card"><h3>Runway condition (RSC) decoder</h3>
+    <div class="fg"><div class="full"><label>Paste an RSC from a NOTAM or ATIS</label><input id="rs_in" value="RSC 34L 5/3/3 100 PCT WET, 50 PCT 1/8IN DRY SNOW, 50 PCT 1/8IN DRY SNOW"></div></div>
+    <div id="rs_out" style="margin-top:10px"></div>
+    <details style="margin-top:8px"><summary class="small">Runway condition codes (ICAO RCAM)</summary><table class="rvr-tbl" style="margin-top:6px"><tr><th>Code</th><th>Braking</th><th>Typical surface</th></tr>${[6,5,4,3,2,1,0].map(k=>`<tr><td><b>${k}</b></td><td>${RCAM[k][0]}</td><td class="small">${RCAM[k][1]}</td></tr>`).join('')}</table><div class="small muted" style="margin-top:4px">Codes are given for each third of the runway (touchdown/mid/rollout) in the direction of the runway number. Summary only; the AIM and your SOPs govern.</div></details></div>
+  <div class="card"><h3>Crosswind</h3>
+    <div class="fg c3"><div><label>Runway (e.g. 35L or 347°)</label><input id="xw_r" value="35"></div><div><label>Wind from °</label><input id="xw_d" inputmode="numeric" value="300"></div><div><label>Speed / gust kt</label><input id="xw_s" value="18G28"></div></div>
+    <div id="xw_out" style="margin-top:10px"></div><div class="small muted" style="margin-top:4px">Runway numbers are magnetic. ATIS and tower winds are magnetic; METAR/TAF winds are true (convert a METAR wind with the local magnetic variation).</div></div>
+  <div class="card"><h3>Fuel</h3>
+    <div class="fg c3"><div><label>Amount</label><input id="fu_v" inputmode="decimal" value="5000"></div><div><label>Unit</label><select id="fu_u"><option value="kg">kg</option><option value="lb">lb</option><option value="L">litres</option><option value="usg">US gal</option></select></div><div><label>Density kg/L</label><input id="fu_d" inputmode="decimal" value="0.800"></div></div>
+    <div id="fu_out" style="margin-top:10px"></div>
+    <div class="fg c3" style="margin-top:10px"><div><label>Required kg</label><input id="fu_req" inputmode="decimal" placeholder="e.g. 9500"></div><div><label>On board kg</label><input id="fu_ob" inputmode="decimal" placeholder="e.g. 3200"></div><div><label>&nbsp;</label><div id="fu_up" class="tm" style="padding-top:8px"></div></div></div>
+    <div class="small muted" style="margin-top:4px">Use the density on the fuel slip. Jet A-1 is typically 0.775–0.840 kg/L.</div></div>
+  <div class="card"><h3>Time</h3>
+    <div class="fg c3"><div><label>Time A (HH:MM)</label><input id="tm_a" value="7:45"></div><div><label>+ / −</label><select id="tm_op"><option>+</option><option>−</option></select></div><div><label>Time B (HH:MM)</label><input id="tm_b" value="1:20"></div></div>
+    <div id="tm_out" class="tm" style="margin-top:8px"></div>
+    <div class="fg c3" style="margin-top:12px"><div><label>Zulu</label><input id="tz_z" inputmode="numeric" placeholder="1830"></div><div><label>Time zone</label><select id="tz_zone">${[['America/Vancouver','Pacific'],['America/Edmonton','Mountain'],['America/Regina','Saskatchewan'],['America/Winnipeg','Central'],['America/Toronto','Eastern'],['America/Halifax','Atlantic'],['America/St_Johns','Newfoundland']].map(([z,n])=>`<option value="${z}" ${z==='America/Edmonton'?'selected':''}>${n}</option>`).join('')}</select></div><div><label>Local</label><div id="tz_out" class="tm" style="padding-top:8px"></div></div></div></div>
+  <div class="card"><h3>Conversions</h3><div class="fg c3"><div><label>Value</label><input id="cv_v" inputmode="decimal" value="29.92"></div><div><label>Convert</label><select id="cv_k">${[['inHg→hPa',v=>v*33.8639,' hPa'],['hPa→inHg',v=>v/33.8639,' inHg'],['°C→°F',v=>v*9/5+32,' °F'],['°F→°C',v=>(v-32)*5/9,' °C'],['NM→km',v=>v*1.852,' km'],['km→NM',v=>v/1.852,' NM'],['NM→SM',v=>v*1.15078,' SM'],['ft→m',v=>v*0.3048,' m'],['m→ft',v=>v/0.3048,' ft'],['kt→km/h',v=>v*1.852,' km/h']].map((c,i)=>`<option value="${i}">${c[0]}</option>`).join('')}</select></div><div><label>Result</label><div id="cv_out" class="tm" style="padding-top:8px"></div></div></div></div>
+  <div style="height:40px"></div>`;
+  const CV=[v=>v*33.8639,v=>v/33.8639,v=>v*9/5+32,v=>(v-32)*5/9,v=>v*1.852,v=>v/1.852,v=>v*1.15078,v=>v*0.3048,v=>v/0.3048,v=>v*1.852],CVU=[' hPa',' inHg',' °F',' °C',' km',' NM',' SM',' m',' ft',' km/h'];
+  const num=id=>parseFloat(String($(id).value).replace(/[^0-9.\-]/g,''));
+  const upd=()=>{
+    /* cold temp */
+    const t=num('#ct_t'),e=num('#ct_e')||0,hs=isNaN(num('#ct_s'))?e:num('#ct_s'),alts=$('#ct_a').value.split(/[,\s]+/).map(Number).filter(x=>x>0);
+    $('#ct_out').innerHTML=isNaN(t)?'':t>=0?`<div class="small">At ${t} °C no correction is required in Canada (applies below 0 °C).</div>`:`<table class="rvr-tbl"><tr><th>Published</th><th>Height above source</th><th>Correction</th><th>Fly</th></tr>${alts.map(a=>{const c=ctCorr(a,e,t,hs),cu=Math.ceil(c/10)*10;return`<tr><td>${a.toLocaleString('en-CA')}</td><td>${Math.max(0,a-hs).toLocaleString('en-CA')}</td><td>+${Math.round(c)}</td><td><b>${(a+cu).toLocaleString('en-CA')}</b></td></tr>`}).join('')}</table><div class="small muted" style="margin-top:4px">"Fly" adds the correction rounded up to the next 10 ft.</div>`;
+    /* RSC */
+    const r=rscDecode($('#rs_in').value);
+    $('#rs_out').innerHTML=r.length?r.map(x=>`<div style="margin-bottom:6px"><b>RWY ${esc(x.rwy)}</b><div class="rvr-grid" style="margin-top:4px">${['Touchdown','Midpoint','Rollout'].map((p,i)=>{const k=x.codes[i];return`<div class="rvr ${k<=1?'bad':k<=3?'warn':''}"><span class="rw">${p} · ${k}</span><b style="font-size:15px">${RCAM[k][0]}</b><span class="small muted">${esc(x.desc[i]||'')}</span></div>`}).join('')}</div></div>`).join(''):'<div class="small muted">Paste a report containing something like 34L 5/5/5.</div>';
+    /* crosswind */
+    const rv=String($('#xw_r').value).trim(),hd=/°|^\d{3}$/.test(rv)?parseInt(rv):parseInt(rv)*10,wd=num('#xw_d'),sm=String($('#xw_s').value).toUpperCase().match(/(\d+)(?:G(\d+))?/);
+    if(!isNaN(hd)&&!isNaN(wd)&&sm){const c=xwComp(hd,wd,+sm[1]),g=sm[2]?xwComp(hd,wd,+sm[2]):null;const f=v=>Math.abs(Math.round(v));
+      $('#xw_out').innerHTML=`<div class="dgrid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><span class="lab">${c.hw>=0?'Headwind':'Tailwind'}</span><b>${f(c.hw)}${g?'–'+f(g.hw):''} kt</b></div><div class="${f(g?g.xw:c.xw)>=25?'warn':''}"><span class="lab">Crosswind from ${c.xw>=0?'right':'left'}</span><b>${f(c.xw)}${g?'–'+f(g.xw):''} kt</b></div></div>`}else $('#xw_out').innerHTML='';
+    /* fuel */
+    const v=num('#fu_v'),u=$('#fu_u').value,d=num('#fu_d')||0.8,kg=u==='kg'?v:u==='lb'?v*0.45359237:u==='L'?v*d:v*3.785411784*d;
+    $('#fu_out').innerHTML=isNaN(v)?'':`<div class="tm">${Math.round(kg).toLocaleString('en-CA')} kg · ${Math.round(kg/0.45359237).toLocaleString('en-CA')} lb · ${Math.round(kg/d).toLocaleString('en-CA')} L · ${Math.round(kg/d/3.785411784).toLocaleString('en-CA')} US gal</div>`;
+    const rq=num('#fu_req'),ob=num('#fu_ob');$('#fu_up').innerHTML=!isNaN(rq)&&!isNaN(ob)?(rq>ob?`Uplift ${Math.round(rq-ob).toLocaleString('en-CA')} kg = <b>${Math.round((rq-ob)/d).toLocaleString('en-CA')} L</b>`:'No uplift needed'):'';
+    /* time */
+    const pm=x=>{const m=String(x).trim().match(/^(\d{1,3})(?::?(\d{2}))?$/);return m?(+m[1])*60+(+(m[2]||0)):null};const ta=pm($('#tm_a').value),tb=pm($('#tm_b').value);
+    if(ta!=null&&tb!=null){const r=$('#tm_op').value==='+'?ta+tb:ta-tb;$('#tm_out').innerHTML=`= <b>${r<0?'−':''}${Math.floor(Math.abs(r)/60)}:${two(Math.abs(r)%60)}</b> · ${(Math.abs(r)/60).toFixed(1)} h`}else $('#tm_out').textContent='';
+    const z=parseTime($('#tz_z').value);if(z){const n=new Date();n.setUTCHours(+z.slice(0,2),+z.slice(2),0,0);$('#tz_out').textContent=new Intl.DateTimeFormat('en-CA',{timeZone:$('#tz_zone').value,hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(n)}else $('#tz_out').textContent='';
+    const cv=num('#cv_v'),k=+$('#cv_k').value;$('#cv_out').textContent=isNaN(cv)?'':(Math.round(CV[k](cv)*100)/100).toLocaleString('en-CA')+CVU[k];
+  };
+  el.querySelectorAll('input,select').forEach(i=>{i.oninput=upd;i.onchange=upd});upd();
+  /* prefill cold temp from the current airport's METAR */
+  aw('metar',{ids:ap,hours:2}).then(d=>{const m=(Array.isArray(d)?d:[]).sort((a,b)=>b.obsTime-a.obsTime)[0];if(!m)return;if(m.temp!=null)$('#ct_t').value=Math.round(m.temp);if(m.elev!=null)$('#ct_e').value=Math.round(m.elev*3.28084);$('#ct_s').placeholder=`${ap} (same as aerodrome)`;upd()}).catch(()=>{});
+}
+/* =====================================================================
    NAV / BOOT
    ===================================================================== */
-const WX_SUBS=['wx','route','map','charts','fav'];
+const WX_SUBS=['wx','route','map','charts','fav','tools'];
 S.wxSub=LS.get('wxsub','wx');
 function sectionOf(t){return WX_SUBS.includes(t)?'wx':t}
 function showSection(s){if(s==='wx')showTab(S.wxSub||'wx');else showTab(s)}
@@ -1268,6 +1347,7 @@ function showTab(t){
   $('#gear').style.opacity=t==='more'?1:.75;
   if(t==='sched'&&typeof schRender==='function')schRender();
   if(t==='home')renderDash();
+  if(t==='tools')renderTools();
   if(t==='map'){initMap();if(M.map){setTimeout(()=>M.map.invalidateSize(),30);applyLayersLight()}}
   if(t==='traffic'){initTraffic();if(T.map){setTimeout(()=>{T.map.invalidateSize();pollTraffic()},30)}}
   else{clearTimeout(T.timer)}
@@ -1735,8 +1815,8 @@ function schRender(){
   const now=Date.now(),dayStart=dms(todayUTC());
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
-  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="board" class="chipb ${SCH.view!=='duty'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button></div>`;
-  if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
+  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button><button data-sv="checks" class="chipb ${SCH.view==='checks'?'on':''}">Checks</button></div>`;
+  if(SCH.view==='duty'||SCH.view==='checks'){v.innerHTML=seg;(SCH.view==='duty'?dutyRender:checksRender)(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   let h=seg;
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':next.dep+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
   h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">✈ Import from FLICA</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
@@ -1914,6 +1994,49 @@ window.dutyDashHTML=()=>{const c=dutyCurrent();if(!c)return'';const{d,r}=c,now=D
   return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
 window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm};
 window.openDuty=()=>{SCH.view='duty';showSection('sched')};
+/* =====================================================================
+   CHECKS - licence, medical and training expiries (synced; push reminders)
+   ===================================================================== */
+const CHK_PRESETS=['Medical (Category 1)','PPC','Line check','Recurrent ground school','Dangerous goods','Emergency procedures','CRM','De-icing / anti-icing','Security awareness','Passport','RAIC / airside pass','Language proficiency (ELP)','Type rating','Instrument rating'];
+const CK={items:LS.get('checks',[]),edit:null,armed:null};
+const ckSave=()=>{try{localStorage.setItem('gfw_checks',JSON.stringify(CK.items));return true}catch(e){toast('Storage full');return false}};
+window.chkReload=()=>{CK.items=LS.get('checks',[]);if($('#tab-sched').classList.contains('active')&&SCH.view==='checks')schRender()};
+const ckDays=c=>{if(!c.expires)return null;const t=new Date();return Math.round((Date.UTC(+c.expires.slice(0,4),+c.expires.slice(5,7)-1,+c.expires.slice(8,10))-Date.UTC(t.getFullYear(),t.getMonth(),t.getDate()))/864e5)};
+const ckState=c=>{const d=ckDays(c);if(d==null)return'';if(d<0)return'bad';if(d<=(c.remind||60))return d<=7?'bad':'warn';return'ok'};
+const ckWhen=d=>d==null?'No date':d<0?`Expired ${-d} d ago`:d===0?'Expires today':d<=90?`${d} days left`:`${Math.round(d/30.4)} months left`;
+const ckSorted=()=>[...CK.items].sort((a,b)=>(ckDays(a)??1e9)-(ckDays(b)??1e9));
+function addMonths(date,m,eom){const[y,mo,d]=date.split('-').map(Number);const t=new Date(Date.UTC(y,mo-1+m,eom?1:d));if(eom)t.setUTCMonth(t.getUTCMonth()+1,0);else if(t.getUTCDate()!==d)t.setUTCDate(0);return t.toISOString().slice(0,10)}
+function checksRender(v){
+  const items=ckSorted(),due=items.filter(c=>['bad','warn'].includes(ckState(c)));
+  let h=`<div class="card"><h3>Licences &amp; checks</h3>${items.length?`<div class="small muted" style="margin-bottom:6px">${due.length?`${due.length} need attention`:'All current'} · reminders ${ON_WEB_CK?'sent to your phone and shown on the Dashboard':'shown on the Dashboard (phone alerts work in the installed app)'}.</div>`:`<p style="margin-top:0">Track expiry dates for your medical, PPC, recurrent training, dangerous goods, passport, airside pass and anything else. Go Fly reminds you before each one runs out.</p>`}`;
+  h+=items.map(c=>{const d=ckDays(c),st=ckState(c);return`<div class="ck ${st}"><div class="ck-main"><b>${esc(c.name)}</b><span class="small muted">${c.expires?'Expires '+esc(c.expires):'No expiry set'}${c.notes?' · '+esc(c.notes):''}</span></div><div class="ck-left">${ckWhen(d)}</div><button class="btn sm" data-ckedit="${esc(c.id)}">Edit</button></div>`}).join('');
+  h+=`<div class="btnrow" style="margin-top:10px"><button class="btn pri" id="ckAdd">+ Add item</button></div></div>`;
+  if(CK.edit)h+=ckFormHTML(CK.edit==='new'?{name:'',expires:'',remind:60,notes:''}:CK.items.find(c=>c.id===CK.edit)||{});
+  h+='<div style="height:40px"></div>';
+  v.insertAdjacentHTML('beforeend',h);
+  $('#ckAdd').onclick=()=>{CK.edit='new';schRender();setTimeout(()=>$('#ck_name')&&$('#ck_name').focus(),30)};
+  $$('#schView [data-ckedit]').forEach(b=>b.onclick=()=>{CK.edit=b.dataset.ckedit;schRender();setTimeout(()=>$('#ckForm')&&$('#ckForm').scrollIntoView({block:'center'}),30)});
+  if(CK.edit)ckFormWire()}
+const ON_WEB_CK=location.protocol==='https:';
+function ckFormHTML(c){return`<div class="card" id="ckForm" style="border-color:var(--brass)"><h3>${CK.edit==='new'?'Add item':'Edit item'}</h3><div class="fg">
+  <div class="full"><label>Item</label><input id="ck_name" list="ckList" value="${esc(c.name||'')}" placeholder="e.g. PPC"><datalist id="ckList">${CHK_PRESETS.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
+  <div><label>Expiry date</label><input type="date" id="ck_exp" value="${esc(c.expires||'')}"></div><div><label>Remind me (days before)</label><input id="ck_rem" inputmode="numeric" value="${c.remind===0?0:(c.remind||60)}"></div>
+  </div><details style="margin-top:8px"><summary class="small">Work out the expiry from the completion date</summary><div class="fg c3" style="margin-top:6px"><div><label>Completed</label><input type="date" id="ck_done"></div><div><label>Valid (months)</label><input id="ck_mo" inputmode="numeric" placeholder="12"></div><div><label>&nbsp;</label><label class="row small" style="padding-top:8px"><input type="checkbox" id="ck_eom" style="width:auto"> to end of month</label></div></div><div class="small muted">Check your operator's rules for how validity is counted.</div></details>
+  <div class="fg" style="margin-top:8px"><div class="full"><label>Notes</label><input id="ck_notes" value="${esc(c.notes||'')}" placeholder="Booking, examiner, document number…"></div></div>
+  <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="ckSave">Save</button><button class="btn" id="ckCancel">Cancel</button>${CK.edit!=='new'?'<button class="btn danger" id="ckDel" style="margin-left:auto">Delete</button>':''}</div></div>`}
+function ckFormWire(){
+  const calc=()=>{const d=$('#ck_done').value,m=parseInt($('#ck_mo').value);if(d&&m>0)$('#ck_exp').value=addMonths(d,m,$('#ck_eom').checked)};
+  ['#ck_done','#ck_mo','#ck_eom'].forEach(s=>$(s).onchange=calc);
+  $('#ckCancel').onclick=()=>{CK.edit=null;schRender()};
+  $('#ckSave').onclick=()=>{const name=$('#ck_name').value.trim();if(!name){toast('Give it a name');return}
+    const rem=parseInt($('#ck_rem').value);const x={name,expires:$('#ck_exp').value||'',remind:isNaN(rem)?60:Math.max(0,rem),notes:$('#ck_notes').value.trim()};
+    if(CK.edit==='new')CK.items.push({id:'k'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),...x});else{const i=CK.items.findIndex(c=>c.id===CK.edit);if(i>=0)CK.items[i]={...CK.items[i],...x}}
+    ckSave();CK.edit=null;schRender();toast('Saved')};
+  if($('#ckDel'))$('#ckDel').onclick=e=>{if(CK.armed!=='del'){CK.armed='del';e.target.textContent='Tap again to delete';setTimeout(()=>{CK.armed=null;if(e.target.isConnected)e.target.textContent='Delete'},3500);return}
+    CK.armed=null;CK.items=CK.items.filter(c=>c.id!==CK.edit);ckSave();CK.edit=null;schRender()}}
+window.checksDashHTML=()=>{const due=ckSorted().filter(c=>['bad','warn'].includes(ckState(c)));if(!due.length)return'';
+  return`<div class="card"><h3>Checks due</h3>${due.slice(0,4).map(c=>`<div class="ck ${ckState(c)}"><div class="ck-main"><b>${esc(c.name)}</b><span class="small muted">Expires ${esc(c.expires)}</span></div><div class="ck-left">${ckWhen(ckDays(c))}</div></div>`).join('')}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="dChecks">Open checks</button></div></div>`};
+window.openChecks=()=>{SCH.view='checks';showSection('sched')};
 /* ---- .ics import ---- */
 function icsParse(text){
   const lines=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);const evs=[];let cur=null;
@@ -2013,7 +2136,7 @@ function flicaWizardHTML(){
   return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
   <ol class="small" style="padding-left:18px;margin:0 0 10px">
     <li>Tap <b>Open FLICA</b> and log in. Use a normal browser window, not private mode.</li>
-    <li>Go to <b>Schedules</b>, pick a month, and use FLICA's download-to-calendar option. It saves a file like <b>MS_CalendarUpd.exe</b> (or an .ics). Don't open it; just save it to Files or Downloads.</li>
+    <li>Go to <b>Schedules</b>, pick a month, and use FLICA's download-to-calendar option. It saves a file like <b>MS_CalendarUpd.exe</b> or an <b>.ics</b>. The .ics is the same monthly file Flight Crew View imports, so when you send it to FC View you can also save a copy to Files. Don't run anything; just save it.</li>
     <li>Repeat for each month below, then come back and tap <b>Choose downloaded files</b>. You can pick several at once. Go Fly reads the schedule out of the file; the program itself is never run.</li>
   </ol>
   <div class="btnrow" style="margin-bottom:10px"><a class="btn" style="text-decoration:none" href="https://www.flica.net/" target="_blank" rel="noopener">Open FLICA ↗</a><label class="btn pri" for="flicaFile" id="flPick" style="display:inline-block;cursor:pointer">Choose downloaded files</label></div>
@@ -2088,9 +2211,9 @@ const sec0=LS.get('sec','home');if(sec0==='wx')showTab(S.wxSub||'wx');else showS
    ===================================================================== */
 (function(){
 const ON_WEB=location.protocol==='https:';
-const ARR={log:'log',logbf:'logbf',sched:'sched'};            // stores that are lists of {id}
+const ARR={log:'log',logbf:'logbf',sched:'sched',checks:'checks'};            // stores that are lists of {id}
 const ONE={logmeta:()=>({set:LS.get('logset',{}),ap:LS.get('logap',{})}),prefs:()=>({favs:LS.get('favs',[]),units:LS.get('units',{})})};
-const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_logset','gfw_logap','gfw_favs','gfw_units']);
+const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_checks','gfw_logset','gfw_logap','gfw_favs','gfw_units']);
 const Y={busy:false,me:null,state:'',last:LS.get('syncLastAt',''),timer:null,applying:false};
 const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h.toString(36)+':'+s.length};
 const snapGet=()=>LS.get('syncSnap',null),snapSet=v=>LS.set('syncSnap',v);
@@ -2122,6 +2245,7 @@ function applyServer(records,firstTime){
   snapSet(snap);
   if(changed.has('log')||changed.has('logbf')||changed.has('logmeta'))window.lgReload&&window.lgReload();
   if(changed.has('sched'))window.schReloadData&&window.schReloadData();
+  if(changed.has('checks'))window.chkReload&&window.chkReload();
   if(changed.has('prefs')){S.favs=LS.get('favs',S.favs);S.units=LS.get('units',S.units);if(S.tab==='fav')loadFavs()}
   return changed.size}
 async function syncNow(manual){
