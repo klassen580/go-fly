@@ -984,7 +984,8 @@ function openStation(id){showTab('wx');loadStation(id)}
 /* =====================================================================
    MAPS (shared)
    ===================================================================== */
-const BASES={dark:['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19,attribution:'© OpenStreetMap © CARTO'}],street:['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}]};
+const ESRI='https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+const BASES={dark:[ESRI+'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},ESRI+'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'],street:['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}]};
 const maps=[];
 function mkMap(el){
   if(typeof L==='undefined'){$('#'+el).innerHTML='<div style="padding:30px" class="muted">Map library failed to load (needs internet).</div>';return null}
@@ -992,7 +993,7 @@ function mkMap(el){
   const map=L.map(el,{zoomControl:false,preferCanvas:true}).setView(c,z);map.createPane('sat').style.zIndex=340;map.createPane('radar').style.zIndex=350;map.createPane('wxdots').style.zIndex=450;
   setBase(map);maps.push(map);return map;
 }
-function setBase(map){if(map._base)map.removeLayer(map._base);const b=BASES[S.base];map._base=L.tileLayer(b[0],b[1]).addTo(map);map._base.setZIndex(1)}
+function setBase(map){if(map._base)map.removeLayer(map._base);if(map._ref){map.removeLayer(map._ref);map._ref=null}const b=BASES[S.base]||BASES.dark;map._base=L.tileLayer(b[0],b[1]).addTo(map);map._base.setZIndex(1);if(b[2]){map._ref=L.tileLayer(b[2],{maxZoom:16,pane:'overlayPane',opacity:.85}).addTo(map);map._ref.setZIndex(2)}}
 let meMarkers=[];
 function drawMe(){if(typeof L==='undefined'||!S.loc)return;meMarkers.forEach(m=>m.remove());meMarkers=[];maps.forEach(map=>{meMarkers.push(L.circleMarker([S.loc.lat,S.loc.lon],{radius:7,color:'#fff',weight:2,fillColor:'#4cc3ff',fillOpacity:1,interactive:false}).addTo(map))})}
 async function goMe(map){try{const l=await locate();map.setView([l.lat,l.lon],Math.max(map.getZoom(),9))}catch(e){toast(e.message)}}
@@ -1108,7 +1109,9 @@ async function fetchTraffic(lat,lon,r,b){
   const rel=u=>'/api/wx?url='+encodeURIComponent(u),px=u=>(S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(u),A=j=>{if(!j||!Array.isArray(j.ac))throw new Error((j&&(j.msg||j.error||j.message))||'no traffic data');return j.ac},O=j=>{if(!j||!('states' in j))throw new Error('no traffic data');return(j.states||[]).map(fromOpenSky)};
   const srcs=[...(APP_RELAY?[['adsb.lol',rel(al),A]]:[]),['adsb.lol',px(al),A],['adsb.lol',al,A],...(APP_RELAY?[['opensky',rel(os),O]]:[]),['opensky',os,O]];
   let last;
-  for(const[n,u,get]of srcs){try{const j=await fetchJSON(u,9000);const arr=get(j)||[];T.src=n;return arr.map(a=>n==='opensky'?a:norm(a))}catch(e){last=e}}
+  let empty=null;
+  for(const[n,u,get]of srcs){try{const j=await fetchJSON(u,9000);const arr=get(j)||[];if(!arr.length){empty=empty||n;continue}T.src=n;return arr.map(a=>n==='opensky'?a:norm(a))}catch(e){last=e}}
+  if(empty){T.src=empty;return[]}
   throw last;
 }
 async function pollTraffic(){

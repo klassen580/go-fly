@@ -83,10 +83,10 @@ export async function onRequest(ctx) {
   const { request, env } = ctx;
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '');
-  if (!env.DB) return json({ error: 'Database not connected' }, 503);
   // scheduled alert check: only the gofly-alerts Worker knows CRON_KEY (this path bypasses the login page)
   if (path === 'cron') {
     if (!env.CRON_KEY || request.headers.get('X-Cron-Key') !== env.CRON_KEY) return json({ error: 'Not allowed' }, 403);
+    if (!env.DB) return json({ error: 'Database not connected' }, 503);
     return json(await runCheck(env));
   }
   const who = await accessUser(request, env);
@@ -117,6 +117,7 @@ export async function onRequest(ctx) {
       return json(parseRvr(await r.text(), id));
     } catch (e) { return json({ error: 'FAA RVR unreachable' }, 502); }
   }
+  if (!env.DB) return json({ error: 'Database not connected' }, 503);
   if (path === 'me') return json({ email: who.email, push: !!env.VAPID_PUBLIC });
 
   if (path === 'sync' && m === 'GET') {
