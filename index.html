@@ -1707,7 +1707,7 @@ async function renderCard(){
     <div><label>Morning brief at</label><input id="apMorn" type="time" value="${esc(prefs.morning)}"></div>
     <div><label>Time zone</label><select id="apTz">${TZS.map(t=>`<option ${t===prefs.tz?'selected':''}>${t}</option>`).join('')}</select></div>
     <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR or LIFR around my departure or arrival</label></div>
-    <button class="btn sm" id="apSave" style="margin-top:6px">Save alert settings</button>`:''}
+    <button class="btn sm" id="apSave" style="margin-top:6px">Save alert settings</button><div class="small muted" style="margin-top:4px">Checks run every 15 minutes${prefs.lastCheck?' · last ran '+new Date(prefs.lastCheck).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}.</div>`:''}
   ${alerts.length?`<h3 style="margin-top:14px">Recent alerts</h3>${alerts.map(a=>`<div style="padding:5px 0;border-top:1px solid var(--line)"><b>${esc(a.title)}</b> <span class="muted">${new Date(a.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><div>${esc(a.body)}</div></div>`).join('')}`:''}`;
   const on=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
   on('sySync',()=>syncNow(true));on('pyOn',pushOn);on('pyOff',pushOff);

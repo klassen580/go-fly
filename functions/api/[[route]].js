@@ -121,7 +121,8 @@ export async function onRequest(ctx) {
       return json(clean);
     }
     const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('alertPrefs').first();
-    return json(row ? JSON.parse(row.v) : { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true });
+    const last = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('lastCron').first();
+    return json({ ...(row ? JSON.parse(row.v) : { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true }), lastCheck: last ? Number(last.v) : null });
   }
   return json({ error: 'Not found' }, 404);
 }

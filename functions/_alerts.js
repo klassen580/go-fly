@@ -69,6 +69,7 @@ const kvGet = async (env, k) => (await env.DB.prepare('SELECT v FROM kv WHERE k=
 const kvSet = (env, k, v) => env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v)).run();
 
 export async function runCheck(env, nowMs = Date.now()) {
+  await kvSet(env, 'lastCron', nowMs);
   const prefs = { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true, ...JSON.parse((await kvGet(env, 'alertPrefs')) || '{}') };
   if (!prefs.enabled) return { skipped: 'disabled' };
   const { results } = await env.DB.prepare("SELECT data FROM records WHERE store='sched' AND deleted=0").all();
