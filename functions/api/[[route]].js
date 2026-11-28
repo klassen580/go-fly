@@ -8,30 +8,67 @@ const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 /* ---------- Cloudflare Access JWT check ---------- */
+// RS256 only, signature checked against the team's published keys, then iss, aud, exp and nbf, then the email.
+// Anything malformed or missing is refused (never an exception, never a pass).
 let certCache = { at: 0, keys: null, team: '' };
 const b64urlToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const b64urlJSON = s => JSON.parse(new TextDecoder().decode(b64urlToBytes(s)));
+async function accessKeys(issuer, team, force) {
+  const age = Date.now() - certCache.at;
+  // refetch hourly, or early (at most every 5 min) when a token names a key we don't have yet (key rotation)
+  if (!certCache.keys || certCache.team !== team || age > 3600e3 || (force && age > 300e3)) {
+    const r = await fetch(`${issuer}/cdn-cgi/access/certs`);
+    const keys = r.ok ? (await r.json()).keys : null;
+    if (!Array.isArray(keys) || !keys.length) throw new Error('no signing keys');
+    certCache = { at: Date.now(), keys, team };
+  }
+  return certCache.keys;
+}
 async function accessUser(request, env) {
   if (!env.ACCESS_TEAM || !env.ACCESS_AUD || !env.OWNER_EMAIL) return { error: 'Sign-in is not set up yet', status: 503 };
-  const token = request.headers.get('Cf-Access-Jwt-Assertion') || (request.headers.get('Cookie') || '').match(/CF_Authorization=([^;]+)/)?.[1];
+  if (!/^[a-z0-9-]+$/i.test(env.ACCESS_TEAM)) return { error: 'Sign-in is not set up correctly', status: 503 };
+  const token = request.headers.get('Cf-Access-Jwt-Assertion') || (request.headers.get('Cookie') || '').match(/(?:^|;\s*)CF_Authorization=([^;]+)/)?.[1];
   if (!token) return { error: 'Not signed in', status: 401 };
-  const [h, p, sig] = token.split('.');
-  if (!h || !p || !sig) return { error: 'Bad token', status: 401 };
-  const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(h)));
-  const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(p)));
+  const bad = { error: 'Invalid login', status: 401 };
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts.every(Boolean)) return { error: 'Bad token', status: 401 };
+  const [h, p, sig] = parts;
+  let header, payload;
+  try { header = b64urlJSON(h); payload = b64urlJSON(p); } catch (e) { return { error: 'Bad token', status: 401 }; }
+  if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !payload || typeof payload !== 'object') return bad;
   const issuer = `https://${env.ACCESS_TEAM}.cloudflareaccess.com`;
-  if (!certCache.keys || certCache.team !== env.ACCESS_TEAM || Date.now() - certCache.at > 3600e3) {
-    const r = await fetch(`${issuer}/cdn-cgi/access/certs`);
-    certCache = { at: Date.now(), keys: (await r.json()).keys || [], team: env.ACCESS_TEAM };
-  }
-  const jwk = certCache.keys.find(k => k.kid === header.kid);
-  if (!jwk) return { error: 'Unknown signing key', status: 401 };
-  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlToBytes(sig), new TextEncoder().encode(`${h}.${p}`));
+  let jwk;
+  try {
+    jwk = (await accessKeys(issuer, env.ACCESS_TEAM, false)).find(k => k.kid === header.kid);
+    if (!jwk) jwk = (await accessKeys(issuer, env.ACCESS_TEAM, true)).find(k => k.kid === header.kid);
+  } catch (e) { return { error: 'Sign-in keys unavailable', status: 503 }; }
+  if (!jwk || jwk.kty !== 'RSA') return { error: 'Unknown signing key', status: 401 };
+  let ok = false;
+  try {
+    const { kty, n, e } = jwk;
+    const key = await crypto.subtle.importKey('jwk', { kty, n, e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlToBytes(sig), new TextEncoder().encode(`${h}.${p}`));
+  } catch (e) { ok = false; }
+  if (!ok) return bad;
+  const now = Date.now() / 1000, skew = 60;
   const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!ok || payload.iss !== issuer || !aud.includes(env.ACCESS_AUD) || payload.exp * 1000 < Date.now()) return { error: 'Invalid login', status: 401 };
+  if (payload.iss !== issuer || !aud.includes(env.ACCESS_AUD)) return bad;
+  if (typeof payload.exp !== 'number' || payload.exp + skew < now) return bad;
+  if (payload.nbf != null && (typeof payload.nbf !== 'number' || payload.nbf - skew > now)) return bad;
   const email = String(payload.email || '').toLowerCase();
-  if (email !== String(env.OWNER_EMAIL).toLowerCase()) return { error: 'Not allowed', status: 403 };
+  if (!email || email !== String(env.OWNER_EMAIL).toLowerCase()) return { error: 'Not allowed', status: 403 };
   return { email };
+}
+
+/* constant-time compare (hash both sides so length differences don't leak either) */
+async function sameSecret(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
+  const u = new Uint8Array(x), v = new Uint8Array(y);
+  let d = 0;
+  for (let i = 0; i < u.length; i++) d |= u[i] ^ v[i];
+  return d === 0;
 }
 
 /* ---------- Web Push (VAPID, no payload: the phone fetches the alert text) ---------- */
@@ -85,17 +122,26 @@ export async function onRequest(ctx) {
   const path = url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '');
   // scheduled alert check: only the gofly-alerts Worker knows CRON_KEY (this path bypasses the login page)
   if (path === 'cron') {
-    if (!env.CRON_KEY || request.headers.get('X-Cron-Key') !== env.CRON_KEY) return json({ error: 'Not allowed' }, 403);
+    // header only (never the query string, which ends up in logs); constant-time compare
+    if (!(await sameSecret(request.headers.get('X-Cron-Key'), env.CRON_KEY))) return json({ error: 'Not allowed' }, 403);
     if (!env.DB) return json({ error: 'Database not connected' }, 503);
     return json(await runCheck(env));
   }
   const who = await accessUser(request, env);
   if (who.error) return json({ error: who.error }, who.status);
   const m = request.method;
+  // writes only from this app: a JSON body (cross-site forms can't send one without a CORS preflight) and no foreign Origin
+  if (m !== 'GET' && m !== 'HEAD') {
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused' }, 403);
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') || '')) return json({ error: 'JSON body required' }, 415);
+  }
 
   // same-origin data relay: weather, NAV CANADA, FAA NOTAMs and ADS-B (avoids browser CORS limits and public relays)
   if (path === 'wx') {
-    const u = url.searchParams.get('url') || '';
+    // check the URL as fetch() will see it (resolves ../ and %2e%2e), so the allowlist can't be walked out of
+    let u = url.searchParams.get('url') || '';
+    try { const t = new URL(u); u = (t.username || t.password) ? '' : t.href; } catch (e) { u = ''; }
     if (!WX_ALLOW.test(u)) return json({ error: 'Source not allowed' }, 403);
     const post = url.searchParams.get('post');
     try {
@@ -103,7 +149,8 @@ export async function onRequest(ctx) {
         ? (WX_POST.test(u) ? await fetch(u, { method: 'POST', body: post, headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'GoFly/1.0 (personal flight app)' } }) : null)
         : await fetch(u, { headers: { 'User-Agent': 'GoFly/1.0 (personal flight app)', Accept: 'application/json' }, cf: { cacheTtl: /adsb|opensky/.test(u) ? 5 : 60, cacheEverything: true } });
       if (!r) return json({ error: 'POST not allowed' }, 403);
-      return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store' } });
+      // upstream content is relayed as data only: never rendered or run as a page on this origin
+      return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
     } catch (e) { return json({ error: 'Upstream unreachable' }, 502); }
   }
   // live runway visual range for US airports, from the FAA RVR site (HTML table, no CORS)
@@ -121,13 +168,13 @@ export async function onRequest(ctx) {
   if (path === 'me') return json({ email: who.email, push: !!env.VAPID_PUBLIC });
 
   if (path === 'sync' && m === 'GET') {
-    const since = Number(url.searchParams.get('since') || 0);
+    const since = Number(url.searchParams.get('since')) || 0;
     const { results } = await env.DB.prepare('SELECT store, id, data, deleted, updated FROM records WHERE updated > ? ORDER BY updated LIMIT 20000').bind(since).all();
     return json({ now: Date.now(), records: results });
   }
   if (path === 'sync' && m === 'POST') {
     const body = await request.json();
-    const recs = (body.records || []).filter(r => STORES.has(r.store) && r.id);
+    const recs = (Array.isArray(body && body.records) ? body.records : []).filter(r => r && STORES.has(r.store) && r.id);
     const now = Date.now();
     const stmt = env.DB.prepare(`INSERT INTO records (store, id, data, deleted, updated) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(store, id) DO UPDATE SET data=excluded.data, deleted=excluded.deleted, updated=excluded.updated`);
@@ -139,7 +186,7 @@ export async function onRequest(ctx) {
   if (path === 'vapid') return json({ key: env.VAPID_PUBLIC || '' });
   if (path === 'push/subscribe' && m === 'POST') {
     const { sub, device } = await request.json();
-    if (!sub || !sub.endpoint) return json({ error: 'No subscription' }, 400);
+    if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint)) return json({ error: 'No subscription' }, 400);
     await env.DB.prepare('INSERT INTO push_subs (endpoint, sub, device, created) VALUES (?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET sub=excluded.sub, device=excluded.device')
       .bind(sub.endpoint, JSON.stringify(sub), String(device || '').slice(0, 80), Date.now()).run();
     return json({ ok: true });
@@ -155,14 +202,16 @@ export async function onRequest(ctx) {
     return json({ ok: true, sent: await pushAll(env) });
   }
   if (path === 'alerts' && m === 'GET') {
-    const limit = Math.min(50, Number(url.searchParams.get('limit') || 10));
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('limit'))) || 10));
     const { results } = await env.DB.prepare('SELECT id, created, title, body, url FROM alerts ORDER BY created DESC LIMIT ?').bind(limit).all();
     return json({ alerts: results });
   }
   if (path === 'alerts/prefs') {
     if (m === 'POST') {
       const p = await request.json();
-      const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz: String(p.tz || 'America/Edmonton').slice(0, 40), ifr: !!p.ifr };
+      let tz = String(p.tz || 'America/Edmonton').slice(0, 40);
+      try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { tz = 'America/Edmonton'; } // a bad zone would break every alert check
+      const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz, ifr: !!p.ifr };
       await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('alertPrefs', JSON.stringify(clean)).run();
       return json(clean);
     }
