@@ -1387,6 +1387,7 @@ function showTab(t){
   $('#subnav').classList.toggle('hidden',sec!=='wx');
   $('#gear').style.opacity=t==='more'?1:.75;
   if(t==='sched'&&typeof schRender==='function')schRender();
+  if(t==='sched'&&window.fcvAuto)window.fcvAuto();
   if(t==='home')renderDash();
   if(t==='tools')renderTools();
   if(t==='map'){initMap();if(M.map){setTimeout(()=>M.map.invalidateSize(),30);applyLayersLight()}}
@@ -1520,7 +1521,8 @@ function sumF(list){const t={total:0,pic:0,sic:0,picus:0,dual:0,night:0,ifr:0,xc
 function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,dim));return d.getTime()}
 
 /* ---- UI: shell ---- */
-const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['currency','Currency'],['data','Import & backup']];
+const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['currency','Currency & checks'],['data','Import & backup']];
+window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
 function lgRender(){
   $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
   $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
@@ -1709,11 +1711,12 @@ function curRow(title,sub,parts){
 }
 function lgCurrency(){
   const fl=LG.flights;
-  if(!fl.length){$('#lgView').innerHTML='<div class="card muted">Currency appears once you log or import flights with takeoffs and landings.</div>';return}
+  const mountCk=()=>{const el=$('#lgChecks');if(el&&window.checksMount)window.checksMount(el)};
+  if(!fl.length){$('#lgView').innerHTML='<div id="lgChecks"></div><div class="card muted">Takeoff, landing and instrument recency appear once you log or import flights.</div>';mountCk();return}
   const to=evs(fl,f=>(f.toDay||0)+(f.toNight||0)),ld=evs(fl,f=>(f.ldDay||0)+(f.ldNight||0)),toN=evs(fl,f=>f.toNight||0),ldN=evs(fl,f=>f.ldNight||0);
   const ins=evs(fl,f=>(f.ifrAct||0)+(f.ifrSim||0)),ap=evs(fl,f=>f.appr||0);
   const R=(ev,n,w,label)=>({...recency(ev,n,w.end,w.start),label});
-  let h=`<div class="card"><h3>Takeoff &amp; landing recency</h3>
+  let h=`<div id="lgChecks"></div><div class="card"><h3>Takeoff &amp; landing recency</h3>
     ${curRow('90 days, any type','3 T/O and 3 landings in the last 90 days',[R(to,3,days(90),'T/O'),R(ld,3,days(90),'Ldg')])}
     ${curRow('90 days, night','3 night T/O and 3 night landings in the last 90 days',[R(toN,3,days(90),'T/O'),R(ldN,3,days(90),'Ldg')])}
     ${curRow('CARs 401.05: passengers, day','5 T/O and 5 landings in the last 6 months',[R(to,5,months(6),'T/O'),R(ld,5,months(6),'Ldg')])}
@@ -1724,8 +1727,8 @@ function lgCurrency(){
   </div>`;
   const cutoff=Date.now()-365*864e5,types=[...new Set(fl.filter(f=>dms(f.date)>cutoff&&f.type).map(f=>f.type))];
   if(types.length)h+=`<div class="card"><h3>By type · 3 landings in 90 days</h3>${types.map(t=>{const sub=fl.filter(f=>f.type===t);return curRow(esc(t),'',[R(evs(sub,f=>(f.toDay||0)+(f.toNight||0)),3,days(90),'T/O'),R(evs(sub,f=>(f.ldDay||0)+(f.ldNight||0)),3,days(90),'Ldg')])}).join('')}</div>`;
-  h+=`<div class="card small muted">Counts come only from flights in this logbook, including sim sessions you logged with landings. It doesn't track PPCs, type-rating recurrency or company requirements, and rules vary, so check them against the CARs and your operator's manual.</div><div style="height:70px"></div>`;
-  $('#lgView').innerHTML=h;
+  h+=`<div class="card small muted">Counts come only from flights in this logbook, including sim sessions you logged with landings. PPCs, medicals and other expiries are tracked in the checks list above, and rules vary, so check them against the CARs and your operator's manual.</div><div style="height:70px"></div>`;
+  $('#lgView').innerHTML=h;mountCk();
 }
 
 /* ---- import / export / backup ---- */
@@ -1856,11 +1859,13 @@ function schRender(){
   const now=Date.now(),dayStart=dms(todayUTC());
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
-  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button><button data-sv="checks" class="chipb ${SCH.view==='checks'?'on':''}">Checks</button></div>`;
-  if(SCH.view==='duty'||SCH.view==='checks'){v.innerHTML=seg;(SCH.view==='duty'?dutyRender:checksRender)(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
+  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button></div>`;
+  if(SCH.view==='checks')SCH.view='board';
+  if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   let h=seg;
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
-  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">✈ Import from FLICA</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
+  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFcv">${FCV.st.set?'⟳ FC View':'Connect FC View'}</button><button class="btn" id="schFlica">FLICA file</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
+  if(SCH.fcvOpen)h+=fcvCardHTML();
   if(SCH.flica)h+=flicaWizardHTML();
   if(SCH.adding)h+=schFormHTML();
   if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or import a calendar file (.ics) exported from your crew scheduling app or calendar.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
@@ -1874,6 +1879,7 @@ function schRender(){
   $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
   $('#schAdd').onclick=()=>{SCH.adding=!SCH.adding;schRender()};
   $('#schFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};
+  $('#schFcv').onclick=()=>{SCH.fcvOpen=!SCH.fcvOpen;schRender();if(SCH.fcvOpen&&FCV.st.set)fcvAuto()};fcvWire();
   if(SCH.flica)flicaWire();
   if($('#schPast'))$('#schPast').ontoggle=e=>{SCH.showPast=e.target.open};
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
@@ -1925,7 +1931,7 @@ function dutyGroups(){
   return g}
 function reportOf(f){const x=f.x;if(!x.report)return{ms:f.off-DSET.reportMin*60000,src:'default'};
   let ms;if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);ms=new Date(y,mo-1,d,+x.report.slice(0,2),+x.report.slice(2)).getTime()}else ms=dms(x.date)+(+x.report.slice(0,2)*60+ +x.report.slice(2))*60000;
-  if(ms>f.off)ms-=864e5;return{ms,src:'schedule'}}
+  if(ms>f.off)ms-=864e5;if(f.off-ms>4*3600e3)return{ms:f.off-DSET.reportMin*60000,src:'default'};return{ms,src:'schedule'}}
 function dutyFromGroup(gr){const r=reportOf(gr[0]);return{key:gr[0].x.id,report:r.ms,reportSrc:r.src,legs:gr.map(l=>({from:l.x.from,to:l.x.to,fno:l.x.fno||'',off:l.off,on:l.on,pos:!!l.x.dh})),aug:0,fac:'1',split:null,accTz:null}}
 function dutyCalc(d){
   const tz=d.accTz||DSET.homeTz,fl=d.legs.filter(l=>!l.pos),n=fl.length,r={tz,n,pos:d.legs.length-n,notes:[]};
@@ -2039,9 +2045,11 @@ window.openDuty=()=>{SCH.view='duty';showSection('sched')};
    CHECKS - licence, medical and training expiries (synced; push reminders)
    ===================================================================== */
 const CHK_PRESETS=['Medical (Category 1)','PPC','Line check','Recurrent ground school','Dangerous goods','Emergency procedures','CRM','De-icing / anti-icing','Security awareness','Passport','RAIC / airside pass','Language proficiency (ELP)','Type rating','Instrument rating'];
-const CK={items:LS.get('checks',[]),edit:null,armed:null};
+const CK={items:LS.get('checks',[]),edit:null,armed:null,host:null};
+const ckRefresh=()=>{if(CK.host&&CK.host.isConnected){CK.host.innerHTML='';checksRender(CK.host)}};
+window.checksMount=el=>{CK.host=el;el.innerHTML='';checksRender(el)};
 const ckSave=()=>{try{localStorage.setItem('gfw_checks',JSON.stringify(CK.items));return true}catch(e){toast('Storage full');return false}};
-window.chkReload=()=>{CK.items=LS.get('checks',[]);if($('#tab-sched').classList.contains('active')&&SCH.view==='checks')schRender()};
+window.chkReload=()=>{CK.items=LS.get('checks',[]);ckRefresh()};
 const ckDays=c=>{if(!c.expires)return null;const t=new Date();return Math.round((Date.UTC(+c.expires.slice(0,4),+c.expires.slice(5,7)-1,+c.expires.slice(8,10))-Date.UTC(t.getFullYear(),t.getMonth(),t.getDate()))/864e5)};
 const ckState=c=>{const d=ckDays(c);if(d==null)return'';if(d<0)return'bad';if(d<=(c.remind||60))return d<=7?'bad':'warn';return'ok'};
 const ckWhen=d=>d==null?'No date':d<0?`Expired ${-d} d ago`:d===0?'Expires today':d<=90?`${d} days left`:`${Math.round(d/30.4)} months left`;
@@ -2049,14 +2057,14 @@ const ckSorted=()=>[...CK.items].sort((a,b)=>(ckDays(a)??1e9)-(ckDays(b)??1e9));
 function addMonths(date,m,eom){const[y,mo,d]=date.split('-').map(Number);const t=new Date(Date.UTC(y,mo-1+m,eom?1:d));if(eom)t.setUTCMonth(t.getUTCMonth()+1,0);else if(t.getUTCDate()!==d)t.setUTCDate(0);return t.toISOString().slice(0,10)}
 function checksRender(v){
   const items=ckSorted(),due=items.filter(c=>['bad','warn'].includes(ckState(c)));
-  let h=`<div class="card"><h3>Licences &amp; checks</h3>${items.length?`<div class="small muted" style="margin-bottom:6px">${due.length?`${due.length} need attention`:'All current'} · reminders ${ON_WEB_CK?'sent to your phone and shown on the Dashboard':'shown on the Dashboard (phone alerts work in the installed app)'}.</div>`:`<p style="margin-top:0">Track expiry dates for your medical, PPC, recurrent training, dangerous goods, passport, airside pass and anything else. Go Fly reminds you before each one runs out.</p>`}`;
+  let h=`<div class="card"><h3>Licences, medical &amp; checks</h3>${items.length?`<div class="small muted" style="margin-bottom:6px">${due.length?`${due.length} need attention`:'All current'} · reminders ${ON_WEB_CK?'sent to your phone and shown on the Dashboard':'shown on the Dashboard (phone alerts work in the installed app)'}.</div>`:`<p style="margin-top:0">Track expiry dates for your medical, PPC, recurrent training, dangerous goods, passport, airside pass and anything else. Go Fly reminds you before each one runs out.</p>`}`;
   h+=items.map(c=>{const d=ckDays(c),st=ckState(c);return`<div class="ck ${st}"><div class="ck-main"><b>${esc(c.name)}</b><span class="small muted">${c.expires?'Expires '+esc(c.expires):'No expiry set'}${c.notes?' · '+esc(c.notes):''}</span></div><div class="ck-left">${ckWhen(d)}</div><button class="btn sm" data-ckedit="${esc(c.id)}">Edit</button></div>`}).join('');
   h+=`<div class="btnrow" style="margin-top:10px"><button class="btn pri" id="ckAdd">+ Add item</button></div></div>`;
   if(CK.edit)h+=ckFormHTML(CK.edit==='new'?{name:'',expires:'',remind:60,notes:''}:CK.items.find(c=>c.id===CK.edit)||{});
   h+='<div style="height:40px"></div>';
   v.insertAdjacentHTML('beforeend',h);
-  $('#ckAdd').onclick=()=>{CK.edit='new';schRender();setTimeout(()=>$('#ck_name')&&$('#ck_name').focus(),30)};
-  $$('#schView [data-ckedit]').forEach(b=>b.onclick=()=>{CK.edit=b.dataset.ckedit;schRender();setTimeout(()=>$('#ckForm')&&$('#ckForm').scrollIntoView({block:'center'}),30)});
+  $('#ckAdd').onclick=()=>{CK.edit='new';ckRefresh();setTimeout(()=>$('#ck_name')&&$('#ck_name').focus(),30)};
+  [...CK.host.querySelectorAll('[data-ckedit]')].forEach(b=>b.onclick=()=>{CK.edit=b.dataset.ckedit;ckRefresh();setTimeout(()=>$('#ckForm')&&$('#ckForm').scrollIntoView({block:'center'}),30)});
   if(CK.edit)ckFormWire()}
 const ON_WEB_CK=location.protocol==='https:';
 function ckFormHTML(c){return`<div class="card" id="ckForm" style="border-color:var(--brass)"><h3>${CK.edit==='new'?'Add item':'Edit item'}</h3><div class="fg">
@@ -2068,16 +2076,16 @@ function ckFormHTML(c){return`<div class="card" id="ckForm" style="border-color:
 function ckFormWire(){
   const calc=()=>{const d=$('#ck_done').value,m=parseInt($('#ck_mo').value);if(d&&m>0)$('#ck_exp').value=addMonths(d,m,$('#ck_eom').checked)};
   ['#ck_done','#ck_mo','#ck_eom'].forEach(s=>$(s).onchange=calc);
-  $('#ckCancel').onclick=()=>{CK.edit=null;schRender()};
+  $('#ckCancel').onclick=()=>{CK.edit=null;ckRefresh()};
   $('#ckSave').onclick=()=>{const name=$('#ck_name').value.trim();if(!name){toast('Give it a name');return}
     const rem=parseInt($('#ck_rem').value);const x={name,expires:$('#ck_exp').value||'',remind:isNaN(rem)?60:Math.max(0,rem),notes:$('#ck_notes').value.trim()};
     if(CK.edit==='new')CK.items.push({id:'k'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),...x});else{const i=CK.items.findIndex(c=>c.id===CK.edit);if(i>=0)CK.items[i]={...CK.items[i],...x}}
-    ckSave();CK.edit=null;schRender();toast('Saved')};
+    ckSave();CK.edit=null;ckRefresh();toast('Saved')};
   if($('#ckDel'))$('#ckDel').onclick=e=>{if(CK.armed!=='del'){CK.armed='del';e.target.textContent='Tap again to delete';setTimeout(()=>{CK.armed=null;if(e.target.isConnected)e.target.textContent='Delete'},3500);return}
-    CK.armed=null;CK.items=CK.items.filter(c=>c.id!==CK.edit);ckSave();CK.edit=null;schRender()}}
+    CK.armed=null;CK.items=CK.items.filter(c=>c.id!==CK.edit);ckSave();CK.edit=null;ckRefresh()}}
 window.checksDashHTML=()=>{const due=ckSorted().filter(c=>['bad','warn'].includes(ckState(c)));if(!due.length)return'';
   return`<div class="card"><h3>Checks due</h3>${due.slice(0,4).map(c=>`<div class="ck ${ckState(c)}"><div class="ck-main"><b>${esc(c.name)}</b><span class="small muted">Expires ${esc(c.expires)}</span></div><div class="ck-left">${ckWhen(ckDays(c))}</div></div>`).join('')}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="dChecks">Open checks</button></div></div>`};
-window.openChecks=()=>{SCH.view='checks';showSection('sched')};
+window.openChecks=()=>{window.lgShowView&&window.lgShowView('currency')};
 /* ---- .ics import ---- */
 function icsParse(text){
   const lines=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);const evs=[];let cur=null;
@@ -2110,6 +2118,53 @@ function icsImport(text){
     SCH.items.push(x);n++}
   schSort();schSave();schRender();toast(`Imported ${n} events${skip?`, ${skip} already there`:''}`);
 }
+/* ---- Flight Crew View sync: FC View exports the schedule to a phone calendar; Go Fly reads that calendar's private iCal link ---- */
+const FCV={st:LS.get('fcv',{}),busy:false,err:''};
+const ON_HTTPS_FCV=location.protocol==='https:';
+const fcvHash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)};
+async function fcvSync(manual){
+  if(FCV.busy||!ON_HTTPS_FCV||typeof window.goflyApi!=='function')return;FCV.busy=true;FCV.err='';
+  try{
+    const j=await window.goflyApi('calfeed?fetch=1');if(!j.ics){FCV.st={...FCV.st,set:false};LS.set('fcv',FCV.st);return}
+    const sig=fcvHash(j.ics);
+    if(sig!==FCV.st.sig||manual){
+      const items=flicaFromICS(j.ics);
+      const keep=SCH.items.filter(x=>x.src!=='fcv'),seen=new Set();
+      const add=items.map(it=>{const k=fcvHash([it.date,it.fno||'',it.from||'',it.to||'',it.dep||'',it.title||''].join('|'));let id='fcv-'+k,n=1;while(seen.has(id))id='fcv-'+k+'-'+(n++);seen.add(id);return{id,src:'fcv',...it}});
+      SCH.items=keep.concat(add);schSort();schSave();
+      FCV.st={...FCV.st,set:true,sig,n:add.length,legs:add.filter(x=>x.from).length};
+    }
+    FCV.st={...FCV.st,set:true,at:Date.now()};LS.set('fcv',FCV.st);
+    if(manual)toast(`Flight Crew View: ${FCV.st.legs||0} flights, ${FCV.st.n||0} items`);
+  }catch(e){FCV.err=e.signin?'Sign in again to sync.':e.message;if(manual)toast('Sync failed: '+FCV.err)}
+  finally{FCV.busy=false;if($('#tab-sched').classList.contains('active'))schRender();else if($('#tab-home')&&$('#tab-home').classList.contains('active')&&typeof renderDash==='function')renderDash()}}
+function fcvAuto(){if(FCV.st.set&&Date.now()-(FCV.st.at||0)>15*60000)fcvSync(false)}
+window.fcvAuto=fcvAuto;setTimeout(fcvAuto,2500);document.addEventListener('visibilitychange',()=>{if(!document.hidden)fcvAuto()});
+function fcvCardHTML(){
+  const st=FCV.st,ago=st.at?Math.round((Date.now()-st.at)/60000):null;
+  const open=`intent://#Intent;package=com.flightcrewview.flightview;S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/search?q=Flight%20Crew%20View&c=apps')};end`;
+  return`<div class="card" id="fcvCard"><h3>Flight Crew View sync</h3>
+  ${st.set?`<div class="small" style="margin-bottom:8px">Connected${st.at?` · last synced ${ago<1?'just now':ago+' min ago'}`:''}${st.n!=null?` · ${st.legs||0} flights, ${st.n} items`:''}. Go Fly checks for changes whenever you open the app or this tab (at most every 15 min).</div>`:`<p style="margin-top:0">Keep using Flight Crew View to pull your FLICA schedule. It copies your flights into a phone calendar, and Go Fly reads that calendar automatically, so schedule changes show up here with weather, duty time and alerts.</p>
+  <ol class="small" style="padding-left:18px;line-height:1.6;margin:0 0 10px">
+    <li>In <b>Google Calendar on a computer</b> (calendar.google.com), make a new calendar called <b>FC View</b> (Settings → Add calendar → Create new calendar).</li>
+    <li>In <b>Flight Crew View</b>: menu → Settings → <b>Device Calendar - Export</b> → turn it on and choose the <b>FC View</b> calendar. Give it Full Access so it can update changes.</li>
+    <li>Back in Google Calendar: Settings → <b>FC View</b> → Integrate calendar → copy the <b>Secret address in iCal format</b>.</li>
+    <li>Paste it below and tap Connect.</li></ol>
+  <div class="small muted" style="margin-bottom:8px">iCloud (Calendar → share → Public Calendar) and Outlook published-calendar links work too. The link is stored only on your Go Fly server; anyone with it could read that calendar, so don't share it.</div>`}
+  <div class="row" style="gap:6px;flex-wrap:wrap"><input id="fcvUrl" placeholder="${st.set?'Paste a new link to replace it':'https://calendar.google.com/calendar/ical/…/basic.ics'}" style="flex:1;min-width:200px" autocomplete="off" spellcheck="false">
+  <button class="btn pri" id="fcvSave">${st.set?'Replace':'Connect'}</button></div>
+  <div class="btnrow" style="margin-top:8px">${st.set?`<button class="btn" id="fcvNow">${FCV.busy?'Syncing…':'Sync now'}</button><button class="btn danger" id="fcvOff">Disconnect</button>`:''}<a class="btn" href="${open}">Open Flight Crew View ↗</a></div>
+  ${FCV.err?`<div class="small" style="color:var(--IFR);margin-top:6px">${esc(FCV.err)}</div>`:''}
+  ${!ON_HTTPS_FCV?'<div class="small muted" style="margin-top:6px">Calendar sync works in the installed app (go-fly.pages.dev).</div>':''}
+  <div class="small muted" style="margin-top:6px">Synced items are replaced on each sync; flights you add by hand or import from a FLICA file are left alone.</div></div>`}
+function fcvWire(){
+  if(!$('#fcvCard'))return;
+  $('#fcvSave').onclick=async()=>{const u=$('#fcvUrl').value.trim();if(!u){toast('Paste the calendar link first');return}
+    try{await window.goflyApi('calfeed',{method:'POST',body:JSON.stringify({url:u})});FCV.st={set:true};LS.set('fcv',FCV.st);toast('Connected');await fcvSync(true)}catch(e){toast(e.signin?'Sign in again first':e.message)}};
+  if($('#fcvNow'))$('#fcvNow').onclick=()=>fcvSync(true);
+  if($('#fcvOff'))$('#fcvOff').onclick=async e=>{if(SCH.armed!=='fcvoff'){SCH.armed='fcvoff';e.target.textContent='Tap again: removes synced flights';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Disconnect'},3500);return}
+    SCH.armed=null;try{await window.goflyApi('calfeed',{method:'POST',body:JSON.stringify({url:''})})}catch(err){}
+    SCH.items=SCH.items.filter(x=>x.src!=='fcv');schSave();FCV.st={};LS.set('fcv',{});schRender();toast('Disconnected')}}
 /* ---- FLICA import (FC View style: download each month's calendar file from FLICA, then process here) ---- */
 const FL_STOP=new Set('RPT REL RLS DHD DH LAY LAYOVER HTL HOTEL BLK BLOCK CRD CREDIT TAFB DUTY DUT FDP CRW CREW PAY SIT TTL TOT TOTAL DAY OFF TRN TRIP REPORT RELEASE EQP EQUIP CA FO FA FLT GRD THE AND FOR LOCAL UTC GMT ZULU MON TUE WED THU FRI SAT SUN JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC PRG PAIRING SEQ CHK ARR DEP STA DPT ARV NEW LEG LEGS RES RSV RSRV'.split(' '));
 const isHHMM=t=>/^([01]\d|2[0-3]):?[0-5]\d[LZ]?$/.test(t);
@@ -2263,6 +2318,7 @@ async function api(path,opt){const r=await fetch('/api/'+path,{credentials:'same
   if(r.type==='opaqueredirect'||r.status===0)throw Object.assign(new Error('Sign-in needed'),{signin:true});
   const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw Object.assign(new Error(r.status===302?'Sign-in needed':'Not available'),{signin:r.status===302})}
   if(!r.ok)throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status});return j}
+window.goflyApi=api;
 function localRecords(){const out=[];
   for(const st in ARR)for(const x of LS.get(ARR[st],[]))if(x&&x.id)out.push({store:st,id:String(x.id),data:x});
   for(const st in ONE)out.push({store:st,id:st,data:ONE[st]()});return out}
