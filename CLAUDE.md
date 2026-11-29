@@ -15,8 +15,7 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - Go Fly (`flicaInbound`/`flicaReceive`) only accepts data from `*.flica.net`, and nothing is saved until the owner taps Import. The Roster view (month calendar + trips) reads the `sched` store; no new stored fields.
 
 ## Flight Crew View
-- FC View sync: the owner points FC View's calendar export at a Google/iCloud/Outlook calendar and pastes its private iCal link; `/api/calfeed` stores it in `kv` (host allowlist `CAL_ALLOW`) and returns the ICS; the Schedule replaces `src:'fcv'` items on each sync.
-- FC View CSV export (`DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW`): times are local per airport. `fcvParseCSV`/`fcvResolve` (script 1) convert via airport time zones (Open-Meteo `timezone=auto`, cached in `gfw_aptz`). Logbook → Import turns it into flights; Schedule → FC View card adds optional `crew` (array of "POS Name" strings, no employee numbers) and `tail` fields to matching `sched` items.
+- FLICA is the only schedule source (FC View calendar sync was removed). FC View's CSV export (`DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW`, times local per airport) is accepted only by Logbook → Import: `fcvParseCSV`/`fcvResolve` (script 1) convert to UTC via airport time zones (Open-Meteo `timezone=auto`, cached in `gfw_aptz`). Employee numbers are dropped.
 
 ## Auth model
 - Cloudflare Access protects the site; the API also verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then `email` must equal `OWNER_EMAIL`. Missing config means every request is refused (503).

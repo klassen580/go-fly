@@ -1489,7 +1489,6 @@ function showTab(t){
   $('#subnav').classList.toggle('hidden',sec!=='wx');
   $('#gear').style.opacity=t==='more'?1:.75;
   if(t==='sched'&&typeof schRender==='function')schRender();
-  if(t==='sched'&&window.fcvAuto)window.fcvAuto();
   if(t==='home')renderDash();
   if(t==='tools')renderTools();
   if(t==='map'){initMap();if(M.map){setTimeout(()=>M.map.invalidateSize(),30);applyLayersLight()}}
@@ -1996,8 +1995,7 @@ function schRender(){
   if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   let h=seg+flicaPendingHTML();
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
-  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFcv">${FCV.st.set?'⟳ FC View':'Connect FC View'}</button><button class="btn" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
-  if(SCH.fcvOpen)h+=fcvCardHTML();
+  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
   if(SCH.flica)h+=flicaWizardHTML();
   if(SCH.adding)h+=schFormHTML();
   if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or import a calendar file (.ics) exported from your crew scheduling app or calendar.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
@@ -2011,7 +2009,6 @@ function schRender(){
   $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
   $('#schAdd').onclick=()=>{SCH.adding=!SCH.adding;schRender()};
   $('#schFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};
-  $('#schFcv').onclick=()=>{SCH.fcvOpen=!SCH.fcvOpen;schRender();if(SCH.fcvOpen&&FCV.st.set)fcvAuto()};fcvWire();
   if(SCH.flica)flicaWire();flicaPendingWire();
   if($('#schPast'))$('#schPast').ontoggle=e=>{SCH.showPast=e.target.open};
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
@@ -2048,7 +2045,7 @@ function legOpen(id){
     </div>
     <h3 style="margin-top:14px">Live aircraft</h3><div id="legLive" class="small muted">Checking ADS-B…</div>
     <h3 style="margin-top:14px">Weather</h3><div id="legWx" class="small muted">Loading…</div>
-    <h3 style="margin-top:14px">Crew &amp; hotel</h3><div id="legCrew" class="small">${Array.isArray(x.crew)&&x.crew.length?`<div class="crewl">${x.crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${x.tail?`<div class="muted" style="margin-top:4px">Tail ${esc(x.tail)}</div>`:''}${x.notes?`<div class="tty" style="white-space:pre-wrap;margin-top:6px">${esc(x.notes)}</div>`:''}${!(x.crew&&x.crew.length)&&!x.notes?'<span class="muted">No crew list yet. In Flight Crew View, export CSV and open it with “Import FC View CSV” on the Schedule board.</span>':''}</div>
+    <h3 style="margin-top:14px">Crew &amp; hotel</h3><div id="legCrew" class="small">${Array.isArray(x.crew)&&x.crew.length?`<div class="crewl">${x.crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${x.tail?`<div class="muted" style="margin-top:4px">Tail ${esc(x.tail)}</div>`:''}${x.notes?`<div class="tty" style="white-space:pre-wrap;margin-top:6px">${esc(x.notes)}</div>`:''}${!(x.crew&&x.crew.length)&&!x.notes?'<span class="muted">Crew and hotel show here when your FLICA data includes them.</span>':''}</div>
     ${sameDay.length>1?`<h3 style="margin-top:14px">Today's legs</h3>${sameDay.map(l=>{const tt=legTimes(l);return`<button class="rleg legpick${l.id===x.id?' on':''}" data-leg="${esc(l.id)}" style="width:100%;background:none;border:0;text-align:left;color:inherit;cursor:pointer"><span>${tt.off?lhm(tt.off,tz):''}</span><span><b>${esc(l.from)} → ${esc(l.to)}</b> ${esc(l.fno||'')}</span><span class="muted">${tt.blk!=null?fHM(tt.blk):''}</span></button>`}).join('')}`:''}
     <div class="btnrow" style="margin-top:14px"><button class="btn" data-lgwx="${esc(x.from)}">${esc(x.from)} airport</button><button class="btn" data-lgwx="${esc(x.to)}">${esc(x.to)} airport</button><button class="btn pri" id="legRoute">Route brief</button></div>
     <div class="small muted" style="margin-top:8px">Live data from public ADS-B (adsb.lol). Gates and actual out/in times aren't available from free sources.</div></div>`;
@@ -2429,73 +2426,8 @@ function icsImport(text){
     SCH.items.push(x);n++}
   schSort();schSave();schRender();toast(`Imported ${n} events${skip?`, ${skip} already there`:''}`);
 }
-/* ---- Flight Crew View sync: FC View exports the schedule to a phone calendar; Go Fly reads that calendar's private iCal link ---- */
-const FCV={st:LS.get('fcv',{}),busy:false,err:''};
-const ON_HTTPS_FCV=location.protocol==='https:';
-const fcvHash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)};
-async function fcvSync(manual){
-  if(FCV.busy||!ON_HTTPS_FCV||typeof window.goflyApi!=='function')return;FCV.busy=true;FCV.err='';
-  try{
-    const j=await window.goflyApi('calfeed?fetch=1');if(!j.ics){FCV.st={...FCV.st,set:false};LS.set('fcv',FCV.st);return}
-    const sig=fcvHash(j.ics);
-    if(sig!==FCV.st.sig||manual){
-      const items=flicaFromICS(j.ics);
-      const keep=SCH.items.filter(x=>x.src!=='fcv'),seen=new Set();
-      const add=items.map(it=>{const k=fcvHash([it.date,it.fno||'',it.from||'',it.to||'',it.dep||'',it.title||''].join('|'));let id='fcv-'+k,n=1;while(seen.has(id))id='fcv-'+k+'-'+(n++);seen.add(id);return{id,src:'fcv',...it}});
-      SCH.items=keep.concat(add);schSort();schSave();
-      FCV.st={...FCV.st,set:true,sig,n:add.length,legs:add.filter(x=>x.from).length};
-    }
-    FCV.st={...FCV.st,set:true,at:Date.now()};LS.set('fcv',FCV.st);
-    if(manual)toast(`Flight Crew View: ${FCV.st.legs||0} flights, ${FCV.st.n||0} items`);
-  }catch(e){FCV.err=e.signin?'Sign in again to sync.':e.message;if(manual)toast('Sync failed: '+FCV.err)}
-  finally{FCV.busy=false;if($('#tab-sched').classList.contains('active'))schRender();else if($('#tab-home')&&$('#tab-home').classList.contains('active')&&typeof renderDash==='function')renderDash()}}
-function fcvAuto(){if(FCV.st.set&&Date.now()-(FCV.st.at||0)>15*60000)fcvSync(false)}
-window.fcvAuto=fcvAuto;setTimeout(fcvAuto,2500);document.addEventListener('visibilitychange',()=>{if(!document.hidden)fcvAuto()});
-function fcvCardHTML(){
-  const st=FCV.st,ago=st.at?Math.round((Date.now()-st.at)/60000):null;
-  const open=`intent://#Intent;package=com.flightcrewview.flightview;S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/search?q=Flight%20Crew%20View&c=apps')};end`;
-  return`<div class="card" id="fcvCard"><h3>Flight Crew View sync</h3>
-  ${st.set?`<div class="small" style="margin-bottom:8px">Connected${st.at?` · last synced ${ago<1?'just now':ago+' min ago'}`:''}${st.n!=null?` · ${st.legs||0} flights, ${st.n} items`:''}. Go Fly checks for changes whenever you open the app or this tab (at most every 15 min).</div>`:`<p style="margin-top:0">Keep using Flight Crew View to pull your FLICA schedule. It copies your flights into a phone calendar, and Go Fly reads that calendar automatically, so schedule changes show up here with weather, duty time and alerts.</p>
-  <ol class="small" style="padding-left:18px;line-height:1.6;margin:0 0 10px">
-    <li>In <b>Google Calendar on a computer</b> (calendar.google.com), make a new calendar called <b>FC View</b> (Settings → Add calendar → Create new calendar).</li>
-    <li>In <b>Flight Crew View</b>: menu → Settings → <b>Device Calendar - Export</b> → turn it on and choose the <b>FC View</b> calendar. Give it Full Access so it can update changes.</li>
-    <li>Back in Google Calendar: Settings → <b>FC View</b> → Integrate calendar → copy the <b>Secret address in iCal format</b>.</li>
-    <li>Paste it below and tap Connect.</li></ol>
-  <div class="small muted" style="margin-bottom:8px">iCloud (Calendar → share → Public Calendar) and Outlook published-calendar links work too. The link is stored only on your Go Fly server; anyone with it could read that calendar, so don't share it.</div>`}
-  <div class="row" style="gap:6px;flex-wrap:wrap"><input id="fcvUrl" placeholder="${st.set?'Paste a new link to replace it':'https://calendar.google.com/calendar/ical/…/basic.ics'}" style="flex:1;min-width:200px" autocomplete="off" spellcheck="false">
-  <button class="btn pri" id="fcvSave">${st.set?'Replace':'Connect'}</button></div>
-  <div class="btnrow" style="margin-top:8px">${st.set?`<button class="btn" id="fcvNow">${FCV.busy?'Syncing…':'Sync now'}</button><button class="btn danger" id="fcvOff">Disconnect</button>`:''}<a class="btn" href="${open}">Open Flight Crew View ↗</a></div>
-  ${FCV.err?`<div class="small" style="color:var(--IFR);margin-top:6px">${esc(FCV.err)}</div>`:''}
-  ${!ON_HTTPS_FCV?'<div class="small muted" style="margin-top:6px">Calendar sync works in the installed app (go-fly.pages.dev).</div>':''}
-  <div class="small muted" style="margin-top:6px">Synced items are replaced on each sync; flights you add by hand or import from a FLICA file are left alone.</div>
-  <h3 style="margin-top:14px">Crew lists from FC View</h3>
-  <div class="small" style="margin-bottom:6px">In Flight Crew View: Menu → export → <b>CSV, comma-separated</b>, then open the file here. Go Fly adds the crew and tail to matching flights (tap a flight to see them) and adds any upcoming flights it doesn't have yet. Office days (SOF, OC) still come from FLICA sync.</div>
-  <label class="btn" for="fcvCsv" style="display:inline-block;cursor:pointer">Import FC View CSV</label><input type="file" id="fcvCsv" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px"><div id="fcvCsvOut" class="small" style="margin-top:6px"></div></div>`}
-function fcvWire(){
-  if(!$('#fcvCard'))return;
-  $('#fcvCsv').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const out=$('#fcvCsvOut');
-    try{const fv=fcvParseCSV(await f.text());if(!fv||!fv.legs.length){out.textContent="That isn't a Flight Crew View CSV export.";return}
-      out.textContent='Looking up airport time zones…';await fcvResolve(fv.legs,(i,n)=>{out.textContent=`Looking up airport time zones… ${i}/${n}`});
-      const r=fcvApplyCrew(fv);schSave();schRender();const o2=$('#fcvCsvOut');
-      if(o2)o2.innerHTML=`Crew added to <b>${r.matched}</b> flight${r.matched===1?'':'s'}${r.added?`, <b>${r.added}</b> upcoming flight${r.added===1?'':'s'} added`:''}${r.past?` · ${r.past} past flights not in your schedule skipped (use Logbook → Import for history)`:''}.`;
-    }catch(err){out.textContent='Import failed: '+err.message}};
-  $('#fcvSave').onclick=async()=>{const u=$('#fcvUrl').value.trim();if(!u){toast('Paste the calendar link first');return}
-    try{await window.goflyApi('calfeed',{method:'POST',body:JSON.stringify({url:u})});FCV.st={set:true};LS.set('fcv',FCV.st);toast('Connected');await fcvSync(true)}catch(e){toast(e.signin?'Sign in again first':e.message)}};
-  if($('#fcvNow'))$('#fcvNow').onclick=()=>fcvSync(true);
-  if($('#fcvOff'))$('#fcvOff').onclick=async e=>{if(SCH.armed!=='fcvoff'){SCH.armed='fcvoff';e.target.textContent='Tap again: removes synced flights';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Disconnect'},3500);return}
-    SCH.armed=null;try{await window.goflyApi('calfeed',{method:'POST',body:JSON.stringify({url:''})})}catch(err){}
-    SCH.items=SCH.items.filter(x=>x.src!=='fcv');schSave();FCV.st={};LS.set('fcv',{});schRender();toast('Disconnected')}}
-function fcvApplyCrew(fv){
-  const digits=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,'');let matched=0,added=0,past=0;const now=Date.now();
-  for(const l of fv.legs){
-    const crew=l.crew.map(c=>`${c.pos} ${c.name}${c.name===fv.self?' (you)':''}`);
-    const hit=SCH.items.find(x=>x.from&&x.to&&digits(x.fno)===digits(l.fno)&&x.from===l.from&&(!l.outMs||Math.abs(schStart(x)-l.outMs)<12*3600e3));
-    if(hit){hit.crew=crew;if(l.tail)hit.tail=l.tail;if(l.dh)hit.dh=true;matched++;continue}
-    if(!l.outMs||!l.inMs){past++;continue}
-    if(l.inMs<now-24*3600e3){past++;continue}
-    const z=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())};
-    SCH.items.push({id:'fcc-'+fcvHash([l.date,l.fno,l.from,l.to,l.dep].join('|')),src:'fcvcsv',date:new Date(l.outMs).toISOString().slice(0,10),fno:l.fno,from:l.from,to:l.to,dep:z(l.outMs),arr:z(l.inMs),dh:l.dh||undefined,crew,tail:l.tail||undefined});added++}
-  schSort();return{matched,added,past}}
+/* Flight Crew View schedule sync was retired: FLICA is the schedule source. Clear anything it left behind once. */
+if(LS.get('fcv',null)!=null||SCH.items.some(x=>x.src==='fcv'||x.src==='fcvcsv')){SCH.items=SCH.items.filter(x=>x.src!=='fcv'&&x.src!=='fcvcsv');try{localStorage.setItem('gfw_sched',JSON.stringify(SCH.items))}catch(e){}try{localStorage.removeItem('gfw_fcv')}catch(e){}}
 /* ---- FLICA import (FC View style: download each month's calendar file from FLICA, then process here) ---- */
 const FL_STOP=new Set('RPT REL RLS DHD DH LAY LAYOVER HTL HOTEL BLK BLOCK CRD CREDIT TAFB DUTY DUT FDP CRW CREW PAY SIT TTL TOT TOTAL DAY OFF TRN TRIP REPORT RELEASE EQP EQUIP CA FO FA FLT GRD THE AND FOR LOCAL UTC GMT ZULU MON TUE WED THU FRI SAT SUN JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC PRG PAIRING SEQ CHK ARR DEP STA DPT ARV NEW LEG LEGS RES RSV RSRV'.split(' '));
 const isHHMM=t=>/^([01]\d|2[0-3]):?[0-5]\d[LZ]?$/.test(t);

@@ -96,8 +96,6 @@ async function pushAll(env) {
 
 const WX_ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?)/;
 const WX_POST = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
-// private calendar links (Google 'secret address in iCal format', iCloud public calendar, Outlook published calendar)
-export const CAL_ALLOW = /^https:\/\/(calendar\.google\.com\/calendar\/ical\/|p\d{1,3}-caldav\.icloud\.com\/published\/|outlook\.(office365|live)\.com\/owa\/calendar\/)/;
 /* ---------- FAA RVR table parser ---------- */
 const cellTxt = h => h.replace(/<[^>]*>/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 export function parseRvr(html, id) {
@@ -202,32 +200,6 @@ export async function onRequest(ctx) {
     const id = 'test-' + Date.now();
     await env.DB.prepare('INSERT INTO alerts (id, created, title, body, url) VALUES (?, ?, ?, ?, ?)').bind(id, Date.now(), 'Go Fly test', 'Notifications are working on this device.', '/').run();
     return json({ ok: true, sent: await pushAll(env) });
-  }
-  // Flight Crew View (or any) calendar feed: FC View exports the schedule to a phone calendar; its private
-  // iCal link is stored here and fetched on request. Only calendar hosts are allowed.
-  if (path === 'calfeed') {
-    const KEY = 'calFeed';
-    const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind(KEY).first();
-    const cur = row ? JSON.parse(row.v) : null;
-    if (m === 'POST') {
-      const p = await request.json();
-      let u = String(p.url || '').trim().replace(/^webcals?:\/\//i, 'https://');
-      if (!u) { await env.DB.prepare('DELETE FROM kv WHERE k=?').bind(KEY).run(); return json({ set: false }); }
-      try { const t = new URL(u); u = (t.username || t.password) ? '' : t.href; } catch (e) { u = ''; }
-      if (!CAL_ALLOW.test(u)) return json({ error: 'Use a Google, iCloud or Outlook calendar link' }, 400);
-      await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(KEY, JSON.stringify({ url: u, saved: Date.now() })).run();
-      return json({ set: true, host: new URL(u).hostname });
-    }
-    if (!cur) return json({ set: false });
-    if (url.searchParams.get('fetch') !== '1') return json({ set: true, host: new URL(cur.url).hostname, saved: cur.saved });
-    try {
-      const r = await fetch(cur.url, { headers: { 'User-Agent': 'GoFly/1.0 (personal flight app)', Accept: 'text/calendar' }, redirect: 'follow' });
-      if (!CAL_ALLOW.test(r.url || cur.url)) return json({ error: 'Calendar link redirected somewhere unexpected' }, 502);
-      if (!r.ok) return json({ error: 'Calendar returned ' + r.status }, 502);
-      const ics = await r.text();
-      if (ics.length > 3e6 || !/BEGIN:VCALENDAR/.test(ics)) return json({ error: 'That link is not a calendar feed' }, 502);
-      return json({ ics, at: Date.now() });
-    } catch (e) { return json({ error: 'Calendar unreachable' }, 502); }
   }
   // US D-ATIS through ATIS Relay (free key). The key is set from the app and kept server-side; it is never sent back.
   if (path === 'atis/key') {
