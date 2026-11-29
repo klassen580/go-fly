@@ -276,6 +276,36 @@ pre.code{background:var(--tty-bg);border:1px solid var(--line);border-radius:var
 .board .tm{font:600 14px var(--f-mono);color:#F3EAD3}
 .schday{font:600 13px var(--f-head);color:var(--brass-lt);text-transform:uppercase;letter-spacing:2px;margin:14px 0 4px;padding-bottom:3px;border-bottom:1px solid rgba(185,154,88,.45)}
 .schday:first-child{margin-top:0}
+/* ---------- schedule: roster (month calendar + trips) ---------- */
+.rmon{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.rmon h3{flex:1;margin:0;border:0;padding:0;text-align:center}
+.rmon h3::after{display:none}
+.rcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.rcal .dw{font:600 10.5px var(--f-head);letter-spacing:1.2px;text-transform:uppercase;color:var(--mut);text-align:center;padding:2px 0}
+.rday{min-height:62px;background:var(--card2);border:1px solid var(--line);border-radius:4px;padding:3px 4px;display:flex;flex-direction:column;gap:1px;text-align:left;font:11px/1.25 var(--f-mono);color:var(--tx);overflow:hidden;position:relative;cursor:pointer}
+.rday.empty{background:transparent;border-color:transparent;cursor:default}
+.rday .n{font:600 12px var(--f-head);color:var(--mut)}
+.rday.today{box-shadow:inset 0 0 0 2px var(--brass)}
+.rday.today .n{color:var(--brass)}
+.rday.sel{outline:2px solid var(--acc);outline-offset:1px}
+.rday .tc{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rday .rt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;opacity:.85}
+.rday .lo{font-size:10px;font-weight:700;margin-top:auto}
+.rday.trip{border-top:4px solid var(--tc,var(--MVFR))}
+.rday.k-off{background:rgba(39,196,107,.10)}
+.rday.k-rsv{background:rgba(199,119,0,.14)}
+.rday.k-trn{background:rgba(217,70,239,.10)}
+.rday.k-vac{background:rgba(59,130,246,.12)}
+.rday.k-oth{background:rgba(127,127,127,.12)}
+@media(max-width:420px){.rday{min-height:54px;padding:2px 3px}.rday .rt{display:none}}
+.rtrip{border-left:4px solid var(--tc,var(--MVFR));padding:8px 10px;margin:8px 0;background:var(--card2);border-radius:0 var(--r-sm) var(--r-sm) 0}
+.rtrip .hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rtrip .hd b{font:700 15px var(--f-head);letter-spacing:1.2px}
+.rleg{display:grid;grid-template-columns:96px 1fr auto;gap:6px;font:12.5px var(--f-mono);padding:2px 0}
+.rdh{font:600 11px var(--f-head);letter-spacing:1.4px;text-transform:uppercase;color:var(--mut);margin-top:6px}
+.rlay{font-size:12px;color:var(--mut);padding:2px 0 0 0}
+.rkey{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--mut);margin-top:8px}
+.rkey i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 
 /* ---------- instruments ---------- */
 .inst-row{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
@@ -1856,7 +1886,7 @@ function parseDate(v){const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);re
 /* =====================================================================
    SCHEDULE - upcoming flights; manual entry or .ics calendar import
    ===================================================================== */
-const SCH={items:LS.get('sched',[]),showPast:false,adding:false,armed:null,view:'board'};
+const SCH={items:LS.get('sched',[]),showPast:false,adding:false,armed:null,view:LS.get('schview','roster')};
 const schSave=()=>{try{localStorage.setItem('gfw_sched',JSON.stringify(SCH.items));return true}catch(e){toast('Storage full');return false}};
 const schStart=x=>{if(x.allDay)return dms(x.date);const mins=x.dep?+x.dep.slice(0,2)*60+ +x.dep.slice(2):0;
   if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);return new Date(y,mo-1,d,0,mins).getTime()} /* FLICA local times */
@@ -1880,12 +1910,14 @@ function schRender(){
   const now=Date.now(),dayStart=dms(todayUTC());
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
-  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button></div>`;
   if(SCH.view==='checks')SCH.view='board';
+  LS.set('schview',SCH.view);
+  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="roster" class="chipb ${SCH.view==='roster'?'on':''}">Roster</button><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button></div>`;
+  if(SCH.view==='roster'){rosterRender(v,seg);return}
   if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
-  let h=seg;
+  let h=seg+flicaPendingHTML();
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
-  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFcv">${FCV.st.set?'⟳ FC View':'Connect FC View'}</button><button class="btn" id="schFlica">FLICA file</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
+  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFcv">${FCV.st.set?'⟳ FC View':'Connect FC View'}</button><button class="btn" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
   if(SCH.fcvOpen)h+=fcvCardHTML();
   if(SCH.flica)h+=flicaWizardHTML();
   if(SCH.adding)h+=schFormHTML();
@@ -1901,13 +1933,116 @@ function schRender(){
   $('#schAdd').onclick=()=>{SCH.adding=!SCH.adding;schRender()};
   $('#schFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};
   $('#schFcv').onclick=()=>{SCH.fcvOpen=!SCH.fcvOpen;schRender();if(SCH.fcvOpen&&FCV.st.set)fcvAuto()};fcvWire();
-  if(SCH.flica)flicaWire();
+  if(SCH.flica)flicaWire();flicaPendingWire();
   if($('#schPast'))$('#schPast').ontoggle=e=>{SCH.showPast=e.target.open};
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
   $$('#schView [data-sroute]').forEach(b=>b.onclick=()=>window.openRoute(b.dataset.sroute,''));
   $$('#schView [data-sdel]').forEach(b=>b.onclick=()=>{SCH.items=SCH.items.filter(i=>i.id!==b.dataset.sdel);schSave();schRender()});
   if($('#schClear'))$('#schClear').onclick=e=>{if(SCH.armed!=='clr'){SCH.armed='clr';e.target.textContent='Tap again to clear the whole schedule';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Clear schedule'},3500);return}SCH.armed=null;SCH.items=[];schSave();schRender()};
   if(SCH.adding)schFormWire();
+}
+/* =====================================================================
+   ROSTER - month calendar + trips (Flight Crew View / Roster Buster style). Reads Schedule items only.
+   ===================================================================== */
+const TRIPC=['#3b82f6','#B99A58','#0f9d8a','#c2410c','#7c3aed','#be185d','#4d7c0f','#0369a1'];
+const tripColor=k=>{let h=0;for(const c of String(k))h=(h*31+c.charCodeAt(0))|0;return TRIPC[Math.abs(h)%TRIPC.length]};
+const KINDS={off:['Off','rgba(39,196,107,.45)'],rsv:['Reserve','rgba(199,119,0,.55)'],trn:['Training','rgba(217,70,239,.45)'],vac:['Leave','rgba(59,130,246,.45)'],oth:['Other','rgba(127,127,127,.45)']};
+function evKind(x){const t=' '+((x.title||'')+' '+(x.kind||'')+' '+(x.notes||'')).toUpperCase()+' ';
+  if(/\b(OFF|DO|RDO|GDO|XDO|ADO|DAY OFF|DAYS OFF)\b/.test(t))return'off';
+  if(/\b(RSV|RES|RSRV|RESERVE|SBY|STBY|STANDBY|HOT|AVL|ASB|RLN|LCR|R\d)\b/.test(t))return'rsv';
+  if(/\b(TRN|TRNG|TRAINING|SIM|GS|GRD|PPC|CBT|REC|RECURRENT|LOE|LOFT|IOE|CHK|MTG|CLASS|EP|DG|CRM)\b/.test(t))return'trn';
+  if(/\b(VAC|VAX|LV|LOA|LEAVE|HOL|HOLIDAY|SICK|SIK|SCK|BRV|PLV|ULV|MAT|PAT)\b/.test(t))return'vac';
+  return'oth'}
+const shortAp=s=>s&&s.length===4&&/^[CK]/.test(s)?s.slice(1):(s||'');
+const dayName=d=>{const x=new Date(dms(d));return'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[x.getUTCDay()]+' '+x.getUTCDate()+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[x.getUTCMonth()]};
+const addDay=(d,n)=>new Date(dms(d)+n*864e5).toISOString().slice(0,10);
+const localToday=()=>{const d=new Date();return`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}`};
+function legT(x){const off=schStart(x),m=x.dep&&x.arr?minsBetween(x.dep,x.arr):null;return{off,on:m!=null?off+m*60000:null,blk:m}}
+/* shown times: FLICA local times as listed, other times in this device's time zone */
+const legHM=(x,t)=>x.lt?[hm2(x.dep),hm2(x.arr)]:[x.dep?hhmmLocal(t.off):'',t.on?hhmmLocal(t.on):''];
+function rosterTrips(){
+  const base=normId(DSET.homeAp||''),legs=SCH.items.filter(x=>x.from&&x.to&&!x.allDay).map(x=>({x,t:legT(x)})).sort((a,b)=>a.t.off-b.t.off);
+  const trips=[];let cur=null,prev=null;
+  for(const l of legs){const gap=prev?l.t.off-(prev.t.on||prev.t.off):0;
+    const brk=!cur||(l.x.trip&&cur.code&&l.x.trip!==cur.code)||gap>36*3600e3||(base&&prev.x.to===base&&l.x.from===base&&gap>9*3600e3&&!(l.x.trip&&l.x.trip===cur.code));
+    if(brk){cur={code:'',legs:[]};trips.push(cur)}
+    if(!cur.code&&l.x.trip)cur.code=l.x.trip;cur.legs.push(l);prev=l}
+  for(const tr of trips){
+    tr.days=[];let d=null,p=null;for(const l of tr.legs){if(!d||l.t.off-(p.t.on||p.t.off)>=9*3600e3){d={date:l.x.date,legs:[]};tr.days.push(d)}d.legs.push(l);p=l}
+    tr.days.forEach((d,i)=>{const last=d.legs[d.legs.length-1],nx=tr.days[i+1];d.report=d.legs[0].x.report||'';d.lt=d.legs[0].x.lt;
+      if(nx){d.lay=last.x.to;d.rest=nx.legs[0].t.off-(last.t.on||last.t.off)}});
+    tr.start=tr.days[0].date;const ld=tr.days[tr.days.length-1];tr.end=ld.legs[ld.legs.length-1].x.date;
+    tr.blk=tr.legs.reduce((a,l)=>a+(l.x.dh?0:(l.t.blk||0)),0);
+    tr.label=tr.code||(shortAp(tr.legs[0].x.from)+'–'+shortAp(tr.legs[tr.legs.length-1].x.to));
+    tr.color=tripColor(tr.code||tr.start+tr.legs[0].x.from)}
+  return trips}
+function rosterRender(v,seg){
+  const today=localToday(),m=SCH.rm||today.slice(0,7);SCH.rm=m;
+  const y=+m.slice(0,4),mo=+m.slice(5,7),nDays=new Date(Date.UTC(y,mo,0)).getUTCDate(),first=m+'-01',last=m+'-'+two(nDays);
+  const trips=rosterTrips(),inM=trips.filter(t=>t.end>=first&&t.start<=last);
+  const evs=SCH.items.filter(x=>!(x.from&&x.to)&&x.date>=first&&x.date<=last);
+  const legsM=SCH.items.filter(x=>x.from&&x.to&&x.date>=first&&x.date<=last);
+  /* what each calendar day shows */
+  const cell={};for(let i=1;i<=nDays;i++)cell[m+'-'+two(i)]={legs:[],evs:[],trip:null,lay:''};
+  for(const tr of inM){for(let d=tr.start;d<=tr.end;d=addDay(d,1))if(cell[d]&&!cell[d].trip)cell[d].trip=tr;
+    for(const dd of tr.days){for(const l of dd.legs)if(cell[l.x.date])cell[l.x.date].legs.push(l);const ld=dd.legs[dd.legs.length-1].x.date;if(dd.lay&&cell[ld])cell[ld].lay=dd.lay}}
+  for(const x of evs)cell[x.date].evs.push(x);
+  const blk=legsM.reduce((a,x)=>a+(x.dh?0:(legT(x).blk||0)),0);
+  const work=Object.values(cell).filter(c=>c.trip||c.evs.some(e=>evKind(e)!=='off')).length;
+  const lays=Object.values(cell).filter(c=>c.lay).length,dhs=legsM.filter(x=>x.dh).length;
+  const FM=LS.get('flicaMonths',{}),missing=!FM[m]&&m>=today.slice(0,7);
+  if(!SCH.rsel||SCH.rsel.slice(0,7)!==m)SCH.rsel=today.slice(0,7)===m?today:(Object.keys(cell).find(d=>cell[d].legs.length||cell[d].evs.length)||first);
+  let h=seg+flicaPendingHTML();
+  if(SCH.flica)h+=flicaWizardHTML();
+  h+=`<div class="card"><div class="rmon"><button class="btn sm" id="rPrev" aria-label="Previous month">‹</button><h3>${esc(monName(m))}</h3><button class="btn sm" id="rNext" aria-label="Next month">›</button></div>`;
+  if(missing)h+=`<div class="row small" style="gap:8px;padding:8px 10px;margin-bottom:10px;border:1px dashed var(--line-strong);border-radius:var(--r-sm)"><span style="flex:1">${esc(monName(m))} isn't in Go Fly yet.</span><button class="btn sm pri" id="rGet">Get from FLICA</button></div>`;
+  h+=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(96px,1fr));margin-bottom:10px">
+    <div class="tile"><div class="k">Block</div><div class="v">${fHM(blk)}</div><div class="s">from leg times</div></div>
+    <div class="tile"><div class="k">Legs</div><div class="v">${legsM.length-dhs}</div><div class="s">${dhs?dhs+' deadhead':'&nbsp;'}</div></div>
+    <div class="tile"><div class="k">Trips</div><div class="v">${inM.length}</div><div class="s">${lays} overnight${lays===1?'':'s'}</div></div>
+    <div class="tile good"><div class="k">Days off</div><div class="v">${nDays-work}</div><div class="s">${work} working</div></div></div>`;
+  h+='<div class="rcal">'+'Mon Tue Wed Thu Fri Sat Sun'.split(' ').map(d=>`<div class="dw">${d}</div>`).join('');
+  const lead=(new Date(Date.UTC(y,mo-1,1)).getUTCDay()+6)%7;for(let i=0;i<lead;i++)h+='<div class="rday empty"></div>';
+  for(let i=1;i<=nDays;i++){const d=m+'-'+two(i),c=cell[d];let cls='rday',st='',body='';
+    if(c.trip){cls+=' trip';st=` style="--tc:${c.trip.color}"`;
+      if(c.legs.length){const route=[c.legs[0].x.from,...c.legs.map(l=>l.x.to)].map(shortAp);body+=`<span class="tc" style="color:${c.trip.color}">${esc(c.trip.label)}</span><span class="rt">${esc(route.join(' '))}</span>`}
+      else body+=`<span class="rt">${c.lay?'':'↔ '+esc(shortAp((cell[addDay(d,-1)]||{}).lay||''))}</span>`;
+      if(c.lay)body+=`<span class="lo">⌂ ${esc(shortAp(c.lay))}</span>`}
+    else if(c.evs.length){const k=evKind(c.evs[0]);cls+=' k-'+k;body+=`<span class="tc">${esc(String(c.evs[0].title||KINDS[k][0]).slice(0,10))}</span>`}
+    if(d===today)cls+=' today';if(d===SCH.rsel)cls+=' sel';
+    h+=`<button class="${cls}"${st} data-rd="${d}"><span class="n">${i}</span>${body}</button>`}
+  h+='</div><div class="rkey"><span><i style="background:var(--MVFR)"></i>Trip (top bar)</span><span>⌂ overnight</span>'+Object.entries(KINDS).filter(([k])=>k!=='oth').map(([,v])=>`<span><i style="background:${v[1]}"></i>${v[0]}</span>`).join('')+'</div></div>';
+  /* selected day */
+  const sc=cell[SCH.rsel];
+  if(sc){h+=`<div class="card"><h3>${esc(dayName(SCH.rsel))}</h3>`;
+    if(!sc.legs.length&&!sc.evs.length)h+=sc.trip?`<div class="small">On trip ${esc(sc.trip.label)}${(cell[addDay(SCH.rsel,-1)]||{}).lay?' · overnight in '+esc((cell[addDay(SCH.rsel,-1)]||{}).lay):''}.</div>`:'<div class="small muted">Nothing scheduled.</div>';
+    const dd=sc.trip&&sc.trip.days.find(x=>x.date===SCH.rsel);if(dd&&dd.report)h+=`<div class="small tm" style="margin-bottom:4px">Report ${dd.lt?hm2(dd.report)+' local':esc(dd.report)+'Z'}</div>`;
+    for(const l of sc.legs){const[a,b]=legHM(l.x,l.t);h+=`<div class="rleg"><span>${a}${b?'–'+b:''}</span><span><b>${esc(l.x.from)} → ${esc(l.x.to)}</b> ${esc(l.x.fno||'')}${l.x.dh?' <span class="chip MVFR">DH</span>':''}</span><span class="muted">${l.t.blk!=null?fHM(l.t.blk):''}</span></div>
+      <div class="btnrow" style="margin:2px 0 8px 102px"><button class="btn sm" data-swx="${esc(l.x.from)}">${esc(l.x.from)} wx</button><button class="btn sm" data-swx="${esc(l.x.to)}">${esc(l.x.to)} wx</button></div>`}
+    if(sc.lay){const dd2=sc.trip.days.find(x=>x.legs.some(l=>l.x.date===SCH.rsel)&&x.lay);h+=`<div class="rlay">⌂ Overnight in <b>${esc(sc.lay)}</b>${dd2&&dd2.rest?' · '+fHM(dd2.rest/60000)+' until next departure':''}</div>`}
+    for(const e of sc.evs)h+=`<div class="small" style="padding:3px 0"><span class="chip" style="background:${KINDS[evKind(e)][1]};color:var(--tx)">${esc(KINDS[evKind(e)][0])}</span> <b>${esc(e.title||'')}</b>${e.dep&&!e.allDay?` · ${hm2(e.dep)}${e.arr?'–'+hm2(e.arr):''}`:''}${e.notes?` <span class="muted">${esc(e.notes)}</span>`:''}</div>`;
+    h+='</div>'}
+  /* trips this month */
+  if(inM.length){h+=`<div class="card"><h3>Trips</h3>`;
+    for(const tr of inM){const days=Math.round((dms(tr.end)-dms(tr.start))/864e5)+1;
+      h+=`<div class="rtrip" style="--tc:${tr.color}"><div class="hd"><b style="color:${tr.color}">${esc(tr.label)}</b><span class="small">${esc(dayName(tr.start))}${days>1?' – '+esc(dayName(tr.end)):''}</span><span class="small muted" style="margin-left:auto">${days} day${days>1?'s':''} · ${fHM(tr.blk)} block</span></div>
+      <div class="small muted">${esc([tr.legs[0].x.from,...tr.legs.map(l=>l.x.to)].map(shortAp).join(' – '))}</div>`;
+      for(const d of tr.days){h+=`<div class="rdh">${esc(dayName(d.date))}${d.report?` · report ${d.lt?hm2(d.report):esc(d.report)+'Z'}`:''}</div>`;
+        for(const l of d.legs){const[a,b]=legHM(l.x,l.t);h+=`<div class="rleg"><span>${a}${b?'–'+b:''}</span><span>${esc(shortAp(l.x.from))} → ${esc(shortAp(l.x.to))} <span class="muted">${esc(l.x.fno||'')}</span>${l.x.dh?' <span class="chip MVFR">DH</span>':''}</span><span class="muted">${l.t.blk!=null?fHM(l.t.blk):''}</span></div>`}
+        if(d.lay)h+=`<div class="rlay">⌂ ${esc(d.lay)}${d.rest?' · '+fHM(d.rest/60000)+' on the ground':''}</div>`}
+      h+='</div>'}
+    h+='</div>'}
+  else if(!evs.length&&!missing)h+='<div class="card muted small">No trips this month.</div>';
+  h+=`<div class="btnrow" style="margin-bottom:40px"><button class="btn" id="rFlica">FLICA sync…</button><button class="btn" id="rBoard">Departure board</button></div>`;
+  v.innerHTML=h;
+  $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
+  const mv=o=>{const d=new Date(Date.UTC(y,mo-1+o,1));SCH.rm=d.toISOString().slice(0,7);schRender()};
+  $('#rPrev').onclick=()=>mv(-1);$('#rNext').onclick=()=>mv(1);
+  if($('#rGet'))$('#rGet').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.flica=true;SCH.flSetup=true;schRender()}};
+  $('#rFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};$('#rBoard').onclick=()=>{SCH.view='board';schRender()};
+  $$('#schView [data-rd]').forEach(b=>b.onclick=()=>{SCH.rsel=b.dataset.rd;schRender()});
+  $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
+  if(SCH.flica)flicaWire();flicaPendingWire();
 }
 function schFormHTML(){return`<div class="card" style="border-color:var(--acc)"><h3>Add flight</h3><div class="fg">
   <div><label>Date (UTC)</label><input type="date" id="sf_date" value="${todayUTC()}"></div><div><label>Flight no.</label><input id="sf_fno" autocapitalize="characters" placeholder="WS123"></div>
@@ -2109,9 +2244,15 @@ window.checksDashHTML=()=>{const due=ckSorted().filter(c=>['bad','warn'].include
 window.openChecks=()=>{window.lgShowView&&window.lgShowView('currency')};
 /* ---- .ics import ---- */
 function icsParse(text){
-  const lines=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);const evs=[];let cur=null;
+  const lines=[];let qp=false;
+  for(const l of text.split(/\r?\n/)){ // unfold; vCalendar 1.0 quoted-printable values continue after a trailing "="
+    if(qp&&lines.length){lines[lines.length-1]=lines[lines.length-1].slice(0,-1)+l}else if(/^[ \t]/.test(l)&&lines.length)lines[lines.length-1]+=l.slice(1);else lines.push(l);
+    const c=lines[lines.length-1];qp=/^[^:]*QUOTED-PRINTABLE[^:]*:/i.test(c)&&/=$/.test(c)}
+  const evs=[];let cur=null;
   for(const ln of lines){if(ln==='BEGIN:VEVENT'){cur={};continue}if(ln==='END:VEVENT'){if(cur)evs.push(cur);cur=null;continue}if(!cur)continue;
-    const i=ln.indexOf(':');if(i<0)continue;const head=ln.slice(0,i),val=ln.slice(i+1).replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1');const[name,...params]=head.split(';');cur[name]={val,params:params.join(';')}}
+    const i=ln.indexOf(':');if(i<0)continue;const head=ln.slice(0,i);let raw=ln.slice(i+1);
+    if(/QUOTED-PRINTABLE/i.test(head)){try{const b=raw.replace(/=([0-9A-F]{2})/gi,(m,x)=>String.fromCharCode(parseInt(x,16)));raw=new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0))).replace(/\r\n|\r/g,'\n').replace(/\n/g,'\\n')}catch(e){}}
+    const val=raw.replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1');const[name,...params]=head.split(';');cur[name]={val,params:params.join(';')}}
   return evs;
 }
 function icsTime(p){ // returns {ms, allDay}
@@ -2249,17 +2390,25 @@ function flicaApply(items){
   return{n:items.length,legs:items.filter(x=>x.from).length,months,replaced:old.length};
 }
 function flicaWizardHTML(){
-  const FM=LS.get('flicaMonths',{});
-  return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
-  <ol class="small" style="padding-left:18px;margin:0 0 10px">
-    <li>Tap <b>Open FLICA</b> and log in. Use a normal browser window, not private mode.</li>
-    <li>Go to <b>Schedules</b>, pick a month, and use FLICA's download-to-calendar option. It saves a file like <b>MS_CalendarUpd.exe</b> or an <b>.ics</b>. The .ics is the same monthly file Flight Crew View imports, so when you send it to FC View you can also save a copy to Files. Don't run anything; just save it.</li>
-    <li>Repeat for each month below, then come back and tap <b>Choose downloaded files</b>. You can pick several at once. Go Fly reads the schedule out of the file; the program itself is never run.</li>
-  </ol>
-  <div class="btnrow" style="margin-bottom:10px"><a class="btn" style="text-decoration:none" href="https://www.flica.net/" target="_blank" rel="noopener">Open FLICA ↗</a><label class="btn pri" for="flicaFile" id="flPick" style="display:inline-block;cursor:pointer">Choose downloaded files</label></div>
-  ${flicaMonths().map(([m,n])=>{const r=FM[m];return`<div class="row small" style="padding:5px 0;border-top:1px solid var(--line)"><span style="font-size:16px;color:${r?'var(--VFR)':'var(--mut)'}">${r?'✓':'○'}</span><b style="width:92px">${n}</b><span class="muted">${fmtD(m+'-01').split(' ').slice(1).join(' ')}</span><span class="muted" style="margin-left:auto">${r?`${r.legs?r.legs+' legs':(r.n||0)+' duties'} · ${esc(r.at.slice(5))}`:'not imported'}</span></div>`}).join('')}
+  const FM=LS.get('flicaMonths',{}),ready=LS.get('flicaBm',false),miss=flicaMissing();
+  return`<div class="card" style="border-color:var(--acc)"><h3>FLICA sync</h3>
+  ${ready?`<p class="small" style="margin-top:0">${miss.length?`Missing: <b>${miss.map(monName).join(', ')}</b>. `:'All caught up. '}Tap <b>Open FLICA</b>, log in, then open your <b>Send to Go Fly</b> bookmark. Go Fly gets the months it doesn't have and shows them here to import.</p>`:`<p class="small" style="margin-top:0">One-time setup: save the <b>Send to Go Fly</b> bookmark below. After that, getting a new month is: Open FLICA → log in → tap the bookmark → Import.</p>`}
+  <div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="flGo"${ready?'':' disabled'}>Open FLICA ↗</button><button class="btn" id="flSetupBtn">${ready?'Bookmark setup':'Set up bookmark'}</button><label class="btn" for="flicaFile" id="flPick" style="display:inline-block;cursor:pointer">Import a downloaded file</label></div>
+  ${SCH.flSetup||!ready?`<div class="card" style="background:var(--card2);box-shadow:none;margin-bottom:10px">
+    <div class="small" style="margin-bottom:8px"><b>On a computer:</b> drag this button to your bookmarks bar:</div>
+    <div class="btnrow" style="margin-bottom:10px"><a class="btn pri" id="flBm" href="#" onclick="event.preventDefault();toast('Drag it to the bookmarks bar, or use Copy below')">✈ Send to Go Fly</a></div>
+    <div class="small" style="margin-bottom:6px"><b>On Android (Chrome):</b></div>
+    <ol class="small" style="padding-left:18px;margin:0 0 8px">
+      <li>Tap <b>Copy bookmark code</b>.</li>
+      <li>Bookmark any page (⋮ → ☆), then edit that bookmark: name it <b>Send to Go Fly</b> and paste the code into the URL box, replacing what's there.</li>
+      <li>To use it on FLICA: tap the address bar, type <b>Send to Go Fly</b> and pick the bookmark (the one with the ☆) from the list.</li>
+    </ol>
+    <div class="btnrow"><button class="btn sm" id="flCopy">Copy bookmark code</button><button class="btn sm pri" id="flDone">I've saved it</button></div>
+    <div class="fg" style="margin-top:10px"><div><label>FLICA address</label><input id="flHost" value="${esc(flicaHost())}" autocapitalize="none" spellcheck="false"></div></div>
+    <div class="small muted" style="margin-top:6px">The bookmark only works for this copy of Go Fly (${esc(location.host)}). It runs on the FLICA page you're logged into, follows only the Schedules and Calendar links, and never touches bidding, trades or requests. Your FLICA password never reaches Go Fly.</div></div>`:''}
+  ${flicaMonths().concat([[new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth()+2,1)).toISOString().slice(0,7),'In 2 months']]).map(([m,n])=>{const r=FM[m];return`<div class="row small" style="padding:5px 0;border-top:1px solid var(--line)"><span style="font-size:16px;color:${r?'var(--VFR)':'var(--mut)'}">${r?'✓':'○'}</span><b style="width:92px">${n}</b><span class="muted">${monName(m)}</span><span class="muted" style="margin-left:auto">${r?`${r.legs?r.legs+' legs':(r.n||0)+' duties'} · ${esc(r.at.slice(5))}`:'not imported'}</span></div>`}).join('')}
   <div id="flOut" class="small" style="margin-top:8px"></div>
-  <div class="small muted" style="margin-top:8px">Re-import a month any time: it replaces that month's FLICA legs and keeps flights you added by hand. Download last month again after it ends so it reflects what you actually flew. FLICA files only include the report time for the first day of a trip.</div></div>`;
+  <div class="small muted" style="margin-top:8px">Re-importing a month replaces that month's FLICA entries and keeps flights you added by hand. Get last month again after it ends so it shows what you actually flew.</div></div>`;
 }
 /* FLICA "download to calendar" tool (MS_CalendarUpd.exe): a zip with the bid period as a small text file (.PRDATA).
    Read it straight out of the file in the browser; the program itself is never run. */
@@ -2298,16 +2447,169 @@ function flicaFromPR(text){
   }
   return{items:out,bid:bid?`20${bid[2]}-${bid[1]}`:''};
 }
-function flicaWire(){}
+/* =====================================================================
+   FLICA SYNC: "Send to Go Fly" bookmark.
+   A web page can't read flica.net after you log in there (browsers keep sites apart), so this small script
+   is saved as a bookmark and tapped while you're on FLICA. It runs on the FLICA page with your own login,
+   follows only the Schedules / Calendar links, downloads the export files it finds, and hands them back to
+   Go Fly. It never follows bidding, trade, request or sign-out links and never sees your password.
+   flicaGrab is turned into the bookmark's text, so it must not use anything from outside itself.
+   ===================================================================== */
+function flicaGrab(GO){
+  if(!/(^|\.)flica\.net$/i.test(location.hostname)){alert('Go Fly: open FLICA and log in first, then tap this bookmark.');return}
+  /* FLICA's main menu is a frameset, which can't show anything itself: put the status box in the biggest frame */
+  var D=document;if(D.body&&D.body.tagName==='FRAMESET'){var best=null,area=0;for(var fi=0;fi<window.frames.length;fi++){try{var fd=window.frames[fi].document,a2=fd.documentElement.clientWidth*fd.documentElement.clientHeight;if(fd.body&&fd.body.tagName==='BODY'&&a2>=area){best=fd;area=a2}}catch(e){}}if(best)D=best}
+  var old=D.getElementById('goflyBox');if(old)old.remove();
+  var box=D.createElement('div');box.id='goflyBox';
+  box.style.cssText='position:fixed;z-index:2147483647;left:8px;right:8px;top:8px;padding:12px 14px;background:#172B3A;color:#F3EAD3;font:15px/1.45 system-ui,sans-serif;border:2px solid #B99A58;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.55)';
+  (D.body||D.documentElement).appendChild(box);
+  var say=function(t){box.textContent='';var b=D.createElement('b');b.textContent='Go Fly · ';box.appendChild(b);box.appendChild(document.createTextNode(t))};
+  var btn=function(label,fn,pri){var x=D.createElement('button');x.textContent=label;x.style.cssText='margin:10px 8px 0 0;padding:9px 14px;border-radius:7px;font:600 15px system-ui,sans-serif;border:1px solid #B99A58;'+(pri?'background:#D2B77F;color:#1A1A17':'background:transparent;color:#F3EAD3');x.onclick=fn;box.appendChild(x);return x};
+  say('looking for your schedule…');
+  var OK=/schedule|calendar|export|download|outlook|ical|\bics\b|vcs|CalendarUpd|month/i;
+  var NO=/sign.?out|log.?out|log.?off|bid|trade|submit|request|drop|pick.?up|swap|sick|opentime|open.?time|release|award|delete|cancel|alert|account|password|option|lookup|pairing|help|tutorial|contact|history|session|logbook|log.?book|flight.?log|purchase|order/i;
+  var FILE=/export|download|outlook|ical|\bics\b|vcs|CalendarUpd|\.exe/i;
+  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],fetches=0,MAX=40;
+  function bad(u){try{return NO.test(new URL(u).pathname)}catch(e){return true}}
+  function abs(u,base){try{var x=new URL(u,base);return x.origin===origin?x.href.split('#')[0]:null}catch(e){return null}}
+  function linksIn(doc,base){var out=[];
+    var push=function(u,t){u=abs(u,base);if(u&&!bad(u)&&!NO.test(t||'')&&(OK.test(u)||OK.test(t||'')))out.push({u:u,t:(t||'').trim().slice(0,80)})};
+    doc.querySelectorAll('a[href],area[href]').forEach(function(a){var h=a.getAttribute('href')||'',t=(a.textContent||'')+' '+(a.title||'');
+      if(/^javascript:/i.test(h)){(h.match(/['"][^'"\s]+\.(?:cgi|aspx?|php|vcs|ics|exe|html?)(?:\?[^'"\s]*)?['"]/gi)||[]).forEach(function(m){push(m.slice(1,-1),t)})}else push(h,t)});
+    doc.querySelectorAll('[onclick]').forEach(function(el){var s=el.getAttribute('onclick')||'',t=(el.textContent||'')+' '+(el.value||'');(s.match(/['"][^'"\s]+\.(?:cgi|aspx?|php|vcs|ics|exe|html?)(?:\?[^'"\s]*)?['"]/gi)||[]).forEach(function(m){push(m.slice(1,-1),t)})});
+    doc.querySelectorAll('frame[src],iframe[src]').forEach(function(f){var u=abs(f.getAttribute('src'),base);if(u&&!bad(u))out.push({u:u,t:'frame',frame:1})});
+    doc.querySelectorAll('form').forEach(function(f){if((f.getAttribute('method')||'get').toLowerCase()!=='get')return;var t=f.textContent||'';var u=abs(f.getAttribute('action')||base,base);if(!u||bad(u)||NO.test(t)||!(OK.test(u)||OK.test(t)))return;var x=new URL(u);
+      f.querySelectorAll('input[name],select[name]').forEach(function(i){if(i.type==='submit'||i.type==='button'||((i.type==='checkbox'||i.type==='radio')&&!i.checked))return;x.searchParams.set(i.name,i.value)});out.push({u:x.href,t:t.trim().slice(0,80)})});
+    return out}
+  function isFile(b,ct){var h=String.fromCharCode.apply(null,b.subarray(0,2));if(h==='PK'||h==='MZ')return true;var s=new TextDecoder('latin1').decode(b.subarray(0,6000));if(/BEGIN:VCALENDAR/i.test(s))return true;if(/<html|<!doctype|<body|<frameset/i.test(s))return false;return/Bid Period/i.test(s)||/octet|calendar|zip|download/i.test(ct||'')}
+  function b64(b){var s='';for(var i=0;i<b.length;i+=32768)s+=String.fromCharCode.apply(null,b.subarray(i,i+32768));return btoa(s)}
+  function fp(b){var h=b.length;for(var i=0;i<b.length;i+=Math.max(1,b.length>>10))h=(h*31+b[i])|0;return h}
+  /* if a link names a month (YYYYMM, MMYY, month=12...), also try last/this/next month the same way */
+  function monthVariants(u){var out=[u];try{var x=new URL(u),now=new Date(),ms=[-1,0,1,2].map(function(o){var d=new Date(now.getFullYear(),now.getMonth()+o,1);return{y:d.getFullYear(),m:d.getMonth()+1}});
+    var p=function(n){return String(n).padStart(2,'0')};
+    x.searchParams.forEach(function(v,k){ms.forEach(function(t){var y=new URL(x.href),nv=null;
+      if(/^20\d\d(0[1-9]|1[0-2])$/.test(v))nv=t.y+p(t.m);
+      else if(/^(0[1-9]|1[0-2])\d\d$/.test(v)&&/bc|bid|per|mon|mo|date|dt/i.test(k))nv=p(t.m)+String(t.y).slice(2);
+      else if(/^(0?[1-9]|1[0-2])$/.test(v)&&/mon|^mo$|^mm$/i.test(k))nv=String(t.m);
+      if(nv&&nv!==v){y.searchParams.set(k,nv);out.push(y.href)}})})}catch(e){}
+    return out.filter(function(v,i,a){return a.indexOf(v)===i})}
+  async function get(u){if(seen[u]||fetches>=MAX)return null;seen[u]=1;fetches++;tried.push(u.replace(origin,''));
+    try{var r=await fetch(u,{credentials:'include'});if(!r.ok)return null;var b=new Uint8Array(await r.arrayBuffer());return{b:b,ct:r.headers.get('content-type')||'',cd:r.headers.get('content-disposition')||''}}catch(e){return null}}
+  async function visit(u,depth,label){
+    var r=await get(u);if(!r)return;
+    if(isFile(r.b,r.ct)){var f=fp(r.b);if(!files.some(function(x){return x.fp===f})){var nm=(r.cd.match(/filename\*?=["']?([^"';]+)/i)||[])[1]||u.split('?')[0].split('/').pop()||'flica';files.push({name:nm,b64:b64(r.b),fp:f,via:label||''})}return}
+    var html=new TextDecoder().decode(r.b),doc=new DOMParser().parseFromString(html,'text/html');
+    var txt=(doc.body&&doc.body.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();if(txt&&/\d{3,4}/.test(txt))texts.push({u:u.replace(origin,''),t:txt.slice(0,60000)});
+    if(depth>=3)return;
+    var ls=linksIn(doc,u);
+    for(var i=0;i<ls.length;i++){var l=ls[i];var vs=FILE.test(l.u+' '+l.t)?monthVariants(l.u):[l.u];for(var j=0;j<vs.length;j++){say('checking '+(l.t&&l.t!=='frame'?l.t:'FLICA')+'…');await visit(vs[j],l.frame?depth:depth+1,l.t)}}
+  }
+  (async function(){
+    var starts=[];var walk=function(w){try{var d=w.document;starts=starts.concat(linksIn(d,d.location.href));for(var i=0;i<w.frames.length;i++)walk(w.frames[i])}catch(e){}};walk(window.top);
+    starts.push({u:origin+'/online/mainmenu.cgi',t:'menu'});
+    for(var i=0;i<starts.length&&fetches<MAX;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
+    var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
+    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),tried:tried.slice(0,80)};
+    var json=JSON.stringify(payload),enc='';
+    try{var z=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());enc='z'+b64(z)}catch(e){enc='j'+b64(new TextEncoder().encode(json))}
+    enc=enc.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    say(files.length?'found '+files.length+' schedule file'+(files.length>1?'s':'')+'. Tap Send to import.':'no export file found, but Go Fly can try reading the schedule pages. Open Schedules → a month first if it fails.');
+    btn('Send to Go Fly ›',function(){
+      if(enc.length<1800000){window.open(GO+'/#flicadata='+enc,'_blank');return}
+      var w=window.open(GO+'/#flicarecv','_blank');window.addEventListener('message',function h(e){if(e.origin===GO&&e.data==='gofly-ready'&&e.source===w){w.postMessage(payload,GO);window.removeEventListener('message',h)}});
+    },true);
+    btn('Close',function(){box.remove()});
+  })();
+}
+function flicaBookmark(){return'javascript:'+encodeURIComponent('('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+')')}
+const flicaHost=()=>{const h=String(LS.get('flicaHost','wja.flica.net')).trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');return/^[a-z0-9-]+\.flica\.net$/.test(h)?h:'wja.flica.net'};
+/* months Go Fly doesn't have yet: this month and the next two */
+function flicaMissing(){const FM=LS.get('flicaMonths',{}),d=new Date();const out=[];for(let o=0;o<3;o++){const m=new Date(Date.UTC(d.getFullYear(),d.getMonth()+o,1)).toISOString().slice(0,7);if(!FM[m])out.push(m)}return out}
+const monName=m=>fmtD(m+'-01').split(' ').slice(1).join(' ');
+function flicaGo(){
+  if(!LS.get('flicaBm',false)){SCH.flica=true;SCH.flSetup=true;schRender();toast('Set up the Send to Go Fly bookmark first');return}
+  window.open('https://'+flicaHost()+'/online/mainmenu.cgi','_blank','noopener');
+}
+/* read one downloaded/sent FLICA file -> schedule items */
+async function flicaParseBuf(buf){
+  const head=new Uint8Array(buf.slice(0,4));
+  const isBin=(head[0]===0x4D&&head[1]===0x5A)||(head[0]===0x50&&head[1]===0x4B);
+  const text=isBin?await unzipFirst(buf,/\.(PRDATA|txt|csv|ics|vcs)$/i):new TextDecoder().decode(buf);
+  if(/BEGIN:VCALENDAR/.test(text))return flicaFromICS(text);
+  const pr=flicaFromPR(text);if(!pr.items.length&&!/Bid Period/i.test(text))throw new Error('not a FLICA schedule file');return pr.items;
+}
+/* last resort: read legs out of the text of FLICA's schedule pages */
+const MON3='JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+function flicaFromText(text){
+  const out=[],T=text.toUpperCase();const now=new Date();
+  const ym=T.match(/\b(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)\s+(20\d\d)\b/)||T.match(/\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s*(20\d\d)\b/);
+  let y=now.getFullYear(),mo=now.getMonth();if(ym){mo=MON3.indexOf(ym[1].slice(0,3));y=+ym[2]}
+  let cur=null;
+  for(const raw of text.split(/\n+/)){const ln=raw.toUpperCase().trim();if(!ln)continue;
+    let m=ln.match(/\b(\d{1,2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2,4})?\b/)||ln.match(/\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s?(\d{1,2})\b/);
+    if(m){const a=/^\d/.test(m[1])?[+m[1],MON3.indexOf(m[2])]:[+m[2],MON3.indexOf(m[1])];let yy=m[3]?+(m[3].length===2?'20'+m[3]:m[3]):y;if(a[1]<mo-6)yy++;if(a[0]>=1&&a[0]<=31)cur=`${yy}-${two(a[1]+1)}-${two(a[0])}`}
+    else{const d=ln.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);if(d&&+d[1]<=12){const yy=d[3]?+(d[3].length===2?'20'+d[3]:d[3]):y;cur=`${yy}-${two(d[1])}-${two(d[2])}`}}
+    if(!cur)continue;const l=flicaLegLine(ln,cur);if(l&&l.dep){out.push({...l,date:l.date||cur,lt:true,trip:'',title:''})}}
+  return out;
+}
+const b64buf=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u};
+async function flicaReceive(p){
+  if(!p||p.v!==1||!/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||'')))return;
+  const items=[],notes=[];
+  for(const f of(Array.isArray(p.files)?p.files:[]).slice(0,30)){try{const u=b64buf(String(f.b64||''));items.push(...await flicaParseBuf(u.buffer))}catch(e){notes.push(String(f.name||'file')+': '+e.message)}}
+  let fromText=false;
+  if(!items.length&&Array.isArray(p.texts)){for(const t of p.texts.slice(0,12))items.push(...flicaFromText(String(t&&t.t||'')));fromText=items.length>0}
+  /* one copy of each leg if several files overlapped */
+  const seenK=new Set(),uniq=items.filter(x=>{const k=[x.date,x.from,x.to,x.dep,x.title].join('|');if(seenK.has(k))return false;seenK.add(k);return true});
+  const FM=LS.get('flicaMonths',{}),months=[...new Set(uniq.map(x=>x.date.slice(0,7)))].sort();
+  SCH.pending={items:uniq,months:months.map(m=>({m,have:!!FM[m],pick:!FM[m],legs:uniq.filter(x=>x.date.startsWith(m)&&x.from).length,n:uniq.filter(x=>x.date.startsWith(m)).length})),fromText,notes,raw:p};
+  if(SCH.pending.months.length&&!SCH.pending.months.some(x=>x.pick))SCH.pending.months.forEach(x=>x.pick=true);
+  SCH.view='roster';if(months.length){const miss=SCH.pending.months.find(x=>!x.have);SCH.rm=(miss||SCH.pending.months[0]).m}
+  showSection('sched');schRender();
+}
+function flicaPendingHTML(){
+  const P=SCH.pending;if(!P)return'';
+  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA pages it checked and their text (your schedule, no password). Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
+  return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
+    ${P.fromText?'<div class="small" style="color:var(--warn);margin-bottom:6px">Read from FLICA\'s page text rather than an export file. Check the legs before relying on them.</div>':''}
+    ${P.months.map((x,i)=>`<label class="row" style="padding:6px 0;border-top:1px solid var(--line);gap:8px"><input type="checkbox" data-flm="${i}" ${x.pick?'checked':''} style="width:auto"><b style="min-width:92px">${esc(monName(x.m))}</b><span class="small muted">${x.legs} legs · ${x.n-x.legs} other</span><span class="small" style="margin-left:auto;color:${x.have?'var(--mut)':'var(--VFR)'}">${x.have?'update':'new'}</span></label>`).join('')}
+    ${P.notes.length?`<div class="small muted" style="margin-top:6px">${P.notes.map(esc).join('<br>')}</div>`:''}
+    <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="flDo">Import</button><button class="btn" id="flDismiss">Cancel</button></div>
+    <div class="small muted" style="margin-top:6px">Importing a month replaces that month's earlier FLICA entries and keeps anything you added by hand.</div></div>`;
+}
+function flicaPendingWire(){
+  const P=SCH.pending;if(!P)return;
+  $$('[data-flm]').forEach(c=>c.onchange=()=>{P.months[+c.dataset.flm].pick=c.checked});
+  if($('#flDismiss'))$('#flDismiss').onclick=()=>{SCH.pending=null;schRender()};
+  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:P.raw.tried,texts:P.raw.texts,files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+  if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
+    let n=0;for(const m of pick){const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
+    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs`)};
+}
+/* receive from the bookmark: small schedules come in the link itself, big ones by message after Go Fly says it's ready */
+async function flicaInbound(){
+  const h=location.hash;
+  if(h.startsWith('#flicadata=')){history.replaceState(null,'',location.pathname+location.search);
+    try{const s=h.slice(11),kind=s[0],u=b64buf(s.slice(1));let json;
+      if(kind==='z'){json=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}else json=new TextDecoder().decode(u);
+      await flicaReceive(JSON.parse(json))}catch(e){toast('Could not read the FLICA data: '+e.message)}}
+  else if(h==='#flicarecv'){history.replaceState(null,'',location.pathname+location.search);
+    if(window.opener){window.addEventListener('message',function on(e){if(!/^https:\/\/[a-z0-9-]+\.flica\.net$/.test(e.origin))return;window.removeEventListener('message',on);flicaReceive(e.data)});try{window.opener.postMessage('gofly-ready','*')}catch(e){}}
+    else toast('Lost the connection to FLICA. Tap the bookmark again.')}
+}
+function flicaWire(){
+  const bm=$('#flBm');if(bm)bm.href=flicaBookmark();
+  if($('#flCopy'))$('#flCopy').onclick=async()=>{try{await navigator.clipboard.writeText(flicaBookmark());toast('Copied. Paste it as the bookmark\'s URL')}catch(e){toast('Copy failed: long-press the button above and copy the link')}};
+  if($('#flDone'))$('#flDone').onclick=()=>{LS.set('flicaBm',true);SCH.flSetup=false;schRender();toast('Bookmark ready')};
+  if($('#flSetupBtn'))$('#flSetupBtn').onclick=()=>{SCH.flSetup=!SCH.flSetup;schRender()};
+  if($('#flHost'))$('#flHost').onchange=e=>{LS.set('flicaHost',e.target.value);e.target.value=flicaHost()};
+  if($('#flGo'))$('#flGo').onclick=flicaGo;
+}
 $('#flicaFile').onchange=async e=>{
   const files=[...e.target.files];e.target.value='';if(!files.length)return;const res=[];
   for(const f of files){let items;
     try{
-      const buf=await f.arrayBuffer(),head=new Uint8Array(buf.slice(0,4));
-      const isBin=(head[0]===0x4D&&head[1]===0x5A)||(head[0]===0x50&&head[1]===0x4B);
-      const text=isBin?await unzipFirst(buf):new TextDecoder().decode(buf);
-      if(/BEGIN:VCALENDAR/.test(text))items=flicaFromICS(text);
-      else{const pr=flicaFromPR(text);if(!pr.items.length&&!/Bid Period/i.test(text))throw new Error('not a FLICA schedule file');items=pr.items}
+      items=await flicaParseBuf(await f.arrayBuffer());
     }catch(err){res.push(`<div style="color:var(--IFR)">✗ ${esc(f.name)}: ${esc(err.message)}</div>`);continue}
     const r=flicaApply(items);
     res.push(r.n?`<div style="color:var(--VFR)">✓ ${esc(f.name)}: ${r.legs} legs, ${r.n-r.legs} other events (${r.months.map(m=>fmtD(m+'-01').split(' ').slice(1).join(' ')).join(', ')})${r.replaced?` · replaced ${r.replaced} older entries`:''}</div>`:`<div style="color:var(--warn)">⚠ ${esc(f.name)}: no events found</div>`)}
@@ -2316,6 +2618,7 @@ $('#flicaFile').onchange=async e=>{
 
 $('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>icsImport(String(r.result));r.readAsText(f)};
 const sec0=LS.get('sec','home');if(sec0==='wx')showTab(S.wxSub||'wx');else showSection(sec0==='more'?'home':(sec0||'home'));
+flicaInbound();
 
 })();
 </script>

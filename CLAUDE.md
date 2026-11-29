@@ -10,6 +10,10 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
   - `sw.js`: service worker for push notifications only (no caching). `manifest.webmanifest`, icons.
 - **Separate Workers**, deployed by hand (NOT by pushing): `workers/gofly-wx.js` (public weather proxy at gofly-wx.goflywx.workers.dev) and `workers/gofly-alerts.js` (15-minute cron that POSTs to `/api/cron`). Changing these files does nothing until someone redeploys them in Cloudflare.
 
+## FLICA sync (Schedule tab)
+- A web page can't read flica.net, so `flicaGrab()` in `index.html` is turned into a `javascript:` bookmark ("Send to Go Fly") that the owner taps on FLICA after logging in. It must stay self-contained (no outside references): it's stringified. It crawls only same-origin Schedules/Calendar links (deny-list `NO` blocks bidding, trades, requests, sign-out), collects export files (.vcs/.ics/zip/exe), and opens Go Fly with `#flicadata=` (gzip+base64url) or, for big payloads, `#flicarecv` + postMessage.
+- Go Fly (`flicaInbound`/`flicaReceive`) only accepts data from `*.flica.net`, and nothing is saved until the owner taps Import. The Roster view (month calendar + trips) reads the `sched` store; no new stored fields.
+
 ## Auth model
 - Cloudflare Access protects the site; the API also verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then `email` must equal `OWNER_EMAIL`. Missing config means every request is refused (503).
 - `/api/cron` is the one path without Access: it needs the `X-Cron-Key` header to match `CRON_KEY` (constant-time compare, header only).
