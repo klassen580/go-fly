@@ -229,6 +229,48 @@ export async function onRequest(ctx) {
       return json({ ics, at: Date.now() });
     } catch (e) { return json({ error: 'Calendar unreachable' }, 502); }
   }
+  // US D-ATIS through ATIS Relay (free key). The key is set from the app and kept server-side; it is never sent back.
+  if (path === 'atis/key') {
+    if (m === 'POST') {
+      const p = await request.json();
+      const k = String(p.key || '').trim();
+      if (k && !/^[A-Za-z0-9_\-.]{16,200}$/.test(k)) return json({ error: "That doesn't look like an API key" }, 400);
+      if (!k) await env.DB.prepare('DELETE FROM kv WHERE k=?').bind('atisKey').run();
+      else await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('atisKey', k).run();
+      return json({ set: !!k || !!env.ATIS_RELAY_KEY });
+    }
+    const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('atisKey').first();
+    return json({ set: !!(row || env.ATIS_RELAY_KEY) });
+  }
+  if (path === 'atis' && m === 'GET') {
+    const icao = (url.searchParams.get('icao') || '').toUpperCase();
+    if (!/^(K[A-Z0-9]{3}|P[A-Z]{3})$/.test(icao)) return json({ error: 'US airports only' }, 400);
+    const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('atisKey').first();
+    const key = (row && row.v) || env.ATIS_RELAY_KEY;
+    if (!key) return json({ error: 'No ATIS Relay key', nokey: true }, 503);
+    const H = { 'X-Api-Key': key, 'User-Agent': 'GoFly/1.0 (personal flight app)', Accept: 'application/json' };
+    try {
+      // which airports have D-ATIS: refreshed at most once a day so the free quota goes on real lookups
+      let idx = null;
+      const ir = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('atisIdx').first();
+      if (ir) { try { const o = JSON.parse(ir.v); if (Date.now() - o.at < 864e5) idx = o.list; } catch (e) {} }
+      if (!idx) {
+        const r = await fetch('https://atisrelay.com/api/atis_relay_index', { headers: H });
+        if (r.ok) { const j = await r.json(); idx = Array.isArray(j.datis) ? j.datis.map(String) : null;
+          if (idx) await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('atisIdx', JSON.stringify({ at: Date.now(), list: idx })).run(); }
+        else if (r.status === 401) return json({ error: 'ATIS Relay rejected the key', badkey: true }, 502);
+      }
+      if (idx && !idx.includes(icao)) return json({ icao, none: true });
+      const r = await fetch(`https://atisrelay.com/api/atis?icao=${icao}`, { headers: H, cf: { cacheTtl: 90, cacheEverything: true } });
+      if (r.status === 404) return json({ icao, none: true });
+      if (r.status === 401) return json({ error: 'ATIS Relay rejected the key', badkey: true }, 502);
+      if (r.status === 429) return json({ error: 'ATIS Relay limit reached; try again shortly' }, 429);
+      if (!r.ok) return json({ error: 'ATIS Relay ' + r.status }, 502);
+      const j = await r.json();
+      const pick = a => a && typeof a === 'object' ? { letter: String(a.letter || a.atisCode || '').slice(0, 2), text: String(a.dataBody || '').slice(0, 4000) } : null;
+      return json({ icao, atis: pick(j.atis), departure: pick(j.departure), arrival: pick(j.arrival), at: Date.now() });
+    } catch (e) { return json({ error: 'ATIS Relay unreachable' }, 502); }
+  }
   if (path === 'alerts' && m === 'GET') {
     const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('limit'))) || 10));
     const { results } = await env.DB.prepare('SELECT id, created, title, body, url FROM alerts ORDER BY created DESC LIMIT ?').bind(limit).all();

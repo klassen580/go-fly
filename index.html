@@ -664,7 +664,7 @@ async function loadStation(id,quiet){
   const isFav=S.favs.includes(id);
   let h=`<div class="title"><h2>${esc(id)}</h2>${chip(cur&&(cur.fltCat||catOf(visNum(cur.visib),ceilingOf(cur.clouds,cur.vertVis))))}<span class="sp"></span><button class="btn sm" id="stRef">↻</button><button class="star ${isFav?'on':''}" id="stFav" title="Favorite">${isFav?'★':'☆'}</button></div><div class="muted small" style="margin:-2px 0 10px">${esc(name)}</div>`;
   h+=cur?metarCard(cur,ap):(ncRaw||`<div class="card muted">No METAR available for ${esc(id)}.</div>`);
-  h+=rvrCard(cur,id);
+  h+=rvrCard(cur,id)+atisCard(id);
   if(metars.length>1)h+=histCard(metars);
   if(taf)h+=tafCard(taf);else if(!ncRaw)h+=`<div class="card"><h3>TAF</h3><span class="muted">No TAF for this station.</span></div>`;
   h+=`<div class="card" id="aloftBox"><h3>Winds aloft · model</h3><span class="muted small">Loading…</span></div>`;
@@ -675,7 +675,7 @@ async function loadStation(id,quiet){
   box.innerHTML=h;
   $('#stFav').onclick=()=>{toggleFav(id);loadStation(id,true)};
   $('#stRef').onclick=()=>{cache.clear();loadStation(id)};
-  loadNotams(id);loadRvrLive(id);
+  loadNotams(id);loadRvrLive(id);loadAtis(id);
   if(lat!=null){loadAloft(lat,lon,id);loadPireps(id,lat,lon)}else{$('#aloftBox').remove();loadPireps(id,null,null)}
 }
 
@@ -762,6 +762,27 @@ async function loadRvrLive(id){
     const cell=v=>{if(!v)return'<td class="muted">—</td>';if(v.raw)return`<td class="muted">${esc(v.raw==='FFF'?'U/S':v.raw)}</td>`;return`<td class="${rvrCls(v.p==='P'?9999:v.ft)}">${v.p==='P'?'>':v.p==='M'?'<':''}${v.ft}${trArrow(v.tr)}</td>`};
     el.innerHTML=`<div class="small muted" style="margin-bottom:4px">Live FAA RVR (ft) · ${d.time?zt(Date.parse(d.time)/1000)+' · '+ago(Date.parse(d.time)/1000):''}</div><table class="rvr-tbl"><tr><th>RWY</th><th>TDZ</th><th>MID</th><th>ROLL</th><th>Edge/CL</th></tr>${d.rwys.map(w=>`<tr><td><b>${esc(w.rwy)}</b></td>${cell(w.td)}${cell(w.mp)}${cell(w.ro)}<td class="muted">${esc([w.edge,w.cl].filter(x=>x!=null&&x!=='').join(' / ')||'—')}</td></tr>`).join('')}</table><div class="small muted" style="margin-top:4px">For planning only; ATC gives the official RVR. ${link}</div>`;
   }catch(e){if($('#rvrLive'))el.innerHTML=`<span class="small muted">Live FAA RVR unavailable right now.</span> ${link}`}}
+/* ---- US digital ATIS (ATIS Relay; key kept on the Go Fly server) ---- */
+const isUSap=id=>/^(K[A-Z0-9]{3}|P[A-Z]{3})$/.test(id);
+const atisCard=id=>isUSap(id)?`<div class="card" id="atisCard"><h3>Digital ATIS</h3><div id="atisBody" class="small muted">Loading…</div></div>`:'';
+async function loadAtis(id){
+  const el=$('#atisBody');if(!el)return;
+  if(location.protocol!=='https:'){el.innerHTML='Digital ATIS works in the installed app.';return}
+  const keyForm=msg=>`<div style="margin-bottom:6px">${msg}</div><ol style="padding-left:18px;margin:0 0 8px;line-height:1.6"><li>Make a free account at <a href="https://atisrelay.com/signup" target="_blank" rel="noopener">atisrelay.com/signup</a>.</li><li>Account → API key → issue a key and copy it.</li><li>Paste it here. It's stored on your Go Fly server only.</li></ol><div class="row" style="gap:6px"><input id="atisKey" placeholder="ATIS Relay API key" autocomplete="off" spellcheck="false" style="flex:1"><button class="btn pri" id="atisKeySave">Save</button></div><div class="muted" style="margin-top:6px">Free plan: 500 lookups a day. Unofficial data, not for operational use.</div>`;
+  const wire=()=>{const b=$('#atisKeySave');if(b)b.onclick=async()=>{const k=$('#atisKey').value.trim();if(!k)return;try{await window.goflyApi('atis/key',{method:'POST',body:JSON.stringify({key:k})});toast('Key saved');loadAtis(id)}catch(e){toast(e.message)}}};
+  try{
+    const r=await fetch('/api/atis?icao='+encodeURIComponent(id),{credentials:'same-origin',redirect:'manual'});
+    if(r.type==='opaqueredirect'||r.status===0)throw new Error('Sign in again to load ATIS.');
+    const d=await r.json();if(!$('#atisBody')||S.cur!==id)return;
+    if(d.nokey||d.badkey){el.classList.remove('muted');el.innerHTML=keyForm(d.badkey?'ATIS Relay rejected the saved key. Paste a new one:':'Show the live D-ATIS for US airports here with a free ATIS Relay key:');wire();return}
+    if(d.error)throw new Error(d.error);
+    if(d.none){el.innerHTML=`${esc(id)} doesn't publish a digital ATIS. About 76 major US airports do.`;return}
+    const blk=(lab,a)=>a&&a.text?`<div class="tty" style="margin-top:6px"><span class="lab">${esc(lab)}${a.letter?' · INFO '+esc(a.letter):''}</span>${esc(a.text)}</div>`:'';
+    const h=blk('ATIS',d.atis)+blk('Departure ATIS',d.departure)+blk('Arrival ATIS',d.arrival);
+    el.classList.remove('muted');
+    el.innerHTML=(h||'<span class="muted">No ATIS text right now.</span>')+`<div class="muted" style="margin-top:6px">Via ATIS Relay (FAA D-ATIS) · unofficial, not for operational use · <a href="#" id="atisChg">change key</a></div>`;
+    $('#atisChg').onclick=e=>{e.preventDefault();el.innerHTML=keyForm('Replace the ATIS Relay key:');wire()};
+  }catch(e){if($('#atisBody'))el.textContent='Digital ATIS unavailable: '+e.message}}
 function instRow(c){
   const cat=c.fltCat||catOf(visNum(c.visib),ceilingOf(c.clouds,c.vertVis)),spread=c.temp!=null&&c.dewp!=null?c.temp-c.dewp:null,p=fmtPress(c.altim);
   const gusty=c.wgst&&c.wspd!=null&&c.wgst-c.wspd>=10,windCap=c.wspd==null?'Wind not reported':c.wspd===0?'Wind calm':(c.wdir==null||c.wdir==='VRB'?'Variable':'From '+String(c.wdir).padStart(3,'0')+'° true')+' · '+c.wspd+' kt'+(c.wgst?' gust '+c.wgst:'')+(gusty?' · gusty':'');
