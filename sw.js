@@ -1,6 +1,50 @@
-// Go Fly service worker: shows weather alerts. No offline caching, so app updates always load fresh.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// Go Fly service worker: weather alerts, plus an offline copy of the app.
+// Pages are network-first (updates always load when online); the saved copy is used only when the network fails.
+// API calls and live data are never cached here.
+const SHELL = 'gofly-shell-v1';
+const STATIC = ['/', '/index.html', '/hero.svg', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
+const LIB = /^https:\/\/unpkg\.com\/leaflet@[\d.]+\/dist\//;
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(SHELL).then(c => Promise.all(STATIC.map(u => fetch(u, { credentials: 'same-origin', redirect: 'manual' })
+    .then(r => { if (r.ok && r.type === 'basic') return c.put(u, r); }).catch(() => {})))).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith('gofly-') && k !== SHELL) await caches.delete(k);
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/cdn-cgi/')) return;
+    const isPage = req.mode === 'navigate';
+    if (!isPage && !STATIC.includes(url.pathname)) return;
+    const key = isPage ? '/' : url.pathname;
+    event.respondWith((async () => {
+      try {
+        const r = await fetch(req);
+        // only keep real copies of our own files (not sign-in redirects or errors)
+        if (r.ok && r.type === 'basic' && !r.redirected) { const c = await caches.open(SHELL); c.put(key, r.clone()); }
+        return r;
+      } catch (e) {
+        const hit = await caches.match(key);
+        if (hit) return hit;
+        throw e;
+      }
+    })());
+    return;
+  }
+  if (LIB.test(req.url)) {
+    event.respondWith((async () => {
+      const hit = await caches.match(req);
+      if (hit) return hit;
+      const r = await fetch(req);
+      if (r.ok || r.type === 'opaque') { const c = await caches.open(SHELL); c.put(req, r.clone()); }
+      return r;
+    })());
+  }
+});
 
 self.addEventListener('push', event => {
   event.waitUntil((async () => {

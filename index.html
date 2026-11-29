@@ -387,6 +387,7 @@ body.noscroll{overflow:hidden}
 .fa-sec{margin-top:10px}.fa-h{font:600 12px var(--f-head);letter-spacing:1.6px;text-transform:uppercase;color:var(--brass);border-bottom:1px solid var(--rule);padding-bottom:2px}
 .fa-sec ul{margin:6px 0 0;padding-left:18px}.fa-sec li{margin:3px 0;font-size:14px}.fa-sec li.fa-auto::marker{color:var(--brass)}.fa-sec li.fa-auto{color:var(--ink,inherit)}
 .fa-ev{margin-top:12px;padding:10px;border:1px solid var(--rule);border-left:4px solid var(--brass);border-radius:var(--r-sm)}
+.xw-bad{color:var(--IFR)}
 </style>
 </head>
 <body>
@@ -2045,21 +2046,73 @@ function briefRender(v){
   let h=`<div class="card"><h3>Flight briefing</h3>`;
   if(!groups.length){v.insertAdjacentHTML('beforeend',h+`<p style="margin-top:0">No upcoming flights in your schedule. Use FLICA sync on the Board, then come back here for a briefing on each duty day.</p></div>`);return}
   h+=`<div style="display:flex;gap:6px;flex-wrap:wrap">`+groups.map(g=>{const f=g[0],l=g[g.length-1],p=tzParts(f.off,tz0);return`<button class="btn sm ${BR.sel===f.x.id?'pri':''}" data-bsel="${esc(f.x.id)}">${p.weekday} ${+p.day} · ${esc(f.x.from)}→${esc(l.x.to)}${g.length>1?' · '+g.length+' legs':''}</button>`}).join('')+`</div>
-    <div class="btnrow" style="margin-top:8px"><button class="btn sm" id="brRefresh">↻ Refresh</button><button class="btn sm" id="brShare">Share / copy text</button></div></div><div id="brOut"><div class="card muted">Building briefing…</div></div>`;
+    <div class="btnrow" style="margin-top:8px"><button class="btn sm pri" id="brListen">▶ Listen</button><button class="btn sm" id="brRefresh">↻ Refresh</button><button class="btn sm" id="brShare">Share / copy text</button><button class="btn sm" id="brLim">Wind limits</button></div></div>${BR.lim?xwLimitsHTML():''}<div id="brOut"><div class="card muted">Building briefing…</div></div>`;
   v.insertAdjacentHTML('beforeend',h);
   $$('#schView [data-bsel]').forEach(b=>b.onclick=()=>{BR.sel=b.dataset.bsel;BR.data=null;schRender()});
   $('#brRefresh').onclick=()=>{BR.data=null;cache&&cache.clear&&cache.clear();schRender()};
   $('#brShare').onclick=()=>briefShare();
+  $('#brListen').onclick=e=>sayToggle(e.target);
+  $('#brLim').onclick=()=>{BR.lim=!BR.lim;schRender()};
+  if($('#xwSave'))$('#xwSave').onclick=()=>{$$('#xwSet [data-xw]').forEach(i=>{XWL[i.dataset.xw][i.dataset.k]=i.value.replace(/[^\d]/g,'')});LS.set('xwlim',XWL);BR.lim=false;BR.data=null;toast('Limits saved');schRender()};
   const g=groups.find(g=>g[0].x.id===BR.sel);if(g)briefBuild(g)}
+/* ---- Crosswind check at ETD/ETA against the pilot's own limits ---- */
+const XWL=Object.assign({B737:{xw:'',tw:''},Q400:{xw:'',tw:''}},LS.get('xwlim',{}));
+const XW_TYPE={B737:'737',Q400:'Q400'};
+function legType(x){const t=String(x.type||'').toUpperCase();if(/DH8|Q4|DHC.?8/.test(t))return'Q400';if(/73|7M|B3[89]|MAX/.test(t))return'B737';const n=+String(x.fno||'').replace(/\D/g,'');return n>=3000&&n<4000?'Q400':'B737'}
+function windsAt(t,m,from,to){const out=[];
+  if(t){const s=from/1000,e=to/1000;for(const f of t.fcsts||[]){const end=f.timeTo||t.validTimeTo;if(end<s||f.timeFrom>e)continue;if(f.wspd==null||f.wdir==null||f.wdir==='VRB')continue;out.push({wdir:+f.wdir,wspd:+f.wspd,wgst:f.wgst!=null?+f.wgst:null,lab:'TAF'+(f.fcstChange?' '+f.fcstChange:'')})}}
+  if(m&&from-Date.now()<3*3600e3&&m.wdir!=null&&m.wdir!=='VRB'&&m.wspd!=null)out.push({wdir:+m.wdir,wspd:+m.wspd,wgst:m.wgst!=null?+m.wgst:null,lab:'METAR now'});
+  return out}
+function rwyCheck(ap,winds,lim){
+  const ends=rwyIds(ap).flatMap(runwayEnds);if(!ends.length||!winds.length)return null;const varE=declOf(ap)||0,L=lim||{},lx=+L.xw||0,lt=L.tw===''||L.tw==null?null:+L.tw;
+  let worst=null;
+  for(const w of winds){let best=null;
+    for(const e of ends){const c=crosswind(w.wdir,w.wspd,w.wgst,e.hdg,varE),xw=Math.max(Math.abs(c.n.xw),c.g?Math.abs(c.g.xw):0),tw=Math.max(0,-c.n.hw,c.g?-c.g.hw:0);
+      const score=(lx?Math.max(0,xw-lx):0)*100+(lt!=null?Math.max(0,tw-lt)*100:0)+tw*3+xw;if(!best||score<best.score)best={rwy:e.name,c,xw,tw,score,w}}
+    if(!worst||best.score>worst.score)worst=best}
+  worst.overXw=!!lx&&worst.xw>lx;worst.overTw=lt!=null&&worst.tw>lt;worst.lim={xw:lx||null,tw:lt};return worst}
+function xwLine(k){if(!k)return'';const w=k.w,g=w.wgst?'G'+w.wgst:'';
+  return`<div class="small" style="margin-top:2px">Wind ${esc(k.w.lab)} ${String(w.wdir).padStart(3,'0')}/${w.wspd}${g} kt → best RWY <b>${esc(k.rwy)}</b>: crosswind <b class="${k.overXw?'xw-bad':''}">${k.xw} kt</b>${k.tw?`, tailwind <b class="${k.overTw?'xw-bad':''}">${k.tw} kt</b>`:''}${k.lim.xw||k.lim.tw!=null?` <span class="muted">(your limit ${k.lim.xw?'XW '+k.lim.xw:''}${k.lim.xw&&k.lim.tw!=null?', ':''}${k.lim.tw!=null?'TW '+k.lim.tw:''})</span>`:''}${k.overXw||k.overTw?' <span class="chip IFR">OVER LIMIT</span>':''}</div>`}
+function xwLimitsHTML(){return`<div class="card" id="xwSet"><h3>Your wind limits</h3><div class="small muted" style="margin-bottom:6px">Enter your own crosswind (including gusts) and tailwind limits from your company's manuals. Leave blank to just show the numbers. Flights 3000–3999 or Q400/DH8 types use the Q400 limits; everything else uses the 737 limits.</div>
+  <div class="fg c3">${['B737','Q400'].map(t=>`<div><label>${XW_TYPE[t]} crosswind kt</label><input inputmode="numeric" data-xw="${t}" data-k="xw" value="${esc(XWL[t].xw)}"></div><div><label>${XW_TYPE[t]} tailwind kt</label><input inputmode="numeric" data-xw="${t}" data-k="tw" value="${esc(XWL[t].tw)}"></div><div></div>`).join('')}</div>
+  <div class="btnrow" style="margin-top:8px"><button class="btn pri sm" id="xwSave">Save</button></div></div>`}
+/* ---- Briefing read aloud (on-device speech) ---- */
+const SAY={on:false};
+function sayAbbr(t){return String(t).replace(/\bFL\s?(\d{2,3})\b/g,'flight level $1').replace(/\bSM\b/g,'miles').replace(/\bkt\b/g,'knots').replace(/\bRVR\b/g,'R V R').replace(/\bTEMPO\b/g,'temporarily').replace(/\bBECMG\b/g,'becoming').replace(/\bPROB(\d+)\b/g,'probability $1 percent').replace(/\bOVC\b/g,'overcast').replace(/\bBKN\b/g,'broken').replace(/\bSCT\b/g,'scattered').replace(/\bFEW\b/g,'few').replace(/\bLIFR\b/g,'L I F R').replace(/\bMVFR\b/g,'M V F R').replace(/\bIFR\b/g,'I F R').replace(/\bVFR\b/g,'V F R').replace(/\bFDP\b/g,'duty').replace(/\bETA\b/g,'arrival time').replace(/\bETD\b/g,'departure time').replace(/\bSIGMETs?\b/g,m=>m.length>6?'sigmets':'sigmet').replace(/\bNOTAMs?\b/g,m=>m.toLowerCase()).replace(/\bRWY\b/g,'runway').replace(/–/g,' to ').replace(/(\d):(\d\d)/g,'$1 $2')}
+function apSay(B,id){const a=B.apInfo&&B.apInfo[id],n=a&&a.name?String(a.name).replace(/\b(INTL|INTERNATIONAL|AIRPORT|ARPT|MUNI)\b.*$/i,'').replace(/[/,].*$/,'').trim():'';return n?n.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()):id.split('').join(' ')}
+function sayWind(m){if(m.wspd==null)return'';if(m.wspd===0)return'wind calm, ';const d=(m.wdir==null||m.wdir==='VRB')?'variable':String(m.wdir).padStart(3,'0').split('').join(' ');return`wind ${d} at ${m.wspd}${m.wgst?' gusting '+m.wgst:''} knots, `}
+function briefSpeech(B){
+  const tz=DSET.homeTz,S=[],it=briefItems(B);const f=B.legs[0];
+  S.push(`Flight briefing for ${new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'long',day:'numeric',timeZone:tz}).format(f.off)}.`);
+  if(!B.r.none&&!B.r.noTimes)S.push(`Report at ${lhm(B.d.report,tz)}. Maximum duty ${fHM(B.r.max*60+B.r.ext)}, latest on-block ${lhm(B.r.limitEnd,tz)}.`);
+  S.push(it.length?`${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
+  for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing ${lhm(l.off,tzA)}${l.on?', '+fHM((l.on-l.off)/60000)+' flight':''}.`);
+    for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab} ${apSay(B,a)} now: ${sayWind(m)}visibility ${m.visib??'unknown'} miles, ${cloudStr(m.clouds)||'sky clear'}${m.temp!=null?', temperature '+m.temp:''}.`)}
+    if(l.xwArr)S.push(`Arrival crosswind about ${l.xwArr.xw} knots on runway ${l.xwArr.rwy}${l.xwArr.tw?', tailwind '+l.xwArr.tw:''}${l.xwArr.overXw||l.xwArr.overTw?', over your limit':''}.`);
+    if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(z=>z.v));if(w>=2)S.push(`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on this leg.`)}}
+  S.push('End of briefing. Check the full package before flight.');
+  return S.map(sayAbbr)}
+function sayToggle(btn){const ss=window.speechSynthesis;if(!ss){toast('Speech is not available on this device');return}
+  if(SAY.on){ss.cancel();SAY.on=false;btn.textContent='▶ Listen';return}
+  const B=BR.data;if(!B){toast('Briefing still loading');return}
+  ss.cancel();const parts=briefSpeech(B);SAY.on=true;btn.textContent='■ Stop';
+  parts.forEach((t,i)=>{const u=new SpeechSynthesisUtterance(t);u.lang='en-CA';u.rate=1;if(i===parts.length-1)u.onend=()=>{SAY.on=false;if(btn.isConnected)btn.textContent='▶ Listen'};ss.speak(u)})}
+/* ---- Offline copies of recent briefings ---- */
+function briefSave(key,B){try{const nt={},ntN={};for(const a in B.nts){const n=B.nts[a];if(!n){nt[a]=null;continue}ntN[a]=n.length;nt[a]=n.filter(z=>z.close||z.rsc).slice(0,25).map(z=>({...z,t:z.t.slice(0,600)}))}
+  const lean={...B,nts:nt,ntN,legs:B.legs.map(l=>({...l,pireps:l.pireps?l.pireps.map(z=>({p:{fltLvl:z.p.fltLvl,tbInt1:z.p.tbInt1,icgInt1:z.p.icgInt1},r:{along:z.r.along}})):null,tb:(l.tb||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl},r:{along:z.r.along}})),ic:(l.ic||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl}}))}))};
+  const all=LS.get('brcache',{});all[key]={at:Date.now(),B:lean};const keep=Object.entries(all).sort((a,b)=>b[1].at-a[1].at).slice(0,3);LS.set('brcache',Object.fromEntries(keep))}catch(e){}}
+function briefLoad(key){const c=LS.get('brcache',{})[key];return c||null}
 async function briefBuild(g){
-  if(BR.busy)return;BR.busy=true;
+  if(BR.busy)return;
+  if(navigator.onLine===false){const c=briefLoad(BR.sel),el=$('#brOut');if(c&&el){BR.data=c.B;BR.data.offline=c.at;el.innerHTML=briefHTML(BR.data);faWire();return}}
+  BR.busy=true;
   const out=()=>$('#brOut');
   try{
     const d=dutyFromGroup(g),r=dutyCalc(d),legs=g.map(l=>({x:l.x,off:l.off,on:l.on}));
     const aps=[...new Set(legs.flatMap(l=>[l.x.from,l.x.to]))];
     const[apR,mR,tR,sR]=await Promise.allSettled([aw('airport',{ids:aps.join(',')},3600000),aw('metar',{ids:aps.join(','),hours:2}),aw('taf',{ids:aps.join(',')}),aw('isigmet',{},300000)]);
     const pos={},met={},taf={};
-    for(const a of apR.status==='fulfilled'&&Array.isArray(apR.value)?apR.value:[])if(a.icaoId&&a.lat!=null)pos[a.icaoId]=[+a.lat,+a.lon];
+    const apInfo={};for(const a of apR.status==='fulfilled'&&Array.isArray(apR.value)?apR.value:[]){if(a.icaoId)apInfo[a.icaoId]=a;if(a.icaoId&&a.lat!=null)pos[a.icaoId]=[+a.lat,+a.lon]}
     for(const m of mR.status==='fulfilled'&&Array.isArray(mR.value)?mR.value:[]){if(m.lat!=null&&!pos[m.icaoId])pos[m.icaoId]=[+m.lat,+m.lon];if(!met[m.icaoId]||m.obsTime>met[m.icaoId].obsTime)met[m.icaoId]=m}
     for(const t of tR.status==='fulfilled'&&Array.isArray(tR.value)?tR.value:[])taf[t.icaoId]=t;
     const sigs=sR.status==='fulfilled'&&Array.isArray(sR.value)?sR.value:[];
@@ -2072,9 +2125,14 @@ async function briefBuild(g){
       try{const pr=await aw('pirep',{bbox,age:3},60000);l.pireps=(Array.isArray(pr)?pr:[]).filter(p=>p.lat!=null).map(p=>({p,r:routePos(pts,[p.lat,p.lon])})).filter(x=>x.r&&x.r.xt<=75)}catch(e){l.pireps=null}
       const now=Date.now()/1000;l.sig=sigs.filter(x=>!x.validTimeTo||x.validTimeTo>now).filter(x=>(x.coords||[]).some(c=>{const q=Array.isArray(c)?[c[1],c[0]]:[c.lat,c.lon];const rr=routePos(pts,q);return rr&&rr.xt<=150}));
       if(l.pireps){l.tb=l.pireps.map(x=>({...x,v:tbR(x.p)})).filter(x=>x.v>=1);l.ic=l.pireps.map(x=>({...x,v:icR(x.p)})).filter(x=>x.v>=1)}}
-    BR.data={d,r,legs,met,taf,nts,pos};
+    for(const l of legs){const lim=XWL[legType(l.x)];l.ac=legType(l.x);
+      l.xwDep=rwyCheck(apInfo[l.x.from],windsAt(taf[l.x.from],met[l.x.from],l.off-3600e3,l.off+3600e3),lim);
+      l.xwArr=l.on?rwyCheck(apInfo[l.x.to],windsAt(taf[l.x.to],met[l.x.to],l.on-3600e3,l.on+3600e3),lim):null}
+    BR.data={d,r,legs,met,taf,nts,pos,apInfo,at:Date.now()};briefSave(BR.sel,BR.data);
     const el=out();if(el){el.innerHTML=briefHTML(BR.data);faWire()}
-  }catch(e){const el=out();if(el)el.innerHTML=`<div class="card">Briefing unavailable: ${esc(e.message)}</div>`}
+  }catch(e){const c=briefLoad(BR.sel),el=out();
+    if(c&&el){BR.data=c.B;BR.data.offline=c.at;el.innerHTML=briefHTML(BR.data);faWire()}
+    else if(el)el.innerHTML=`<div class="card">Briefing unavailable: ${esc(e.message)}${navigator.onLine===false?'. You are offline and there is no saved copy of this day yet.':''}</div>`}
   finally{BR.busy=false}}
 function briefTaf(t,from,to){if(!t)return{cat:null,none:true};const s=from/1000,e=to/1000;if(t.validTimeTo&&t.validTimeTo<s)return{cat:null,expired:true};
   const fc=(t.fcsts||[]).filter(f=>{const end=f.timeTo||t.validTimeTo;return!(end<s||f.timeFrom>e)});
@@ -2091,6 +2149,7 @@ function briefItems(B){
     if(arr.cat==='LIFR'||arr.cat==='IFR')add(arr.cat==='LIFR'?'bad':'warn',`${l.x.to} ${arr.cat} forecast around ETA: ${arr.line}.`);
     if(dep.cat==='LIFR'||dep.cat==='IFR')add(dep.cat==='LIFR'?'bad':'warn',`${l.x.from} ${dep.cat} forecast around departure: ${dep.line}.`);
     for(const a of[l.x.from,l.x.to]){const m=met[a];if(m){const rv=metarRvr(m.rawOb);const lo=rv.length?Math.min(...rv.map(rvrFt)):null;if(lo!=null&&lo<2600)add(lo<1200?'bad':'warn',`${a} RVR down to ${lo.toLocaleString('en-CA')} ft now.`)}}
+    for(const[k,a,when]of[[l.xwDep,l.x.from,'departure'],[l.xwArr,l.x.to,'arrival']])if(k&&(k.overXw||k.overTw))add('bad',`${a} ${when}: best runway ${k.rwy} gives ${k.overXw?'crosswind '+k.xw+' kt':''}${k.overXw&&k.overTw?' and ':''}${k.overTw?'tailwind '+k.tw+' kt':''}, over your ${XW_TYPE[l.ac]||''} limit (${k.w.lab}).`);
     if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on ${leg}${(()=>{const f=l.tb.filter(x=>x.v===w).map(x=>x.p.fltLvl).filter(v=>v!=null);return f.length?' (FL'+[...new Set(f)].slice(0,3).join(', FL')+')':''})()}.`)}
     if(l.ic&&l.ic.length){const w=Math.max(...l.ic.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${w>=3?'Severe':'Moderate'} icing reported on ${leg}.`)}
     if(l.sig&&l.sig.length)add('warn',`${l.sig.length} SIGMET${l.sig.length>1?'s':''} near ${leg}: ${[...new Set(l.sig.map(s=>s.hazard||'SIGMET'))].join(', ')}.`)}
@@ -2099,7 +2158,8 @@ function briefItems(B){
 function briefHTML(B){
   const{d,r,legs,met,taf,nts}=B,tz=DSET.homeTz,items=briefItems(B),now=Date.now();
   const crew=[...new Set(legs.flatMap(l=>Array.isArray(l.x.crew)?l.x.crew:[]))],tails=[...new Set(legs.map(l=>l.x.tail).filter(Boolean))];
-  let h=`<div class="card"><h3>Key items</h3>${items.length?items.map(i=>`<div class="ck ${i.lvl}" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">${esc(i.txt)}</div></div>`).join(''):'<div class="ck ok" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">Nothing flagged: no IFR forecast at your times, no low RVR, no closures or route hazards found.</div></div>'}
+  let h=B.offline?`<div class="card" style="border-color:var(--warn)"><b>Offline copy</b> <span class="small">saved ${lhm(B.offline,tz)} ${tzAbbr(tz,B.offline)} (${fHM((now-B.offline)/60000)} ago). Weather and NOTAMs may have changed.</span></div>`:'';
+  h+=`<div class="card"><h3>Key items</h3>${items.length?items.map(i=>`<div class="ck ${i.lvl}" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">${esc(i.txt)}</div></div>`).join(''):'<div class="ck ok" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">Nothing flagged: no IFR forecast at your times, no low RVR, no closures or route hazards found.</div></div>'}
     <div class="small muted" style="margin-top:8px">Built ${lhm(now,tz)} ${tzAbbr(tz,now)} from public data. Not an official briefing; check the full package with NAV CANADA / your dispatch.</div></div>`;
   if(!r.none&&!r.noTimes)h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dgrid">
     <div><span class="lab">Report</span><b>${lhm(d.report,tz)}</b><span class="small">${tzAbbr(tz,d.report)} · ${zhm(d.report)}</span></div>
@@ -2114,9 +2174,10 @@ function briefHTML(B){
       return`<div style="margin-top:10px"><div class="row" style="gap:6px;align-items:center"><b style="font:600 16px var(--f-head);letter-spacing:1px">${esc(id)}</b><span class="small muted">${role}</span>${chip(c)}<span class="sp"></span><button class="btn sm" data-bwx="${esc(id)}">Airport</button></div>
         ${m?`<div class="tty" style="margin-top:4px"><span class="lab">METAR · ${ago(m.obsTime)}</span>${esc(m.rawOb||'')}</div>`:'<div class="small muted">No current METAR.</div>'}
         <div class="small" style="margin-top:4px">TAF at ${role==='Departure'?'ETD':'ETA'} ${ms?lhm(ms,role==='Departure'?tzA:tzB):''} (±1 h): ${tf.cat?chip(tf.cat)+' '+esc(tf.line):tf.expired?'<span class="muted">TAF ends before then</span>':tf.none?'<span class="muted">no TAF</span>':'<span class="muted">no change groups</span>'}</div>
+        ${xwLine(role==='Departure'?l.xwDep:l.xwArr)}
         ${rv.length?`<div class="small" style="margin-top:2px">RVR: ${rv.map(v=>`${esc(v.rwy)} ${esc(rvrTxt(v))}`).join(' · ')}</div>`:''}
         ${rsc?`<div class="tty" style="margin-top:4px"><span class="lab">Runway surface</span>${esc(rsc.t.slice(0,400))}</div>`:''}
-        ${n==null?'<div class="small muted">NOTAMs unavailable.</div>':cl.length?`<details style="margin-top:4px"><summary class="small"><span class="chip IFR">${cl.length} CLSD / U/S</span> of ${n.length} NOTAMs</summary>${cl.slice(0,10).map(z=>`<div class="tty" style="margin-top:4px">${esc(z.t.slice(0,500))}</div>`).join('')}</details>`:`<div class="small muted">${n.length} NOTAMs, no closures or outages.</div>`}</div>`};
+        ${n==null?'<div class="small muted">NOTAMs unavailable.</div>':cl.length?`<details style="margin-top:4px"><summary class="small"><span class="chip IFR">${cl.length} CLSD / U/S</span> of ${(B.ntN&&B.ntN[id])||n.length} NOTAMs</summary>${cl.slice(0,10).map(z=>`<div class="tty" style="margin-top:4px">${esc(z.t.slice(0,500))}</div>`).join('')}</details>`:`<div class="small muted">${(B.ntN&&B.ntN[id])||n.length} NOTAMs, no closures or outages.</div>`}</div>`};
     const tb=l.tb||[],ic=l.ic||[];
     h+=`<div class="card"><div class="row" style="gap:8px;align-items:center"><b style="font:700 20px var(--f-head);letter-spacing:1px">${esc(x.fno||'')}</b>${flap(x.from)}<span class="flap-sep">✈</span>${flap(x.to)}${x.dh?'<span class="chip MVFR">DH</span>':''}<span class="sp"></span><button class="btn sm" data-leg="${esc(x.id)}">Leg</button></div>
       <div class="small tm" style="margin-top:4px">${lhm(l.off,tzA)} ${tzAbbr(tzA,l.off)} → ${l.on?lhm(l.on,tzB)+' '+tzAbbr(tzB,l.on):'?'} · ${zhm(l.off)}–${l.on?zhm(l.on):'?'}${l.on?' · '+fHM((l.on-l.off)/60000):''}${l.nm?' · '+l.nm+' NM':''}</div>

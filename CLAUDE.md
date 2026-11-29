@@ -7,7 +7,7 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
   - `index.html`: the whole front end in one file (4 inline `<script>` blocks: weather/maps/traffic, logbook, schedule/duty/checks, sync). Leaflet comes from unpkg.
   - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/cron`). D1 binding `DB` (database `gofly`).
   - `functions/_alerts.js`: alert checks called by `/api/cron`.
-  - `sw.js`: service worker for push notifications only (no caching). `manifest.webmanifest`, icons.
+  - `sw.js`: service worker for push notifications plus an offline copy of the app shell (network-first for pages and static files, cache-first for Leaflet from unpkg; never caches `/api/` or `/cdn-cgi/`, and never caches redirected responses such as the Access login). Bump `SHELL` when the cached file list changes. `manifest.webmanifest`, icons.
 - **Separate Workers**, deployed by hand (NOT by pushing): `workers/gofly-wx.js` (public weather proxy at gofly-wx.goflywx.workers.dev) and `workers/gofly-alerts.js` (15-minute cron that POSTs to `/api/cron`). Changing these files does nothing until someone redeploys them in Cloudflare.
 
 ## FLICA sync (Schedule tab)
