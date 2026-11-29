@@ -2178,13 +2178,24 @@ function faAuto(B){
       if(c==='IFR'||c==='LIFR')push('Safety',`${a} is ${c}: cabin secure early for the approach; a go-around or diversion is possible.`)}}}
   if(!B.r.none&&!B.r.noTimes&&B.r.margin<60)push('Communication',`Duty is tight (${fHM(Math.max(0,B.r.margin))} margin): flag any delay to the flight deck early.`);
   return o}
+/* One event per flying duty day: the first time a duty day is briefed it gets the next event in the rotation
+   (the turbulence event first if turbulence is reported and it hasn't been used lately), then keeps it.
+   Days without flights (office, training, off) are never duty days here, so they don't use one up. */
+function faDutyKey(B){const f=B.legs[0];return f?`${f.x.date}|${f.x.fno||''}|${f.x.from}`:''}
 function faPickEvent(B){
-  if(FA.ev&&FA_EVENTS.some(e=>e.id===FA.ev))return FA_EVENTS.find(e=>e.id===FA.ev);
+  const key=faDutyKey(B),st=LS.get('faev',{map:{},order:[]});st.map=st.map||{};st.order=st.order||[];
+  const byId=id=>FA_EVENTS.find(e=>e.id===id);
+  if(key&&st.map[key]&&byId(st.map[key]))return byId(st.map[key]);
+  const recent=st.order.slice(-(FA_EVENTS.length-1)).map(k=>st.map[k]).filter(Boolean);
   const turb=B.legs.some(l=>l.tb&&l.tb.some(z=>z.v>=2))||B.legs.some(l=>(l.sig||[]).some(s=>/TURB/i.test(s.hazard||'')));
-  if(turb)return FA_EVENTS[0];
-  const cold=Object.values(B.met).some(m=>m&&m.temp!=null&&m.temp<=0);
-  const day=Math.floor(Date.now()/864e5),pool=cold?FA_EVENTS.filter(e=>e.tags.includes('winter')||!e.tags.includes('turb')):FA_EVENTS;
-  return pool[day%pool.length]}
+  let ev=turb&&!recent.slice(-3).includes('sq321')?byId('sq321'):null;
+  if(!ev){const last=st.order.length?st.map[st.order[st.order.length-1]]:null,li=FA_EVENTS.findIndex(e=>e.id===last);
+    for(let k=1;k<=FA_EVENTS.length;k++){const c=FA_EVENTS[(li+k+FA_EVENTS.length)%FA_EVENTS.length];if(!recent.includes(c.id)||k===FA_EVENTS.length){ev=c;break}}}
+  if(key){st.map[key]=ev.id;st.order=st.order.filter(k=>k!==key).concat(key);
+    if(st.order.length>60){for(const k of st.order.splice(0,st.order.length-60))delete st.map[k]}
+    LS.set('faev',st)}
+  return ev}
+function faSetEvent(B,id){const key=faDutyKey(B);if(!key)return;const st=LS.get('faev',{map:{},order:[]});st.map=st.map||{};st.order=st.order||[];st.map[key]=id;if(!st.order.includes(key))st.order.push(key);LS.set('faev',st)}
 function faHTML(B){
   const auto=faAuto(B),ev=faPickEvent(B);FA.cur=ev;
   let h=`<div class="card" id="faCard"><div class="row" style="align-items:center"><h3 style="margin:0;flex:1">Cabin crew briefing</h3><button class="btn sm" id="faShare">Share</button><button class="btn sm" id="faEdit">${FA.edit?'Done':'Edit my items'}</button></div>`;
@@ -2200,7 +2211,7 @@ function faWire(){
   const c=$('#faCard');if(!c)return;const re=()=>{c.outerHTML=faHTML(BR.data);faWire()};
   $('#faEdit').onclick=()=>{if(FA.edit){c.querySelectorAll('[data-fastd]').forEach(t=>{FA.std[t.dataset.fastd]=t.value.split('\n').map(s=>s.trim()).filter(Boolean)});LS.set('fabrief',FA.std)}FA.edit=!FA.edit;re()};
   if($('#faReset'))$('#faReset').onclick=()=>{FA.std=Object.assign({},FA_DEF);LS.set('fabrief',{});FA.edit=false;re()};
-  c.querySelectorAll('[data-faev]').forEach(b=>b.onclick=()=>{const i=FA_EVENTS.indexOf(FA.cur);FA.ev=FA_EVENTS[(i+ +b.dataset.faev+FA_EVENTS.length)%FA_EVENTS.length].id;re()});
+  c.querySelectorAll('[data-faev]').forEach(b=>b.onclick=()=>{const i=FA_EVENTS.indexOf(FA.cur);faSetEvent(BR.data,FA_EVENTS[(i+ +b.dataset.faev+FA_EVENTS.length)%FA_EVENTS.length].id);re()});
   if($('#faShare'))$('#faShare').onclick=()=>{const B=BR.data,a=faAuto(B),ev=FA.cur,L=[`Cabin crew briefing · ${B.legs.map(l=>`${l.x.fno||''} ${l.x.from}-${l.x.to}`).join(', ')}`];
     for(const k of FA_CATS){const it=[...(a[k]||[]),...(FA.std[k]||[])];if(it.length){L.push('',k.toUpperCase());it.forEach(t=>L.push('- '+t))}}
     L.push('','LESSON: '+ev.title+' ('+ev.when+')',ev.what,'Talk about: '+ev.talk,ev.src);const txt=L.join('\n');
