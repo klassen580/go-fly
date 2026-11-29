@@ -14,6 +14,10 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - A web page can't read flica.net, so `flicaGrab()` in `index.html` is turned into a `javascript:` bookmark ("Send to Go Fly") that the owner taps on FLICA after logging in. It must stay self-contained (no outside references): it's stringified. It crawls only same-origin Schedules/Calendar links (deny-list `NO` blocks bidding, trades, requests, sign-out), collects export files (.vcs/.ics/zip/exe), and opens Go Fly with `#flicadata=` (gzip+base64url) or, for big payloads, `#flicarecv` + postMessage.
 - Go Fly (`flicaInbound`/`flicaReceive`) only accepts data from `*.flica.net`, and nothing is saved until the owner taps Import. The Roster view (month calendar + trips) reads the `sched` store; no new stored fields.
 
+## Flight Crew View
+- FC View sync: the owner points FC View's calendar export at a Google/iCloud/Outlook calendar and pastes its private iCal link; `/api/calfeed` stores it in `kv` (host allowlist `CAL_ALLOW`) and returns the ICS; the Schedule replaces `src:'fcv'` items on each sync.
+- FC View CSV export (`DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW`): times are local per airport. `fcvParseCSV`/`fcvResolve` (script 1) convert via airport time zones (Open-Meteo `timezone=auto`, cached in `gfw_aptz`). Logbook → Import turns it into flights; Schedule → FC View card adds optional `crew` (array of "POS Name" strings, no employee numbers) and `tail` fields to matching `sched` items.
+
 ## Auth model
 - Cloudflare Access protects the site; the API also verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then `email` must equal `OWNER_EMAIL`. Missing config means every request is refused (503).
 - `/api/cron` is the one path without Access: it needs the `X-Cron-Key` header to match `CRON_KEY` (constant-time compare, header only).

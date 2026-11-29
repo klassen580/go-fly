@@ -377,6 +377,13 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .near{padding:8px;margin-bottom:10px}
 .near button.btn{font:600 13px var(--f-mono);letter-spacing:.8px;color:#F3EAD3;white-space:nowrap}
 .near button.btn:not(.pri):active{background:rgba(185,154,88,.18)}
+.rleg.tap{cursor:pointer;border-radius:4px}.rleg.tap:hover,.rleg.tap:focus{background:rgba(185,154,88,.14);outline:none}
+.legpick.on{background:rgba(185,154,88,.18)}
+.sheet-ov{position:fixed;inset:0;z-index:3000;background:rgba(10,16,22,.55);display:none;align-items:flex-end;justify-content:center}
+.sheet-ov.open{display:flex}
+.sheet{box-sizing:border-box;width:min(640px,100%);max-height:88vh;overflow:auto;margin:0;border-radius:14px 14px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+body.noscroll{overflow:hidden}
+.crewl{display:grid;gap:4px}.crewl .chip{min-width:28px;text-align:center}
 </style>
 </head>
 <body>
@@ -655,6 +662,50 @@ async function routed(target,ttl,src){
     throw last||new Error('network');
   });
 }
+/* ---- Flight Crew View CSV export (DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW) ----
+   Times are local at each airport. Used by Logbook import (history) and Schedule (crew per leg). */
+const IATA_ICAO={CUN:'MMUN',PVR:'MMPR',SJD:'MMSD',MZT:'MMMZ',HUX:'MMBT',ZIH:'MMZH',MEX:'MMMX',GDL:'MMGL',MBJ:'MKJS',KIN:'MKJP',PUJ:'MDPC',SDQ:'MDSD',POP:'MDPP',LRM:'MDLR',HNL:'PHNL',OGG:'PHOG',KOA:'PHKO',LIH:'PHLI',ANC:'PANC',FAI:'PAFA',JNU:'PAJN',LHR:'EGLL',LGW:'EGKK',MAN:'EGCC',GLA:'EGPF',EDI:'EGPH',DUB:'EIDW',CDG:'LFPG',AMS:'EHAM',BCN:'LEBL',MAD:'LEMD',FCO:'LIRF',KEF:'BIKF',NAS:'MYNN',GCM:'MWCR',LIR:'MRLB',SJO:'MROC',BZE:'MZBZ',AUA:'TNCA',SXM:'TNCM',CUR:'TNCC',UVF:'TLPL',ANU:'TAPA',BGI:'TBPB',POS:'TTPP',VRA:'MUVR',HOG:'MUHG',CCC:'MUCC',SNU:'MUSC',HAV:'MUHA',CYO:'MUCL',PLS:'MBPV',STT:'TIST',SJU:'TJSJ',BDA:'TXKF',SAL:'MSLP',GUA:'MGGT',RTB:'MHRO',PTY:'MPTO'};
+function iataToIcao(c){c=String(c||'').toUpperCase().trim();if(/^[A-Z]{4}$/.test(c))return c;if(!/^[A-Z0-9]{3}$/.test(c))return c;return IATA_ICAO[c]||((c[0]==='Y'||c[0]==='Z')?'C'+c:'K'+c)}
+const fcvTitle=s=>String(s||'').toLowerCase().replace(/\b[a-z]/g,m=>m.toUpperCase());
+function fcvCrew(s){const out=[],re=/\(\s*([A-Z]{2,3})\s+(?:\((pairing)\)\s+)?([^()]*?)\s*(?:\d{2,9})?\s*\)/gi;let m;
+  while((m=re.exec(String(s||'')))){const w=m[3].trim().split(/\s+/).filter(Boolean);if(!w.length)continue;const name=fcvTitle(w.length>1?[...w.slice(1),w[0]].join(' '):w[0]);out.push({pos:m[1].toUpperCase(),name,pairing:!!m[2]})}
+  return out}
+function fcvParseCSV(text){
+  const rows=parseCSV(text),N=c=>String(c||'').toUpperCase().replace(/[^A-Z]/g,'');
+  const hi=rows.findIndex(r=>{const h=r.map(N);return h.includes('FCVTAIL')||(h.includes('CREW')&&h.includes('FLIGHT')&&h.includes('DEPTIME'))});
+  if(hi<0)return null;const H=rows[hi].map(N),col=k=>H.indexOf(k);
+  const legs=[];
+  for(const r of rows.slice(hi+1)){const g=k=>{const i=col(k);return i<0?'':String(r[i]||'').trim()};
+    let d=g('DATE'),m;if((m=d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)))d=`${m[3]}-${two(+m[1])}-${two(+m[2])}`;else if(!/^\d{4}-\d{2}-\d{2}$/.test(d))continue;
+    const dep=g('DEPTIME').replace(/\D/g,''),arr=g('ARRTIME').replace(/\D/g,''),bl=g('BLOCK').replace(/\D/g,'');
+    let tail=(g('TAIL')||g('FCVTAIL')).toUpperCase().replace(/[^A-Z0-9]/g,'');if(/^C[A-Z]{4}$/.test(tail))tail='C-'+tail.slice(1);
+    legs.push({date:d,dh:/^(y|yes|1|true|dh|x)$/i.test(g('DH')),tail,type:g('EQP').toUpperCase(),fno:g('FLIGHT').toUpperCase(),from:iataToIcao(g('DEP')),to:iataToIcao(g('ARR')),
+      dep:dep.length>=3?dep.padStart(4,'0'):'',arr:arr.length>=3?arr.padStart(4,'0'):'',block:bl.length>=3?+bl.slice(0,-2)*60+ +bl.slice(-2):null,crew:fcvCrew(g('CREW'))})}
+  const cnt={};legs.forEach(l=>l.crew.forEach(c=>{cnt[c.name]=(cnt[c.name]||0)+1}));
+  const self=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
+  return{legs,self:self&&legs.length>1&&self[1]>=legs.length*0.8?self[0]:null}}
+/* airport time zones: coordinates, then Open-Meteo's timezone=auto; cached forever */
+const APTZ=LS.get('aptz',{});
+async function apTz(icao){
+  if(APTZ[icao])return APTZ[icao];
+  let lat=null,lon=null;
+  try{if(typeof apCoords==='function'){const[c]=await apCoords([icao]);if(c){lat=c[0];lon=c[1]}}}catch(e){}
+  if(lat==null){try{const a=await aw('airport',{ids:icao},864e5);const p=(Array.isArray(a)?a:[])[0];if(p){lat=+p.lat;lon=+p.lon}}catch(e){}}
+  if(lat==null)return null;
+  try{const j=await fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&timezone=auto&forecast_days=1&daily=sunrise`);
+    if(j&&j.timezone&&j.timezone!=='GMT'){APTZ[icao]=j.timezone;LS.set('aptz',APTZ);return j.timezone}}catch(e){}
+  return null}
+function localToUtcMs(date,hhmm,tz){const off=(ms)=>{const p={};new Intl.DateTimeFormat('en-CA',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(ms)).forEach(x=>p[x.type]=x.value);return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour%24,+p.minute)-Math.floor(ms/60000)*60000};
+  const g=Date.UTC(+date.slice(0,4),+date.slice(5,7)-1,+date.slice(8,10),+hhmm.slice(0,2),+hhmm.slice(2,4));const ms=g-off(g);return g-off(ms)}
+/* adds UTC times to parsed legs (dep local + block; falls back to arrival local) */
+async function fcvResolve(legs,onProgress){
+  const aps=[...new Set(legs.flatMap(l=>[l.from,l.to]))],tz={};let i=0;
+  for(const a of aps){tz[a]=await apTz(a);i++;onProgress&&onProgress(i,aps.length)}
+  for(const l of legs){const tzd=tz[l.from],tza=tz[l.to];
+    l.outMs=l.dep&&tzd?localToUtcMs(l.date,l.dep,tzd):null;
+    l.inMs=l.outMs&&l.block!=null?l.outMs+l.block*60000:(l.arr&&tza?localToUtcMs(l.date,l.arr,tza):null);
+    if(l.outMs&&l.inMs&&l.inMs<l.outMs)l.inMs+=864e5}
+  return{tz,missing:aps.filter(a=>!tz[a])}}
 const aw=(path,params,ttl=40000)=>routed(AW+path+'?'+new URLSearchParams({...params,format:'json'}).toString(),ttl,'aw');
 /* NAV CANADA CFPS weather feed (unofficial JSON): one product per request */
 const nc=(alpha,site,extra={},ttl=60000)=>routed(NC+'?'+new URLSearchParams({site,alpha,...extra}).toString(),ttl,'nc').then(j=>(j&&j.data)||[]);
@@ -1793,8 +1844,36 @@ function parseCSV(text){
     else cell+=c}
   row.push(cell);if(row.some(x=>x.trim()))rows.push(row);return rows;
 }
+/* Flight Crew View CSV history -> logbook rows (actual times are local per airport; converted to UTC) */
+async function lgImportFcv(fv,name){
+  const box=$('#lgImp');box.innerHTML=`<div class="card"><h3>Flight Crew View import · ${esc(name)}</h3><div class="small muted" id="lgFvProg">Looking up airport time zones…</div></div>`;
+  const flights=fv.legs.filter(l=>!l.dh),dhN=fv.legs.length-flights.length;
+  const{missing}=await fcvResolve(flights,(i,n)=>{const e=$('#lgFvProg');if(e)e.textContent=`Looking up airport time zones… ${i}/${n}`});
+  const have=new Set(LG.flights.map(dupKey)),recs=[];let dup=0,noTz=0;
+  const selfC=fv.self?flights.map(l=>l.crew.find(c=>c.name===fv.self)).filter(Boolean):[];
+  for(const l of flights){
+    if(!l.outMs){noTz++;continue}
+    const me=fv.self&&l.crew.find(c=>c.name===fv.self),pos=me?me.pos:'';
+    const pilots=l.crew.filter(c=>/^(CA|FO|RP|SO|FB)$/.test(c.pos)&&c.name!==fv.self).map(c=>`${c.pos} ${c.name}`);
+    const o={date:new Date(l.outMs).toISOString().slice(0,10),fno:l.fno,reg:l.tail,type:l.type||lgTypeForReg(l.tail)||'',from:l.from,to:l.to,
+      out:zhmPlain(l.outMs),in:l.inMs?zhmPlain(l.inMs):'',block:l.block!=null?l.block/60:null,pos,other:pilots.join('; '),remarks:'Flight Crew View'};
+    if(o.block!=null){if(pos==='CA')o.pic=o.block;else if(pos==='FO')o.sic=o.block}
+    const c=cleanFlight(o);if(have.has(dupKey(c))){dup++;continue}have.add(dupKey(c));
+    try{const nr=await calcNight(c);if(nr.night)c.night=nr.night}catch(e){}
+    recs.push(c)}
+  LG.imp={recs,name};
+  box.innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Flight Crew View import · ${esc(name)}</h3>
+    <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} already in your logbook`:''}${dhN?` · ${dhN} deadheads skipped`:''}${noTz?` · ${noTz} skipped (unknown airport time zone)`:''}</div>
+    <div class="small muted" style="margin-top:6px">Times converted from each airport's local time to UTC. ${fv.self?`You are <b>${esc(fv.self)}</b>: CA legs logged as PIC, FO legs as SIC; other pilots go in Other Pilot.`:'Your name could not be detected, so PIC/SIC is left blank.'} Night time is calculated; takeoffs and landings aren't in the export, so add those yourself.</div>
+    ${missing.length?`<div class="small" style="margin-top:4px;color:var(--warn)">No time zone for: ${esc(missing.join(', '))}. Add them under Logbook airports, then import again.</div>`:''}
+    ${recs.length?`<div class="small" style="margin-top:6px">First: ${esc(recs[0].date)} ${esc(recs[0].fno||'')} ${esc(recs[0].from)}→${esc(recs[0].to)} out ${esc(recs[0].out||'')}Z ${fmtDur(recs[0].block)}${recs[0].night?' · night '+fmtDur(recs[0].night):''}</div>`:''}
+    <div class="btnrow" style="margin-top:10px">${recs.length?`<button class="btn pri" id="lgImpGo">Import ${recs.length.toLocaleString('en-CA')} flights</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{LG.flights.push(...LG.imp.recs);lgSort();if(lgPersist())toast(`Imported ${LG.imp.recs.length} flights`);LG.imp=null;box.innerHTML='';lgRender()};
+  $('#lgImpX').onclick=()=>{LG.imp=null;box.innerHTML=''}}
+const zhmPlain=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())};
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
+  {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
   const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
   if(hi<0){toast('No "Date" column found in that file');return}
   const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
@@ -1903,7 +1982,7 @@ function schRow(x){
   return`<div class="sch" data-id="${esc(x.id)}"><div class="h">${route}${x.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(x.fno)}</span>`:''}${x.dh?'<span class="chip MVFR">DH</span>':''}${x.trip?`<span class="chip">${esc(x.trip)}</span>`:''}<span style="flex:1"></span><button class="btn sm" data-sdel="${esc(x.id)}">✕</button></div>
   <div class="small tm" style="font-size:13px;margin-top:4px">${times}${x.report?` · report ${x.lt?hm2(x.report)+' local':esc(x.report)+'Z'}`:''}</div>
   ${x.title&&isFlight?`<div class="small muted">${esc(x.title)}</div>`:''}${x.notes?`<div class="small muted">${esc(x.notes)}</div>`:''}
-  ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm" data-swx="${esc(x.from)}">${esc(x.from)} weather</button><button class="btn sm" data-swx="${esc(x.to)}">${esc(x.to)} weather</button></div>`:''}</div>`;
+  ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" data-leg="${esc(x.id)}">Details</button><button class="btn sm" data-swx="${esc(x.from)}">${esc(x.from)} weather</button><button class="btn sm" data-swx="${esc(x.to)}">${esc(x.to)} weather</button></div>`:''}</div>`;
 }
 function schRender(){
   const v=$('#schView');if(!v)return;
@@ -1941,6 +2020,76 @@ function schRender(){
   if($('#schClear'))$('#schClear').onclick=e=>{if(SCH.armed!=='clr'){SCH.armed='clr';e.target.textContent='Tap again to clear the whole schedule';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Clear schedule'},3500);return}SCH.armed=null;SCH.items=[];schSave();schRender()};
   if(SCH.adding)schFormWire();
 }
+/* ---- Leg card: tap a flight on Roster or Board (like Flight Crew View's leg page) ---- */
+const AIRLINE_ICAO={WS:'WJA',WR:'WEN',AC:'ACA',QK:'JZA',PD:'POE',TS:'TSC',F8:'FLE',WG:'SWG',RV:'ROU',MO:'CAV','8P':'PCO','5T':'MPE',AS:'ASA',UA:'UAL',DL:'DAL',AA:'AAL',WN:'SWA',B6:'JBU',NK:'NKS',F9:'FFT',G4:'AAY',AM:'AMX',Y4:'VOI'};
+function legCallsigns(fno){
+  const m=String(fno||'').toUpperCase().replace(/\s+/g,'').match(/^([A-Z0-9]{2}?[A-Z]?)??(\d{1,4})[A-Z]?$/)||String(fno||'').toUpperCase().replace(/\s+/g,'').match(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])(\d{1,4})/);
+  if(!m)return[];const pre=(m[1]||'WS'),n=String(+m[2]);
+  if(/^[A-Z]{3}$/.test(pre))return[pre+n];
+  const icao=AIRLINE_ICAO[pre];if(!icao)return[];
+  return pre==='WS'&&+n>=3000&&+n<4000?['WEN'+n,'WJA'+n]:pre==='WS'?['WJA'+n,'WEN'+n]:[icao+n]}
+const gcNm=(a,b,c,d)=>{const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 3440.065*2*Math.asin(Math.min(1,Math.sqrt(x)))};
+function legTimes(x){const off=schStart(x),m=x.dep&&x.arr?minsBetween(x.dep,x.arr):null;return{off,on:m!=null?off+m*60000:null,blk:m}}
+function legOpen(id){
+  const x=SCH.items.find(i=>i.id===id);if(!x)return;
+  let ov=$('#legSheet');if(!ov){ov=document.createElement('div');ov.id='legSheet';ov.className='sheet-ov';document.body.appendChild(ov);ov.addEventListener('click',e=>{if(e.target===ov)legClose()})}
+  const t=legTimes(x),tz=DSET.homeTz,tzA=APTZ[x.from]||tz,tzB=APTZ[x.to]||tz;
+  if(!APTZ[x.from]||!APTZ[x.to])Promise.all([apTz(x.from),apTz(x.to)]).then(r=>{if(r.every(Boolean)&&$('#legSheet.open')&&!legOpen.re){legOpen.re=1;legOpen(id);legOpen.re=0}}).catch(()=>{});
+  const sameDay=SCH.items.filter(i=>i.from&&i.to&&i.date===x.date).sort((a,b)=>schStart(a)-schStart(b));
+  ov.innerHTML=`<div class="sheet card" role="dialog" aria-label="Flight details">
+    <div class="row" style="align-items:center;gap:8px"><span class="tm" style="color:var(--brass);font-size:13px">FLT</span><b style="font:700 26px var(--f-head);letter-spacing:1px">${esc(x.fno||'—')}</b>${x.dh?'<span class="chip MVFR">DH</span>':''}<span style="flex:1"></span><button class="btn sm" id="legX" aria-label="Close">✕</button></div>
+    <div class="h" style="display:flex;align-items:center;gap:8px;margin:8px 0">${flap(x.from)}<span class="flap-sep">✈</span>${flap(x.to)}</div>
+    <div class="small muted">${esc(x.date)}${x.trip?' · pairing '+esc(x.trip):''}${x.title?' · '+esc(x.title):''}</div>
+    <div class="dgrid" style="margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div><span class="lab">Sched out · ${esc(x.from)}</span><b style="font-size:18px">${t.off?lhm(t.off,tzA):'—'}</b><span class="small">${t.off?tzAbbr(tzA,t.off)+' · '+zhm(t.off):''}</span></div>
+      <div><span class="lab">Sched in · ${esc(x.to)}</span><b style="font-size:18px">${t.on?lhm(t.on,tzB):'—'}</b><span class="small">${t.on?tzAbbr(tzB,t.on)+' · '+zhm(t.on):''}</span></div>
+      <div><span class="lab">Block</span><b style="font-size:18px">${t.blk!=null?fHM(t.blk):'—'}</b><span class="small">scheduled</span></div>
+      <div><span class="lab">Report</span><b style="font-size:18px">${x.report?(x.lt?hm2(x.report):esc(x.report)+'Z'):'—'}</b><span class="small">${x.report&&x.lt?'local':''}</span></div>
+    </div>
+    <h3 style="margin-top:14px">Live aircraft</h3><div id="legLive" class="small muted">Checking ADS-B…</div>
+    <h3 style="margin-top:14px">Weather</h3><div id="legWx" class="small muted">Loading…</div>
+    <h3 style="margin-top:14px">Crew &amp; hotel</h3><div id="legCrew" class="small">${Array.isArray(x.crew)&&x.crew.length?`<div class="crewl">${x.crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${x.tail?`<div class="muted" style="margin-top:4px">Tail ${esc(x.tail)}</div>`:''}${x.notes?`<div class="tty" style="white-space:pre-wrap;margin-top:6px">${esc(x.notes)}</div>`:''}${!(x.crew&&x.crew.length)&&!x.notes?'<span class="muted">No crew list yet. In Flight Crew View, export CSV and open it with “Import FC View CSV” on the Schedule board.</span>':''}</div>
+    ${sameDay.length>1?`<h3 style="margin-top:14px">Today's legs</h3>${sameDay.map(l=>{const tt=legTimes(l);return`<button class="rleg legpick${l.id===x.id?' on':''}" data-leg="${esc(l.id)}" style="width:100%;background:none;border:0;text-align:left;color:inherit;cursor:pointer"><span>${tt.off?lhm(tt.off,tz):''}</span><span><b>${esc(l.from)} → ${esc(l.to)}</b> ${esc(l.fno||'')}</span><span class="muted">${tt.blk!=null?fHM(tt.blk):''}</span></button>`}).join('')}`:''}
+    <div class="btnrow" style="margin-top:14px"><button class="btn" data-lgwx="${esc(x.from)}">${esc(x.from)} airport</button><button class="btn" data-lgwx="${esc(x.to)}">${esc(x.to)} airport</button><button class="btn pri" id="legRoute">Route brief</button></div>
+    <div class="small muted" style="margin-top:8px">Live data from public ADS-B (adsb.lol). Gates and actual out/in times aren't available from free sources.</div></div>`;
+  ov.classList.add('open');document.body.classList.add('noscroll');
+  $('#legX').onclick=legClose;
+  ov.querySelectorAll('[data-lgwx]').forEach(b=>b.onclick=()=>{legClose();openStation(b.dataset.lgwx)});
+  ov.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>legOpen(b.dataset.leg));
+  $('#legRoute').onclick=()=>{legClose();window.openRoute(`${x.from} ${x.to}`,'')};
+  legWx(x);legLive(x,t)}
+function legClose(){const ov=$('#legSheet');if(ov){ov.classList.remove('open');ov.innerHTML=''}document.body.classList.remove('noscroll')}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')legClose()});
+async function legWx(x){
+  try{const d=await aw('metar',{ids:`${x.from},${x.to}`,hours:2});const by={};(Array.isArray(d)?d:[]).sort((a,b)=>b.obsTime-a.obsTime).forEach(m=>{if(!by[m.icaoId])by[m.icaoId]=m});
+    const el=$('#legWx');if(!el)return;el.classList.remove('muted');
+    el.innerHTML=[x.from,x.to].map(id=>{const m=by[id];if(!m)return`<div class="muted">${esc(id)}: no current METAR</div>`;const c=m.fltCat||'';return`<div class="tty" style="margin-top:6px"><span class="lab">${esc(id)} ${c?`<span class="chip ${esc(c)}">${esc(c)}</span>`:''} · ${ago(m.obsTime)}</span>${esc(m.rawOb||'')}</div>`}).join('');
+    legWx.by=by}catch(e){const el=$('#legWx');if(el)el.textContent='Weather unavailable: '+e.message}}
+async function legLive(x,t){
+  const el=$('#legLive');if(!el)return;const now=Date.now();
+  if(!t.off||now<t.off-3*3600e3){el.textContent=t.off?`Live tracking starts about 3 h before departure (${fHM((t.off-now)/60000)} to go).`:'No departure time.';return}
+  if(t.on&&now>t.on+2*3600e3){el.textContent='This flight has finished.';return}
+  const cs=legCallsigns(x.fno);if(!cs.length){el.textContent='Add a flight number like WS1500 to track it.';return}
+  try{let ac=null,used='';
+    for(const c of cs){const j=await routed(`https://api.adsb.lol/v2/callsign/${c}`,20000,'adsb');const a=(j&&Array.isArray(j.ac)?j.ac:[]).find(a=>String(a.flight||'').trim().toUpperCase()===c)||(j&&j.ac&&j.ac[0]);if(a){ac=a;used=c;break}}
+    const el2=$('#legLive');if(!el2)return;
+    if(!ac){el2.textContent=`${cs.join(' / ')} isn't showing on ADS-B right now${now<t.off?' (not departed yet)':''}.`;return}
+    let wx=legWx.by||{};const dst=wx[x.to],orig=wx[x.from];
+    const gnd=ac.alt_baro==='ground'||ac.gs!=null&&ac.gs<50,alt=typeof ac.alt_baro==='number'?ac.alt_baro:null;
+    let dist=null,eta=null;if(dst&&dst.lat!=null&&ac.lat!=null){dist=gcNm(ac.lat,ac.lon,dst.lat,dst.lon);if(!gnd&&ac.gs>80)eta=now+dist/ac.gs*3600e3}
+    const atOrig=orig&&ac.lat!=null&&gcNm(ac.lat,ac.lon,orig.lat,orig.lon)<5;
+    const status=gnd?(atOrig?'On the ground at '+esc(x.from):dist!=null&&dist<5?'Landed at '+esc(x.to):'On the ground'):'Airborne';
+    el2.classList.remove('muted');
+    el2.innerHTML=`<div class="dgrid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div><span class="lab">${esc(used)}</span><b style="font-size:18px">${status}</b><span class="small">${esc(ac.r||'')} ${esc(ac.t||'')}</span></div>
+      <div><span class="lab">${eta?'ETA':'Distance to '+esc(x.to)}</span><b style="font-size:18px">${eta?lhm(eta,DSET.homeTz):dist!=null?Math.round(dist)+' NM':'—'}</b><span class="small">${eta?tzAbbr(DSET.homeTz,eta)+' · '+zhm(eta)+(t.on?` · sched ${lhm(t.on,DSET.homeTz)}`:''):''}</span></div>
+      <div><span class="lab">Altitude</span><b style="font-size:18px">${alt!=null?(alt>=18000?'FL'+Math.round(alt/100):alt.toLocaleString('en-CA')+' ft'):gnd?'Ground':'—'}</b><span class="small">${ac.baro_rate?((ac.baro_rate>0?'↑ ':'↓ ')+Math.abs(Math.round(ac.baro_rate/100)*100)+' fpm'):''}</span></div>
+      <div><span class="lab">Groundspeed</span><b style="font-size:18px">${ac.gs!=null?Math.round(ac.gs)+' kt':'—'}</b><span class="small">${dist!=null&&eta?Math.round(dist)+' NM to go':''}</span></div></div>
+      <div class="btnrow" style="margin-top:8px"><button class="btn sm" id="legMap">Show on Traffic</button></div>`;
+    $('#legMap').onclick=()=>{legClose();showSection('traffic');setTimeout(()=>{if(T.map&&ac.lat!=null){T.map.setView([ac.lat,ac.lon],8);T.sel=ac.hex}},400)};
+  }catch(e){const el3=$('#legLive');if(el3)el3.textContent='Live data unavailable: '+e.message}}
+document.addEventListener('click',e=>{const el=e.target.closest&&e.target.closest('#schView [data-leg]');if(el){e.preventDefault();legOpen(el.dataset.leg)}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'){const el=e.target.closest&&e.target.closest('#schView .rleg.tap');if(el)legOpen(el.dataset.leg)}});
 /* =====================================================================
    ROSTER - month calendar + trips (Flight Crew View / Roster Buster style). Reads Schedule items only.
    ===================================================================== */
@@ -2017,7 +2166,7 @@ function rosterRender(v,seg){
   if(sc){h+=`<div class="card"><h3>${esc(dayName(SCH.rsel))}</h3>`;
     if(!sc.legs.length&&!sc.evs.length)h+=sc.trip?`<div class="small">On trip ${esc(sc.trip.label)}${(cell[addDay(SCH.rsel,-1)]||{}).lay?' · overnight in '+esc((cell[addDay(SCH.rsel,-1)]||{}).lay):''}.</div>`:'<div class="small muted">Nothing scheduled.</div>';
     const dd=sc.trip&&sc.trip.days.find(x=>x.date===SCH.rsel);if(dd&&dd.report)h+=`<div class="small tm" style="margin-bottom:4px">Report ${dd.lt?hm2(dd.report)+' local':esc(dd.report)+'Z'}</div>`;
-    for(const l of sc.legs){const[a,b]=legHM(l.x,l.t);h+=`<div class="rleg"><span>${a}${b?'–'+b:''}</span><span><b>${esc(l.x.from)} → ${esc(l.x.to)}</b> ${esc(l.x.fno||'')}${l.x.dh?' <span class="chip MVFR">DH</span>':''}</span><span class="muted">${l.t.blk!=null?fHM(l.t.blk):''}</span></div>
+    for(const l of sc.legs){const[a,b]=legHM(l.x,l.t);h+=`<div class="rleg tap" data-leg="${esc(l.x.id)}" role="button" tabindex="0"><span>${a}${b?'–'+b:''}</span><span><b>${esc(l.x.from)} → ${esc(l.x.to)}</b> ${esc(l.x.fno||'')}${l.x.dh?' <span class="chip MVFR">DH</span>':''}</span><span class="muted">${l.t.blk!=null?fHM(l.t.blk):''}</span></div>
       <div class="btnrow" style="margin:2px 0 8px 102px"><button class="btn sm" data-swx="${esc(l.x.from)}">${esc(l.x.from)} wx</button><button class="btn sm" data-swx="${esc(l.x.to)}">${esc(l.x.to)} wx</button></div>`}
     if(sc.lay){const dd2=sc.trip.days.find(x=>x.legs.some(l=>l.x.date===SCH.rsel)&&x.lay);h+=`<div class="rlay">⌂ Overnight in <b>${esc(sc.lay)}</b>${dd2&&dd2.rest?' · '+fHM(dd2.rest/60000)+' until next departure':''}</div>`}
     for(const e of sc.evs)h+=`<div class="small" style="padding:3px 0"><span class="chip" style="background:${KINDS[evKind(e)][1]};color:var(--tx)">${esc(KINDS[evKind(e)][0])}</span> <b>${esc(e.title||'')}</b>${e.dep&&!e.allDay?` · ${hm2(e.dep)}${e.arr?'–'+hm2(e.arr):''}`:''}${e.notes?` <span class="muted">${esc(e.notes)}</span>`:''}</div>`;
@@ -2028,7 +2177,7 @@ function rosterRender(v,seg){
       h+=`<div class="rtrip" style="--tc:${tr.color}"><div class="hd"><b style="color:${tr.color}">${esc(tr.label)}</b><span class="small">${esc(dayName(tr.start))}${days>1?' – '+esc(dayName(tr.end)):''}</span><span class="small muted" style="margin-left:auto">${days} day${days>1?'s':''} · ${fHM(tr.blk)} block</span></div>
       <div class="small muted">${esc([tr.legs[0].x.from,...tr.legs.map(l=>l.x.to)].map(shortAp).join(' – '))}</div>`;
       for(const d of tr.days){h+=`<div class="rdh">${esc(dayName(d.date))}${d.report?` · report ${d.lt?hm2(d.report):esc(d.report)+'Z'}`:''}</div>`;
-        for(const l of d.legs){const[a,b]=legHM(l.x,l.t);h+=`<div class="rleg"><span>${a}${b?'–'+b:''}</span><span>${esc(shortAp(l.x.from))} → ${esc(shortAp(l.x.to))} <span class="muted">${esc(l.x.fno||'')}</span>${l.x.dh?' <span class="chip MVFR">DH</span>':''}</span><span class="muted">${l.t.blk!=null?fHM(l.t.blk):''}</span></div>`}
+        for(const l of d.legs){const[a,b]=legHM(l.x,l.t);h+=`<div class="rleg tap" data-leg="${esc(l.x.id)}" role="button" tabindex="0"><span>${a}${b?'–'+b:''}</span><span>${esc(shortAp(l.x.from))} → ${esc(shortAp(l.x.to))} <span class="muted">${esc(l.x.fno||'')}</span>${l.x.dh?' <span class="chip MVFR">DH</span>':''}</span><span class="muted">${l.t.blk!=null?fHM(l.t.blk):''}</span></div>`}
         if(d.lay)h+=`<div class="rlay">⌂ ${esc(d.lay)}${d.rest?' · '+fHM(d.rest/60000)+' on the ground':''}</div>`}
       h+='</div>'}
     h+='</div>'}
@@ -2318,15 +2467,35 @@ function fcvCardHTML(){
   <div class="btnrow" style="margin-top:8px">${st.set?`<button class="btn" id="fcvNow">${FCV.busy?'Syncing…':'Sync now'}</button><button class="btn danger" id="fcvOff">Disconnect</button>`:''}<a class="btn" href="${open}">Open Flight Crew View ↗</a></div>
   ${FCV.err?`<div class="small" style="color:var(--IFR);margin-top:6px">${esc(FCV.err)}</div>`:''}
   ${!ON_HTTPS_FCV?'<div class="small muted" style="margin-top:6px">Calendar sync works in the installed app (go-fly.pages.dev).</div>':''}
-  <div class="small muted" style="margin-top:6px">Synced items are replaced on each sync; flights you add by hand or import from a FLICA file are left alone.</div></div>`}
+  <div class="small muted" style="margin-top:6px">Synced items are replaced on each sync; flights you add by hand or import from a FLICA file are left alone.</div>
+  <h3 style="margin-top:14px">Crew lists from FC View</h3>
+  <div class="small" style="margin-bottom:6px">In Flight Crew View: Menu → export → <b>CSV, comma-separated</b>, then open the file here. Go Fly adds the crew and tail to matching flights (tap a flight to see them) and adds any upcoming flights it doesn't have yet. Office days (SOF, OC) still come from FLICA sync.</div>
+  <label class="btn" for="fcvCsv" style="display:inline-block;cursor:pointer">Import FC View CSV</label><input type="file" id="fcvCsv" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px"><div id="fcvCsvOut" class="small" style="margin-top:6px"></div></div>`}
 function fcvWire(){
   if(!$('#fcvCard'))return;
+  $('#fcvCsv').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const out=$('#fcvCsvOut');
+    try{const fv=fcvParseCSV(await f.text());if(!fv||!fv.legs.length){out.textContent="That isn't a Flight Crew View CSV export.";return}
+      out.textContent='Looking up airport time zones…';await fcvResolve(fv.legs,(i,n)=>{out.textContent=`Looking up airport time zones… ${i}/${n}`});
+      const r=fcvApplyCrew(fv);schSave();schRender();const o2=$('#fcvCsvOut');
+      if(o2)o2.innerHTML=`Crew added to <b>${r.matched}</b> flight${r.matched===1?'':'s'}${r.added?`, <b>${r.added}</b> upcoming flight${r.added===1?'':'s'} added`:''}${r.past?` · ${r.past} past flights not in your schedule skipped (use Logbook → Import for history)`:''}.`;
+    }catch(err){out.textContent='Import failed: '+err.message}};
   $('#fcvSave').onclick=async()=>{const u=$('#fcvUrl').value.trim();if(!u){toast('Paste the calendar link first');return}
     try{await window.goflyApi('calfeed',{method:'POST',body:JSON.stringify({url:u})});FCV.st={set:true};LS.set('fcv',FCV.st);toast('Connected');await fcvSync(true)}catch(e){toast(e.signin?'Sign in again first':e.message)}};
   if($('#fcvNow'))$('#fcvNow').onclick=()=>fcvSync(true);
   if($('#fcvOff'))$('#fcvOff').onclick=async e=>{if(SCH.armed!=='fcvoff'){SCH.armed='fcvoff';e.target.textContent='Tap again: removes synced flights';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Disconnect'},3500);return}
     SCH.armed=null;try{await window.goflyApi('calfeed',{method:'POST',body:JSON.stringify({url:''})})}catch(err){}
     SCH.items=SCH.items.filter(x=>x.src!=='fcv');schSave();FCV.st={};LS.set('fcv',{});schRender();toast('Disconnected')}}
+function fcvApplyCrew(fv){
+  const digits=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,'');let matched=0,added=0,past=0;const now=Date.now();
+  for(const l of fv.legs){
+    const crew=l.crew.map(c=>`${c.pos} ${c.name}${c.name===fv.self?' (you)':''}`);
+    const hit=SCH.items.find(x=>x.from&&x.to&&digits(x.fno)===digits(l.fno)&&x.from===l.from&&(!l.outMs||Math.abs(schStart(x)-l.outMs)<12*3600e3));
+    if(hit){hit.crew=crew;if(l.tail)hit.tail=l.tail;if(l.dh)hit.dh=true;matched++;continue}
+    if(!l.outMs||!l.inMs){past++;continue}
+    if(l.inMs<now-24*3600e3){past++;continue}
+    const z=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())};
+    SCH.items.push({id:'fcc-'+fcvHash([l.date,l.fno,l.from,l.to,l.dep].join('|')),src:'fcvcsv',date:new Date(l.outMs).toISOString().slice(0,10),fno:l.fno,from:l.from,to:l.to,dep:z(l.outMs),arr:z(l.inMs),dh:l.dh||undefined,crew,tail:l.tail||undefined});added++}
+  schSort();return{matched,added,past}}
 /* ---- FLICA import (FC View style: download each month's calendar file from FLICA, then process here) ---- */
 const FL_STOP=new Set('RPT REL RLS DHD DH LAY LAYOVER HTL HOTEL BLK BLOCK CRD CREDIT TAFB DUTY DUT FDP CRW CREW PAY SIT TTL TOT TOTAL DAY OFF TRN TRIP REPORT RELEASE EQP EQUIP CA FO FA FLT GRD THE AND FOR LOCAL UTC GMT ZULU MON TUE WED THU FRI SAT SUN JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC PRG PAIRING SEQ CHK ARR DEP STA DPT ARV NEW LEG LEGS RES RSV RSRV'.split(' '));
 const isHHMM=t=>/^([01]\d|2[0-3]):?[0-5]\d[LZ]?$/.test(t);
