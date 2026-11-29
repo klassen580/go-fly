@@ -985,6 +985,15 @@ async function loadFaaNotams(id){
 }
 /* NOTAMs: NAV CANADA for Canadian stations, link-out elsewhere */
 const NT_CLOSE=/\b(CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT AVBL)\b/;
+/* NOTAM data for briefings (same sources and caches as the airport page) */
+async function notamData(id){
+  const now=Date.now(),RSC=t=>/\bRSC\b|\bRWYCC\b/.test(t);
+  if(isCan(id)){const d=await nc('notam',id);
+    return d.filter(n=>!n.hasError&&n.text).map(n=>({t:String(n.text).trim(),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s).map(n=>({...n,close:NT_CLOSE.test(n.t),rsc:RSC(n.t)}))}
+  const loc=id.length===4&&id[0]==='K'?id.slice(1):id,FAA='https://notams.aim.faa.gov/notamSearch/search';
+  const form=new URLSearchParams({searchType:'0',designatorsForLocation:loc,offset:'0',notamsOnly:'false'}).toString();
+  const j=await cached('faa:'+loc,300000,()=>fetchJSON((APP_RELAY?'/api/wx':(S.proxy||PROXY0).replace(/\/+$/,'')+'/')+'?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000).catch(e=>{if(!APP_RELAY)throw e;return fetchJSON((S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000)}));
+  return(j&&Array.isArray(j.notamList)?j.notamList:[]).filter(n=>!n.cancelledOrExpired).map(n=>String(n.icaoMessage||n.traditionalMessage||n.message||'').trim()).filter(Boolean).map(t=>({t,s:null,e:null,close:NT_CLOSE.test(t),rsc:RSC(t)}))}
 async function loadNotams(id){
   const box=$('#notamBox');if(!box)return;
   if(!isCan(id)){loadFaaNotams(id);return}
@@ -1390,6 +1399,7 @@ async function renderDash(){
   if(nx)$('#dRoute').onclick=()=>window.openRoute&&window.openRoute(nx.from+' '+nx.to,'');
   if($('#dSched'))$('#dSched').onclick=()=>showSection('sched');
   if($('#dDuty'))$('#dDuty').onclick=()=>window.openDuty();
+  if($('#dBrief'))$('#dBrief').onclick=()=>window.openBrief();
   if($('#dChecks'))$('#dChecks').onclick=()=>window.openChecks();
   $$('#dashBody [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst));
   /* station */
@@ -1990,8 +2000,9 @@ function schRender(){
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
   if(SCH.view==='checks')SCH.view='board';
   LS.set('schview',SCH.view);
-  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="roster" class="chipb ${SCH.view==='roster'?'on':''}">Roster</button><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button></div>`;
+  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="roster" class="chipb ${SCH.view==='roster'?'on':''}">Roster</button><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button><button data-sv="brief" class="chipb ${SCH.view==='brief'?'on':''}">Briefing</button></div>`;
   if(SCH.view==='roster'){rosterRender(v,seg);return}
+  if(SCH.view==='brief'){v.innerHTML=seg;briefRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   let h=seg+flicaPendingHTML();
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
@@ -2017,6 +2028,113 @@ function schRender(){
   if($('#schClear'))$('#schClear').onclick=e=>{if(SCH.armed!=='clr'){SCH.armed='clr';e.target.textContent='Tap again to clear the whole schedule';setTimeout(()=>{SCH.armed=null;if(e.target.isConnected)e.target.textContent='Clear schedule'},3500);return}SCH.armed=null;SCH.items=[];schSave();schRender()};
   if(SCH.adding)schFormWire();
 }
+/* =====================================================================
+   BRIEFING - a pre-flight briefing for a duty day, built from the schedule:
+   key items, duty limits, crew, and per leg: times, weather at ETD/ETA,
+   RVR, NOTAMs (closures, RSC), route hazards (SIGMETs, turbulence/icing PIREPs).
+   ===================================================================== */
+const BR={sel:null,busy:false,data:null};
+const CATN={VFR:0,MVFR:1,IFR:2,LIFR:3};
+function briefGroups(){const now=Date.now();return dutyGroups().filter(g=>{const l=g[g.length-1];return(l.on||l.off)>now-6*3600e3}).slice(0,12)}
+function briefRender(v){
+  const groups=briefGroups(),tz0=DSET.homeTz;
+  if(!BR.sel||!groups.some(g=>g[0].x.id===BR.sel)){const c=dutyCurrent();BR.sel=c?c.d.key:groups[0]?groups[0][0].x.id:null;BR.data=null}
+  let h=`<div class="card"><h3>Flight briefing</h3>`;
+  if(!groups.length){v.insertAdjacentHTML('beforeend',h+`<p style="margin-top:0">No upcoming flights in your schedule. Use FLICA sync on the Board, then come back here for a briefing on each duty day.</p></div>`);return}
+  h+=`<div style="display:flex;gap:6px;flex-wrap:wrap">`+groups.map(g=>{const f=g[0],l=g[g.length-1],p=tzParts(f.off,tz0);return`<button class="btn sm ${BR.sel===f.x.id?'pri':''}" data-bsel="${esc(f.x.id)}">${p.weekday} ${+p.day} · ${esc(f.x.from)}→${esc(l.x.to)}${g.length>1?' · '+g.length+' legs':''}</button>`}).join('')+`</div>
+    <div class="btnrow" style="margin-top:8px"><button class="btn sm" id="brRefresh">↻ Refresh</button><button class="btn sm" id="brShare">Share / copy text</button></div></div><div id="brOut"><div class="card muted">Building briefing…</div></div>`;
+  v.insertAdjacentHTML('beforeend',h);
+  $$('#schView [data-bsel]').forEach(b=>b.onclick=()=>{BR.sel=b.dataset.bsel;BR.data=null;schRender()});
+  $('#brRefresh').onclick=()=>{BR.data=null;cache&&cache.clear&&cache.clear();schRender()};
+  $('#brShare').onclick=()=>briefShare();
+  const g=groups.find(g=>g[0].x.id===BR.sel);if(g)briefBuild(g)}
+async function briefBuild(g){
+  if(BR.busy)return;BR.busy=true;
+  const out=()=>$('#brOut');
+  try{
+    const d=dutyFromGroup(g),r=dutyCalc(d),legs=g.map(l=>({x:l.x,off:l.off,on:l.on}));
+    const aps=[...new Set(legs.flatMap(l=>[l.x.from,l.x.to]))];
+    const[apR,mR,tR,sR]=await Promise.allSettled([aw('airport',{ids:aps.join(',')},3600000),aw('metar',{ids:aps.join(','),hours:2}),aw('taf',{ids:aps.join(',')}),aw('isigmet',{},300000)]);
+    const pos={},met={},taf={};
+    for(const a of apR.status==='fulfilled'&&Array.isArray(apR.value)?apR.value:[])if(a.icaoId&&a.lat!=null)pos[a.icaoId]=[+a.lat,+a.lon];
+    for(const m of mR.status==='fulfilled'&&Array.isArray(mR.value)?mR.value:[]){if(m.lat!=null&&!pos[m.icaoId])pos[m.icaoId]=[+m.lat,+m.lon];if(!met[m.icaoId]||m.obsTime>met[m.icaoId].obsTime)met[m.icaoId]=m}
+    for(const t of tR.status==='fulfilled'&&Array.isArray(tR.value)?tR.value:[])taf[t.icaoId]=t;
+    const sigs=sR.status==='fulfilled'&&Array.isArray(sR.value)?sR.value:[];
+    const nts={};await Promise.all([...aps.map(async a=>{try{nts[a]=await notamData(a)}catch(e){nts[a]=null}}),...aps.map(a=>apTz(a).catch(()=>null))]);
+    /* per-leg corridor hazards */
+    const tbR=p=>{const t=String(p.tbInt1||p.tbInt2||'').toUpperCase();return/EXT/.test(t)?4:/SEV/.test(t)?3:/MOD/.test(t)?2:/LGT|LIGHT/.test(t)?1:/NEG|SMTH|SMOOTH|NIL/.test(t)?0:-1};
+    const icR=p=>{const t=String(p.icgInt1||p.icgInt2||'').toUpperCase();return/SEV/.test(t)?3:/MOD/.test(t)?2:/LGT|TRC|TRACE|LIGHT/.test(t)?1:/NEG|NIL/.test(t)?0:-1};
+    for(const l of legs){const a=pos[l.x.from],b=pos[l.x.to];if(!a||!b)continue;const pts=[a,b];l.nm=Math.round(gcDist(a,b)*R_NM);
+      const pad=1.5,bbox=[Math.min(a[0],b[0])-pad,Math.min(a[1],b[1])-pad*1.5,Math.max(a[0],b[0])+pad,Math.max(a[1],b[1])+pad*1.5].map(x=>x.toFixed(2)).join(',');
+      try{const pr=await aw('pirep',{bbox,age:3},60000);l.pireps=(Array.isArray(pr)?pr:[]).filter(p=>p.lat!=null).map(p=>({p,r:routePos(pts,[p.lat,p.lon])})).filter(x=>x.r&&x.r.xt<=75)}catch(e){l.pireps=null}
+      const now=Date.now()/1000;l.sig=sigs.filter(x=>!x.validTimeTo||x.validTimeTo>now).filter(x=>(x.coords||[]).some(c=>{const q=Array.isArray(c)?[c[1],c[0]]:[c.lat,c.lon];const rr=routePos(pts,q);return rr&&rr.xt<=150}));
+      if(l.pireps){l.tb=l.pireps.map(x=>({...x,v:tbR(x.p)})).filter(x=>x.v>=1);l.ic=l.pireps.map(x=>({...x,v:icR(x.p)})).filter(x=>x.v>=1)}}
+    BR.data={d,r,legs,met,taf,nts,pos};
+    const el=out();if(el)el.innerHTML=briefHTML(BR.data);
+  }catch(e){const el=out();if(el)el.innerHTML=`<div class="card">Briefing unavailable: ${esc(e.message)}</div>`}
+  finally{BR.busy=false}}
+function briefTaf(t,from,to){if(!t)return{cat:null,none:true};const s=from/1000,e=to/1000;if(t.validTimeTo&&t.validTimeTo<s)return{cat:null,expired:true};
+  const fc=(t.fcsts||[]).filter(f=>{const end=f.timeTo||t.validTimeTo;return!(end<s||f.timeFrom>e)});
+  let worst=null,line='';for(const f of fc){const v=visNum(f.visib),c=ceilingOf(f.clouds,f.vertVis);if(v==null&&c==null)continue;const k=catOf(v,c);if(worst==null||CATN[k]>CATN[worst]){worst=k;line=`${f.fcstChange?f.fcstChange+' ':''}${f.visib!=null?f.visib+' SM ':''}${f.wxString?decodeWx(f.wxString)+' ':''}${cloudStr(f.clouds)}`}}
+  return{cat:worst,line:line.trim()}}
+function briefItems(B){
+  const items=[],seen=new Set(),add=(lvl,txt)=>{if(!seen.has(txt)){seen.add(txt);items.push({lvl,txt})}},tz=DSET.homeTz;
+  const{r,legs,met,taf,nts}=B;
+  if(!r.none&&!r.noTimes){if(r.margin<0)add('bad',`Planned FDP is ${fHM(-r.margin)} over the ${fHM(r.max*60+r.ext)} maximum.`);else if(r.margin<60)add('warn',`Only ${fHM(r.margin)} FDP margin (latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}).`)}
+  for(const l of legs){const leg=`${l.x.from}–${l.x.to}`;
+    const dep=briefTaf(taf[l.x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[l.x.to],l.on-3600e3,l.on+3600e3):{cat:null};
+    if(arr.none&&!taf[l.x.to])add('warn',`${l.x.to}: no TAF found for the ${leg} arrival.`);
+    else if(arr.expired)add('warn',`${l.x.to}: current TAF doesn't cover your ETA yet.`);
+    if(arr.cat==='LIFR'||arr.cat==='IFR')add(arr.cat==='LIFR'?'bad':'warn',`${l.x.to} ${arr.cat} forecast around ETA: ${arr.line}.`);
+    if(dep.cat==='LIFR'||dep.cat==='IFR')add(dep.cat==='LIFR'?'bad':'warn',`${l.x.from} ${dep.cat} forecast around departure: ${dep.line}.`);
+    for(const a of[l.x.from,l.x.to]){const m=met[a];if(m){const rv=metarRvr(m.rawOb);const lo=rv.length?Math.min(...rv.map(rvrFt)):null;if(lo!=null&&lo<2600)add(lo<1200?'bad':'warn',`${a} RVR down to ${lo.toLocaleString('en-CA')} ft now.`)}}
+    if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on ${leg}${(()=>{const f=l.tb.filter(x=>x.v===w).map(x=>x.p.fltLvl).filter(v=>v!=null);return f.length?' (FL'+[...new Set(f)].slice(0,3).join(', FL')+')':''})()}.`)}
+    if(l.ic&&l.ic.length){const w=Math.max(...l.ic.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${w>=3?'Severe':'Moderate'} icing reported on ${leg}.`)}
+    if(l.sig&&l.sig.length)add('warn',`${l.sig.length} SIGMET${l.sig.length>1?'s':''} near ${leg}: ${[...new Set(l.sig.map(s=>s.hazard||'SIGMET'))].join(', ')}.`)}
+  for(const a of Object.keys(nts)){const n=nts[a];if(!n)continue;const cl=n.filter(x=>x.close&&/\b(RWY|ILS|LOC|GP|GS|AD|APCH|ALS|PAPI)\b/.test(x.t));if(cl.length)add('warn',`${a}: ${cl.length} closure/outage NOTAM${cl.length>1?'s':''} (runway, ILS or approach aids).`)}
+  return items.sort((a,b)=>(a.lvl==='bad'?0:1)-(b.lvl==='bad'?0:1))}
+function briefHTML(B){
+  const{d,r,legs,met,taf,nts}=B,tz=DSET.homeTz,items=briefItems(B),now=Date.now();
+  const crew=[...new Set(legs.flatMap(l=>Array.isArray(l.x.crew)?l.x.crew:[]))],tails=[...new Set(legs.map(l=>l.x.tail).filter(Boolean))];
+  let h=`<div class="card"><h3>Key items</h3>${items.length?items.map(i=>`<div class="ck ${i.lvl}" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">${esc(i.txt)}</div></div>`).join(''):'<div class="ck ok" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">Nothing flagged: no IFR forecast at your times, no low RVR, no closures or route hazards found.</div></div>'}
+    <div class="small muted" style="margin-top:8px">Built ${lhm(now,tz)} ${tzAbbr(tz,now)} from public data. Not an official briefing; check the full package with NAV CANADA / your dispatch.</div></div>`;
+  if(!r.none&&!r.noTimes)h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dgrid">
+    <div><span class="lab">Report</span><b>${lhm(d.report,tz)}</b><span class="small">${tzAbbr(tz,d.report)} · ${zhm(d.report)}</span></div>
+    <div><span class="lab">Max FDP</span><b>${fHM(r.max*60+r.ext)}</b><span class="small">${r.basis}</span></div>
+    <div class="${r.margin<0?'bad':r.margin<60?'warn':''}"><span class="lab">Latest on-block</span><b>${lhm(r.limitEnd,tz)}</b><span class="small">${fHM(Math.abs(r.margin))} ${r.margin>=0?'spare':'over'}</span></div>
+    <div><span class="lab">Earliest next report</span><b>${lhm(r.nextReport,tz)}</b><span class="small">${r.restH} h rest</span></div></div></div>`;
+  if(crew.length||tails.length)h+=`<div class="card"><h3>Crew</h3>${crew.length?`<div class="crewl small">${crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${tails.length?`<div class="small muted" style="margin-top:4px">Tail ${esc(tails.join(', '))}</div>`:''}</div>`;
+  for(const l of legs){const x=l.x,tzA=APTZ[x.from]||tz,tzB=APTZ[x.to]||tz;
+    const dep=briefTaf(taf[x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[x.to],l.on-3600e3,l.on+3600e3):{cat:null};
+    const apBlk=(id,role,tf,ms)=>{const m=met[id],rv=m?metarRvr(m.rawOb):[],n=nts[id],cl=n?n.filter(z=>z.close):[],rsc=n?n.find(z=>z.rsc):null,c=m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
+      return`<div style="margin-top:10px"><div class="row" style="gap:6px;align-items:center"><b style="font:600 16px var(--f-head);letter-spacing:1px">${esc(id)}</b><span class="small muted">${role}</span>${chip(c)}<span class="sp"></span><button class="btn sm" data-bwx="${esc(id)}">Airport</button></div>
+        ${m?`<div class="tty" style="margin-top:4px"><span class="lab">METAR · ${ago(m.obsTime)}</span>${esc(m.rawOb||'')}</div>`:'<div class="small muted">No current METAR.</div>'}
+        <div class="small" style="margin-top:4px">TAF at ${role==='Departure'?'ETD':'ETA'} ${ms?lhm(ms,role==='Departure'?tzA:tzB):''} (±1 h): ${tf.cat?chip(tf.cat)+' '+esc(tf.line):tf.expired?'<span class="muted">TAF ends before then</span>':tf.none?'<span class="muted">no TAF</span>':'<span class="muted">no change groups</span>'}</div>
+        ${rv.length?`<div class="small" style="margin-top:2px">RVR: ${rv.map(v=>`${esc(v.rwy)} ${esc(rvrTxt(v))}`).join(' · ')}</div>`:''}
+        ${rsc?`<div class="tty" style="margin-top:4px"><span class="lab">Runway surface</span>${esc(rsc.t.slice(0,400))}</div>`:''}
+        ${n==null?'<div class="small muted">NOTAMs unavailable.</div>':cl.length?`<details style="margin-top:4px"><summary class="small"><span class="chip IFR">${cl.length} CLSD / U/S</span> of ${n.length} NOTAMs</summary>${cl.slice(0,10).map(z=>`<div class="tty" style="margin-top:4px">${esc(z.t.slice(0,500))}</div>`).join('')}</details>`:`<div class="small muted">${n.length} NOTAMs, no closures or outages.</div>`}</div>`};
+    const tb=l.tb||[],ic=l.ic||[];
+    h+=`<div class="card"><div class="row" style="gap:8px;align-items:center"><b style="font:700 20px var(--f-head);letter-spacing:1px">${esc(x.fno||'')}</b>${flap(x.from)}<span class="flap-sep">✈</span>${flap(x.to)}${x.dh?'<span class="chip MVFR">DH</span>':''}<span class="sp"></span><button class="btn sm" data-leg="${esc(x.id)}">Leg</button></div>
+      <div class="small tm" style="margin-top:4px">${lhm(l.off,tzA)} ${tzAbbr(tzA,l.off)} → ${l.on?lhm(l.on,tzB)+' '+tzAbbr(tzB,l.on):'?'} · ${zhm(l.off)}–${l.on?zhm(l.on):'?'}${l.on?' · '+fHM((l.on-l.off)/60000):''}${l.nm?' · '+l.nm+' NM':''}</div>
+      ${apBlk(x.from,'Departure',dep,l.off)}${apBlk(x.to,'Arrival',arr,l.on)}
+      <div style="margin-top:10px"><b class="small">En route</b>
+        <div class="small">${l.pireps==null?'<span class="muted">PIREPs unavailable.</span>':`Turbulence: ${tb.length?[...new Set(tb.map(z=>`${['','LGT','MOD','SEV','EXTM'][z.v]}${z.p.fltLvl!=null?' FL'+z.p.fltLvl:''}`))].slice(0,6).join(', '):'none reported'} · Icing: ${ic.length?[...new Set(ic.map(z=>`${['','LGT','MOD','SEV'][z.v]}${z.p.fltLvl!=null?' FL'+z.p.fltLvl:''}`))].slice(0,6).join(', '):'none reported'} <span class="muted">(${l.pireps.length} PIREPs, 3 h)</span>`}</div>
+        ${l.sig&&l.sig.length?l.sig.map(s=>`<div class="small" style="margin-top:2px"><span class="chip IFR">${esc(s.hazard||'SIGMET')}</span> ${esc(s.firName||s.firId||'')} ${s.base!=null||s.top!=null?`· ${esc(s.base??'SFC')}–${esc(s.top??'?')} ft`:''}</div>`).join(''):'<div class="small muted">No SIGMETs near this leg.</div>'}
+      </div>
+      <div class="btnrow" style="margin-top:8px"><button class="btn sm pri" data-broute="${esc(x.from)} ${esc(x.to)}">Full route brief</button></div></div>`}
+  return h}
+function briefShare(){
+  const B=BR.data;if(!B){toast('Briefing still loading');return}
+  const tz=DSET.homeTz,L=[];L.push(`Go Fly briefing · ${B.legs.map(l=>`${l.x.fno||''} ${l.x.from}-${l.x.to}`).join(', ')}`);
+  if(!B.r.none&&!B.r.noTimes)L.push(`Report ${lhm(B.d.report,tz)} ${tzAbbr(tz,B.d.report)} · max FDP ${fHM(B.r.max*60+B.r.ext)} · latest on-block ${lhm(B.r.limitEnd,tz)}`);
+  const it=briefItems(B);L.push(it.length?'Key items:':'Key items: none flagged');it.forEach(i=>L.push('- '+i.txt));
+  for(const l of B.legs){L.push('');L.push(`${l.x.fno||''} ${l.x.from}-${l.x.to} ${zhm(l.off)}${l.on?'-'+zhm(l.on):''}`);for(const a of[l.x.from,l.x.to]){const m=B.met[a];if(m)L.push(m.rawOb)}}
+  L.push('','Not an official briefing.');const txt=L.join('\n');
+  if(navigator.share)navigator.share({title:'Flight briefing',text:txt}).catch(()=>{});else navigator.clipboard.writeText(txt).then(()=>toast('Copied'),()=>toast('Copy failed'))}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('#brOut [data-bwx],#brOut [data-broute]');if(!t)return;if(t.dataset.bwx)openStation(t.dataset.bwx);else window.openRoute(t.dataset.broute,'')});
+window.openBriefFor=legId=>{const g=dutyGroups().find(g=>g.some(l=>l.x.id===legId));window.openBrief(g?g[0].x.id:null)};
+if(location.hash==='#brief'){setTimeout(()=>{history.replaceState(null,'',location.pathname+location.search);window.openBrief()},300)}
+window.openBrief=key=>{if(key)BR.sel=key;BR.data=null;SCH.view='brief';showSection('sched')};
 /* ---- Leg card: tap a flight on Roster or Board (like Flight Crew View's leg page) ---- */
 const AIRLINE_ICAO={WS:'WJA',WR:'WEN',AC:'ACA',QK:'JZA',PD:'POE',TS:'TSC',F8:'FLE',WG:'SWG',RV:'ROU',MO:'CAV','8P':'PCO','5T':'MPE',AS:'ASA',UA:'UAL',DL:'DAL',AA:'AAL',WN:'SWA',B6:'JBU',NK:'NKS',F9:'FFT',G4:'AAY',AM:'AMX',Y4:'VOI'};
 function legCallsigns(fno){
@@ -2047,13 +2165,14 @@ function legOpen(id){
     <h3 style="margin-top:14px">Weather</h3><div id="legWx" class="small muted">Loading…</div>
     <h3 style="margin-top:14px">Crew &amp; hotel</h3><div id="legCrew" class="small">${Array.isArray(x.crew)&&x.crew.length?`<div class="crewl">${x.crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${x.tail?`<div class="muted" style="margin-top:4px">Tail ${esc(x.tail)}</div>`:''}${x.notes?`<div class="tty" style="white-space:pre-wrap;margin-top:6px">${esc(x.notes)}</div>`:''}${!(x.crew&&x.crew.length)&&!x.notes?'<span class="muted">Crew and hotel show here when your FLICA data includes them.</span>':''}</div>
     ${sameDay.length>1?`<h3 style="margin-top:14px">Today's legs</h3>${sameDay.map(l=>{const tt=legTimes(l);return`<button class="rleg legpick${l.id===x.id?' on':''}" data-leg="${esc(l.id)}" style="width:100%;background:none;border:0;text-align:left;color:inherit;cursor:pointer"><span>${tt.off?lhm(tt.off,tz):''}</span><span><b>${esc(l.from)} → ${esc(l.to)}</b> ${esc(l.fno||'')}</span><span class="muted">${tt.blk!=null?fHM(tt.blk):''}</span></button>`}).join('')}`:''}
-    <div class="btnrow" style="margin-top:14px"><button class="btn" data-lgwx="${esc(x.from)}">${esc(x.from)} airport</button><button class="btn" data-lgwx="${esc(x.to)}">${esc(x.to)} airport</button><button class="btn pri" id="legRoute">Route brief</button></div>
+    <div class="btnrow" style="margin-top:14px"><button class="btn" data-lgwx="${esc(x.from)}">${esc(x.from)} airport</button><button class="btn" data-lgwx="${esc(x.to)}">${esc(x.to)} airport</button><button class="btn" id="legRoute">Route brief</button><button class="btn pri" id="legBrief">Day briefing</button></div>
     <div class="small muted" style="margin-top:8px">Live data from public ADS-B (adsb.lol). Gates and actual out/in times aren't available from free sources.</div></div>`;
   ov.classList.add('open');document.body.classList.add('noscroll');
   $('#legX').onclick=legClose;
   ov.querySelectorAll('[data-lgwx]').forEach(b=>b.onclick=()=>{legClose();openStation(b.dataset.lgwx)});
   ov.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>legOpen(b.dataset.leg));
   $('#legRoute').onclick=()=>{legClose();window.openRoute(`${x.from} ${x.to}`,'')};
+  $('#legBrief').onclick=()=>{legClose();window.openBriefFor(x.id)};
   legWx(x);legLive(x,t)}
 function legClose(){const ov=$('#legSheet');if(ov){ov.classList.remove('open');ov.innerHTML=''}document.body.classList.remove('noscroll')}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')legClose()});
@@ -2340,7 +2459,7 @@ function dutyWire(){
 setInterval(()=>{$$('[data-dutycd]').forEach(e=>{const t=+e.dataset.dutycd;e.textContent=fHM(Math.abs(t-Date.now())/60000)})},30000);
 window.dutyDashHTML=()=>{const c=dutyCurrent();if(!c)return'';const{d,r}=c,now=Date.now(),tz=DSET.homeTz,on=now>=d.report;
   const rem=(r.limitEnd-now)/60000;
-  return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
+  return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm pri" id="dBrief">Flight briefing</button><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
 window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm};
 window.openDuty=()=>{SCH.view='duty';showSection('sched')};
 /* =====================================================================
@@ -2825,13 +2944,13 @@ async function renderCard(){
   ${prefs?`<div class="fg" style="margin-top:10px"><label class="row small full"><input type="checkbox" id="apOn" style="width:auto" ${prefs.enabled?'checked':''}> Weather alerts for flights in my Schedule</label>
     <div><label>Morning brief at</label><input id="apMorn" type="time" value="${esc(prefs.morning)}"></div>
     <div><label>Time zone</label><select id="apTz">${TZS.map(t=>`<option ${t===prefs.tz?'selected':''}>${t}</option>`).join('')}</select></div>
-    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR or LIFR around my departure or arrival</label></div>
+    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR or LIFR around my departure or arrival</label><label class="row small full"><input type="checkbox" id="apBrief" style="width:auto" ${prefs.brief!==false?'checked':''}> Remind me to review the flight briefing about 2 h before report</label></div>
     <button class="btn sm" id="apSave" style="margin-top:6px">Save alert settings</button><div class="small muted" style="margin-top:4px">Checks run every 15 minutes${prefs.lastCheck?' · last ran '+new Date(prefs.lastCheck).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}.</div>`:''}
   ${alerts.length?`<h3 style="margin-top:14px">Recent alerts</h3>${alerts.map(a=>`<div style="padding:5px 0;border-top:1px solid var(--line)"><b>${esc(a.title)}</b> <span class="muted">${new Date(a.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><div>${esc(a.body)}</div></div>`).join('')}`:''}`;
   const on=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
   on('sySync',()=>syncNow(true));on('pyOn',pushOn);on('pyOff',pushOff);
   on('pyTest',async()=>{try{const r=await api('push/test',{method:'POST'});toast(r.sent?'Test sent':'No devices subscribed')}catch(e){toast(e.message)}});
-  on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked})});toast('Alert settings saved')}catch(e){toast(e.message)}});
+  on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked,brief:$('#apBrief').checked})});toast('Alert settings saved')}catch(e){toast(e.message)}});
   const so=$('#syOn');if(so)so.onchange=()=>LS.set('syncOn',so.checked);
 }
 if(ON_WEB){

@@ -117,6 +117,15 @@ export async function runCheck(env, nowMs = Date.now()) {
     await kvSet(env, 'morning:' + localDay, nowMs);
   }
 
+  // 1b) briefing reminder: about 2 h before report (report taken as 60 min before the day's first departure), once per local day
+  if (prefs.brief !== false && legs.length) {
+    const { it, t } = legs[0], rep = t.dep - 3600e3, dp = tzParts(t.dep, prefs.tz), day = `${dp.y}-${two(dp.mo)}-${two(dp.d)}`;
+    if (nowMs >= rep - 2 * 3600e3 && nowMs < rep - 1.5 * 3600e3 && !(await kvGet(env, 'brief:' + day))) {
+      const rp = tzParts(rep, prefs.tz), n = legs.filter(x => x.t.dep < t.dep + 16 * 3600e3).length;
+      out.push({ id: 'brief:' + day, title: `Briefing ready · ${it.fno ? it.fno + ' ' : ''}${it.from}→${it.to}`, body: `About ${two(rp.h)}:${two(rp.mi)} report, ${n} leg${n > 1 ? 's' : ''}. Tap for weather, NOTAMs and route hazards.`, url: '/#brief' });
+      await kvSet(env, 'brief:' + day, nowMs);
+    }
+  }
   // 2) IFR/LIFR watch for the next 12 hours
   if (prefs.ifr) for (const { it, t } of legs) {
     if (t.dep > nowMs + 12 * 3600e3) continue;

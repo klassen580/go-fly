@@ -253,7 +253,7 @@ export async function onRequest(ctx) {
       const p = await request.json();
       let tz = String(p.tz || 'America/Edmonton').slice(0, 40);
       try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { tz = 'America/Edmonton'; } // a bad zone would break every alert check
-      const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz, ifr: !!p.ifr };
+      const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz, ifr: !!p.ifr, brief: p.brief !== false };
       await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('alertPrefs', JSON.stringify(clean)).run();
       return json(clean);
     }
