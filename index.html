@@ -384,6 +384,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .sheet{box-sizing:border-box;width:min(640px,100%);max-height:88vh;overflow:auto;margin:0;border-radius:14px 14px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 body.noscroll{overflow:hidden}
 .crewl{display:grid;gap:4px}.crewl .chip{min-width:28px;text-align:center}
+.fa-sec{margin-top:10px}.fa-h{font:600 12px var(--f-head);letter-spacing:1.6px;text-transform:uppercase;color:var(--brass);border-bottom:1px solid var(--rule);padding-bottom:2px}
+.fa-sec ul{margin:6px 0 0;padding-left:18px}.fa-sec li{margin:3px 0;font-size:14px}.fa-sec li.fa-auto::marker{color:var(--brass)}.fa-sec li.fa-auto{color:var(--ink,inherit)}
+.fa-ev{margin-top:12px;padding:10px;border:1px solid var(--rule);border-left:4px solid var(--brass);border-radius:var(--r-sm)}
 </style>
 </head>
 <body>
@@ -2070,7 +2073,7 @@ async function briefBuild(g){
       const now=Date.now()/1000;l.sig=sigs.filter(x=>!x.validTimeTo||x.validTimeTo>now).filter(x=>(x.coords||[]).some(c=>{const q=Array.isArray(c)?[c[1],c[0]]:[c.lat,c.lon];const rr=routePos(pts,q);return rr&&rr.xt<=150}));
       if(l.pireps){l.tb=l.pireps.map(x=>({...x,v:tbR(x.p)})).filter(x=>x.v>=1);l.ic=l.pireps.map(x=>({...x,v:icR(x.p)})).filter(x=>x.v>=1)}}
     BR.data={d,r,legs,met,taf,nts,pos};
-    const el=out();if(el)el.innerHTML=briefHTML(BR.data);
+    const el=out();if(el){el.innerHTML=briefHTML(BR.data);faWire()}
   }catch(e){const el=out();if(el)el.innerHTML=`<div class="card">Briefing unavailable: ${esc(e.message)}</div>`}
   finally{BR.busy=false}}
 function briefTaf(t,from,to){if(!t)return{cat:null,none:true};const s=from/1000,e=to/1000;if(t.validTimeTo&&t.validTimeTo<s)return{cat:null,expired:true};
@@ -2104,6 +2107,7 @@ function briefHTML(B){
     <div class="${r.margin<0?'bad':r.margin<60?'warn':''}"><span class="lab">Latest on-block</span><b>${lhm(r.limitEnd,tz)}</b><span class="small">${fHM(Math.abs(r.margin))} ${r.margin>=0?'spare':'over'}</span></div>
     <div><span class="lab">Earliest next report</span><b>${lhm(r.nextReport,tz)}</b><span class="small">${r.restH} h rest</span></div></div></div>`;
   if(crew.length||tails.length)h+=`<div class="card"><h3>Crew</h3>${crew.length?`<div class="crewl small">${crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${tails.length?`<div class="small muted" style="margin-top:4px">Tail ${esc(tails.join(', '))}</div>`:''}</div>`;
+  h+=faHTML(B);
   for(const l of legs){const x=l.x,tzA=APTZ[x.from]||tz,tzB=APTZ[x.to]||tz;
     const dep=briefTaf(taf[x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[x.to],l.on-3600e3,l.on+3600e3):{cat:null};
     const apBlk=(id,role,tf,ms)=>{const m=met[id],rv=m?metarRvr(m.rawOb):[],n=nts[id],cl=n?n.filter(z=>z.close):[],rsc=n?n.find(z=>z.rsc):null,c=m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
@@ -2123,6 +2127,84 @@ function briefHTML(B){
       </div>
       <div class="btnrow" style="margin-top:8px"><button class="btn sm pri" data-broute="${esc(x.from)} ${esc(x.to)}">Full route brief</button></div></div>`}
   return h}
+/* ---- Cabin crew (FA) briefing strip: safety, security, emergency, communication ----
+   Auto items come from the flight briefing data; standard items are the pilot's own (editable);
+   each briefing offers one real event to discuss, summarised in our words with its source. */
+const FA_EVENTS=[
+ {id:'sq321',cat:'Safety',tags:['turb'],title:'Singapore Airlines SQ321 · severe turbulence',when:'21 May 2024 · B777-300ER · cruise FL370',
+  what:'In cruise near Myanmar the aircraft hit sudden severe turbulence. In under five seconds the load swung from about −1.5 g to +1.5 g and it dropped roughly 180 ft. People who were not belted were thrown into the ceiling; one passenger died and dozens of passengers and crew were hurt. The seatbelt sign came on about 11 seconds after it started, and the crew diverted to Bangkok.',
+  talk:'If the sign comes on without warning, crew take the nearest seat or hold on at once and leave the service. Agree the words or chime we will use for "crew sit down now", and secure carts and hot liquids early when chop is forecast.',
+  src:'https://www.mot.gov.sg/news/Details/transport-safety-investigation-bureau-preliminary-investigation-findings-of-incident-involving-sq321',srcName:'Singapore TSIB preliminary findings'},
+ {id:'as1282',cat:'Emergency',tags:['737','decompression'],title:'Alaska 1282 · rapid decompression (737-9)',when:'5 Jan 2024 · B737-9 · climbing through ~14,800 ft',
+  what:'A mid-cabin exit door plug separated after takeoff from Portland. The cabin depressurised instantly, oxygen masks dropped, loose items left through the hole and the flight deck door swung open, injuring a flight attendant. The crew returned to Portland; one flight attendant and seven passengers had minor injuries.',
+  talk:'Oxygen first, then help others. Expect noise, wind and a possibly open flight deck door; the flight deck will be busy with the descent. Agree how and when the cabin reports injuries and damage once we are at a safe altitude.',
+  src:'https://www.ntsb.gov/investigations/Pages/DCA24MA063.aspx',srcName:'NTSB investigation DCA24MA063'},
+ {id:'jl516',cat:'Communication',tags:['evac','fire'],title:'Japan Airlines 516 · evacuation with no PA or interphone',when:'2 Jan 2024 · A350-900 · Tokyo Haneda',
+  what:'After a runway collision the aircraft caught fire. The PA and interphone failed, so cabin crew used megaphones and their voices. Only three of the eight exits were usable; the cabin crew judged which doors were safe, and all 379 people got out.',
+  talk:'If we lose the interphone and PA: how will the cabin reach us, and when do you start an evacuation on your own judgement? Confirm megaphone locations and that each door is assessed for fire and hazards before opening.',
+  src:'https://www.rnz.co.nz/news/world/505992/japan-jet-crash-why-escape-from-plane-inferno-succeeded',srcName:'BBC via RNZ'},
+ {id:'bx391',cat:'Emergency',tags:['fire','battery'],title:'Air Busan 391 · power bank fire in an overhead bin',when:'28 Jan 2025 · A321 · Busan, before departure',
+  what:'A fire started in a rear overhead bin while the aircraft was preparing to depart. A flight attendant spotted it, everyone was evacuated, and the aircraft was destroyed. The interim investigation pointed to a power bank whose internal insulation broke down. The airline then banned power banks from overhead bins.',
+  talk:'Where is the fire kit and battery containment equipment, and who fights, who reports, who moves passengers? Remind passengers of our power bank rules at boarding, and tell the flight deck right away about any smoke, smell or hot device.',
+  src:'https://www.brecorder.com/news/40352936',srcName:'Korean transport ministry interim results (Reuters)'},
+ {id:'dl4819',cat:'Emergency',tags:['evac','winter','canada'],title:'Delta 4819 · inverted aircraft at Toronto',when:'17 Feb 2025 · CRJ900 · Toronto Pearson, winter',
+  what:'On a hard landing the right gear and wing separated, fuel ignited and the aircraft came to rest upside down. All 80 people survived. The flight deck door would not open, so the pilots left by the overhead hatch with a passenger\'s help; some passengers had trouble releasing their belts while inverted and fell to the ceiling.',
+  talk:'If the flight deck door jams or we cannot be reached, the cabin crew run the evacuation. Review evacuating from an unusual attitude: brace for the release, check outside for fire and fuel, use the best exit.',
+  src:'https://bst.gc.ca/eng/rapports-reports/aviation/2025/a25o0021/a25o0021-preliminary.html',srcName:'TSB preliminary report A25O0021'},
+ {id:'qx2059',cat:'Security',tags:['jumpseat','security'],title:'Horizon 2059 · threat from a jumpseat rider',when:'22 Oct 2023 · E175 · Everett to San Francisco',
+  what:'An off-duty pilot riding in the flight deck jumpseat tried to pull the engine fire handles in flight. The pilots stopped him; a flight attendant then escorted him to the back, where he was restrained and belted into the aft jumpseat. The flight diverted to Portland.',
+  talk:'How do we signal a security problem between the flight deck and cabin, and where is the restraint kit? Who watches the flight deck door during access, and what do we do if a jumpseater or passenger seems impaired or unwell?',
+  src:'https://news.alaskaair.com/company/information-on-alaska-airlines-flight-2059-operated-by-horizon-air/',srcName:'Alaska Airlines statement'}];
+const FA_DEF={Safety:['Seatbelt sign on without warning: crew sit or hold on immediately.','Service planned around expected turbulence.'],
+  Security:['Flight deck access per SOP; report unusual bags, behaviour or jumpseat riders.'],
+  Emergency:['Evacuation commands and signals per SOP.','If the flight deck can\'t be reached, the cabin crew lead the evacuation.'],
+  Communication:['Sterile flight deck periods per SOP.','If the interphone or PA fails: agreed backup (knock code, megaphone, runner).']};
+const FA_CATS=['Safety','Security','Emergency','Communication'];
+const FA={std:Object.assign({},FA_DEF,LS.get('fabrief',{})),ev:null,edit:false};
+function faAuto(B){
+  const tz=DSET.homeTz,o={Safety:[],Security:[],Emergency:[],Communication:[]},push=(c,t)=>o[c].push(t);
+  for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz,blk=l.on?(l.on-l.off)/60000:null;
+    push('Safety',`${x.fno||''} ${x.from}–${x.to}: ETD ${lhm(l.off,tzA)} ${tzAbbr(tzA,l.off)}${blk?`, about ${fHM(blk)} flight`:''}${x.dh?' (deadhead)':''}.`);
+    if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(z=>z.v)),at=l.tb.filter(z=>z.v===w),fl=[...new Set(at.map(z=>z.p.fltLvl).filter(v=>v!=null))];
+      const into=blk&&l.nm?at.map(z=>Math.round(z.r.along/l.nm*blk)).sort((a,b)=>a-b)[0]:null;
+      push('Safety',`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported${fl.length?' at FL'+fl.slice(0,3).join('/'):''}${into!=null?`, about ${fHM(into)} into the flight`:''}. Plan the service around it.`)}
+    else if(l.pireps)push('Safety',`No turbulence reports along ${x.from}–${x.to} in the last 3 h.`);
+    for(const s of l.sig||[])if(/TURB|ICE|TS|CONV/i.test(s.hazard||''))push('Safety',`${s.hazard} SIGMET near ${x.from}–${x.to}${s.base!=null||s.top!=null?` (${s.base??'SFC'}–${s.top??'?'} ft)`:''}.`)}
+  const seenA=new Set();
+  for(const l of B.legs){for(const[a,role]of[[l.x.from,'dep'],[l.x.to,'arr']]){const m=B.met[a];if(!m||seenA.has(a+role))continue;seenA.add(a+role);
+    const wx=String(m.wxString||''),t=m.temp;
+    if(role==='dep'&&t!=null&&t<=3&&/(SN|RA|DZ|FZ|PL|GS|GR|IC|SG)/.test(wx))push('Safety',`${a}: ${t}°C with ${decodeWx(wx).toLowerCase()}: de-icing likely, expect a delay and a cabin announcement.`);
+    if(role==='arr'){const c=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));{const parts=[t!=null?t+'°C':'',wx?decodeWx(wx).toLowerCase():'',m.wspd?`wind ${m.wspd} kt`:''].filter(Boolean);push('Communication',`${a} weather now${parts.length?': '+parts.join(', '):''}${c?` (${c})`:''}. Handy for the arrival PA.`)}
+      if(c==='IFR'||c==='LIFR')push('Safety',`${a} is ${c}: cabin secure early for the approach; a go-around or diversion is possible.`)}}}
+  if(!B.r.none&&!B.r.noTimes&&B.r.margin<60)push('Communication',`Duty is tight (${fHM(Math.max(0,B.r.margin))} margin): flag any delay to the flight deck early.`);
+  return o}
+function faPickEvent(B){
+  if(FA.ev&&FA_EVENTS.some(e=>e.id===FA.ev))return FA_EVENTS.find(e=>e.id===FA.ev);
+  const turb=B.legs.some(l=>l.tb&&l.tb.some(z=>z.v>=2))||B.legs.some(l=>(l.sig||[]).some(s=>/TURB/i.test(s.hazard||'')));
+  if(turb)return FA_EVENTS[0];
+  const cold=Object.values(B.met).some(m=>m&&m.temp!=null&&m.temp<=0);
+  const day=Math.floor(Date.now()/864e5),pool=cold?FA_EVENTS.filter(e=>e.tags.includes('winter')||!e.tags.includes('turb')):FA_EVENTS;
+  return pool[day%pool.length]}
+function faHTML(B){
+  const auto=faAuto(B),ev=faPickEvent(B);FA.cur=ev;
+  let h=`<div class="card" id="faCard"><div class="row" style="align-items:center"><h3 style="margin:0;flex:1">Cabin crew briefing</h3><button class="btn sm" id="faShare">Share</button><button class="btn sm" id="faEdit">${FA.edit?'Done':'Edit my items'}</button></div>`;
+  if(FA.edit){h+=`<div class="small muted" style="margin:6px 0">Your standard points for every briefing, one per line. Keep codes and anything sensitive out; they're stored on this device.</div>`+FA_CATS.map(c=>`<label class="small"><b>${c}</b></label><textarea data-fastd="${c}" rows="3" style="width:100%;margin-bottom:6px">${esc((FA.std[c]||[]).join('\n'))}</textarea>`).join('')+`<div class="btnrow"><button class="btn sm" id="faReset">Reset to defaults</button></div></div>`;return h}
+  h+=FA_CATS.map(c=>{const a=auto[c]||[],s=FA.std[c]||[];if(!a.length&&!s.length)return'';return`<div class="fa-sec"><div class="fa-h">${c}</div><ul>${a.map(t=>`<li class="fa-auto">${esc(t)}</li>`).join('')}${s.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`}).join('');
+  h+=`<div class="fa-ev"><div class="row" style="align-items:center;gap:6px"><span class="chip MVFR">${esc(ev.cat)}</span><b style="flex:1">Lesson from a real event</b><button class="btn sm" data-faev="-1" aria-label="Previous event">‹</button><button class="btn sm" data-faev="1" aria-label="Next event">›</button></div>
+    <div style="margin-top:6px"><b>${esc(ev.title)}</b><div class="small muted">${esc(ev.when)}</div></div>
+    <p class="small" style="margin:6px 0">${esc(ev.what)}</p><p class="small" style="margin:6px 0"><b>Talk about:</b> ${esc(ev.talk)}</p>
+    <a class="small" href="${esc(ev.src)}" target="_blank" rel="noopener">${esc(ev.srcName)} ↗</a></div>
+    <div class="small muted" style="margin-top:6px">Auto items (in gold) come from this briefing's data. Your company procedures take precedence.</div></div>`;
+  return h}
+function faWire(){
+  const c=$('#faCard');if(!c)return;const re=()=>{c.outerHTML=faHTML(BR.data);faWire()};
+  $('#faEdit').onclick=()=>{if(FA.edit){c.querySelectorAll('[data-fastd]').forEach(t=>{FA.std[t.dataset.fastd]=t.value.split('\n').map(s=>s.trim()).filter(Boolean)});LS.set('fabrief',FA.std)}FA.edit=!FA.edit;re()};
+  if($('#faReset'))$('#faReset').onclick=()=>{FA.std=Object.assign({},FA_DEF);LS.set('fabrief',{});FA.edit=false;re()};
+  c.querySelectorAll('[data-faev]').forEach(b=>b.onclick=()=>{const i=FA_EVENTS.indexOf(FA.cur);FA.ev=FA_EVENTS[(i+ +b.dataset.faev+FA_EVENTS.length)%FA_EVENTS.length].id;re()});
+  if($('#faShare'))$('#faShare').onclick=()=>{const B=BR.data,a=faAuto(B),ev=FA.cur,L=[`Cabin crew briefing · ${B.legs.map(l=>`${l.x.fno||''} ${l.x.from}-${l.x.to}`).join(', ')}`];
+    for(const k of FA_CATS){const it=[...(a[k]||[]),...(FA.std[k]||[])];if(it.length){L.push('',k.toUpperCase());it.forEach(t=>L.push('- '+t))}}
+    L.push('','LESSON: '+ev.title+' ('+ev.when+')',ev.what,'Talk about: '+ev.talk,ev.src);const txt=L.join('\n');
+    if(navigator.share)navigator.share({title:'Cabin crew briefing',text:txt}).catch(()=>{});else navigator.clipboard.writeText(txt).then(()=>toast('Copied'),()=>toast('Copy failed'))}}
 function briefShare(){
   const B=BR.data;if(!B){toast('Briefing still loading');return}
   const tz=DSET.homeTz,L=[];L.push(`Go Fly briefing · ${B.legs.map(l=>`${l.x.fno||''} ${l.x.from}-${l.x.to}`).join(', ')}`);
