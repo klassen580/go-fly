@@ -771,7 +771,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.2';
+const APP_VER='2.3';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3247,6 +3247,7 @@ function flicaWizardHTML(){
       <li>To use it on FLICA: tap the address bar, type <b>Send to Go Fly</b> and pick the bookmark (the one with the ☆) from the list.</li>
     </ol>
     <div class="btnrow"><button class="btn sm" id="flCopy">Copy bookmark code</button><button class="btn sm pri" id="flDone">I've saved it</button></div>
+    <div class="small muted" style="margin-top:6px">If the short bookmark does nothing on FLICA, try the <button class="btn sm" id="flCopyFull" style="padding:2px 8px">long version</button> instead (works on computers; some phones cut it off).</div>
     <div class="fg" style="margin-top:10px"><div><label>FLICA address</label><input id="flHost" value="${esc(flicaHost())}" autocapitalize="none" spellcheck="false"></div></div>
     <div class="small muted" style="margin-top:6px">The bookmark only works for this copy of Go Fly (${esc(location.host)}). It runs on the FLICA page you're logged into, follows only the Schedules and Calendar links, and never touches bidding, trades or requests. Your FLICA password never reaches Go Fly.</div></div>`:''}
   ${flicaMonths().concat([[new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth()+2,1)).toISOString().slice(0,7),'In 2 months']]).map(([m,n])=>{const r=FM[m];return`<div class="row small" style="padding:5px 0;border-top:1px solid var(--line)"><span style="font-size:16px;color:${r?'var(--VFR)':'var(--mut)'}">${r?'✓':'○'}</span><b style="width:92px">${n}</b><span class="muted">${monName(m)}</span><span class="muted" style="margin-left:auto">${r?`${r.legs?r.legs+' legs':(r.n||0)+' duties'} · ${esc(r.at.slice(5))}`:'not imported'}</span></div>`}).join('')}
@@ -3298,7 +3299,7 @@ function flicaFromPR(text){
    Go Fly. It never follows bidding, trade, request or sign-out links and never sees your password.
    flicaGrab is turned into the bookmark's text, so it must not use anything from outside itself.
    ===================================================================== */
-function flicaGrab(GO){
+/*<flicagrab>*/function flicaGrab(GO){
   if(!/(^|\.)flica\.net$/i.test(location.hostname)){alert('Go Fly: open FLICA and log in first, then tap this bookmark.');return}
   /* FLICA's main menu is a frameset, which can't show anything itself: put the status box in the biggest frame */
   var D=document;if(D.body&&D.body.tagName==='FRAMESET'){var best=null,area=0;for(var fi=0;fi<window.frames.length;fi++){try{var fd=window.frames[fi].document,a2=fd.documentElement.clientWidth*fd.documentElement.clientHeight;if(fd.body&&fd.body.tagName==='BODY'&&a2>=area){best=fd;area=a2}}catch(e){}}if(best)D=best}
@@ -3363,14 +3364,19 @@ function flicaGrab(GO){
     },true);
     btn('Close',function(){box.remove()});
   })();
-}
+}/*</flicagrab>*/
 /* The bookmark carries the code as base64 (letters, digits, + / = only): no % escapes and no spaces, so it runs the same whether or not
    the browser percent-decodes javascript: bookmarks (Android Chrome run from the address bar does not). escape/decodeURIComponent undo UTF-8. */
-function flicaBookmark(){const src='('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+')';
+function flicaBookmarkFull(){const src='('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+')';
   /* Android Chrome can keep a bookmark's quotes, spaces and braces percent-encoded, which breaks the code ("Unexpected token '%'").
      So the URL uses only letters, digits and ( ) . / - _ : (no quotes, commas, spaces or braces) the code rides as base64url inside a regex literal. */
   const b=btoa(unescape(encodeURIComponent(src))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   return'javascript:Function(decodeURIComponent(escape(atob(/'+b+'/.source.split(/-/).join(String.fromCharCode(43)).split(/_/).join(String.fromCharCode(47))))))()'}
+/* Short bookmark (about 150 characters): Android Chrome cut the long one off when it was pasted as a bookmark URL.
+   It import()s /flica-grab as a module (a Pages Function serving the flicaGrab code above, public in Access, code only, no data). Same character rules: no quotes, commas, spaces, braces or =. */
+function flicaBookmark(){let u=location.origin+'/flica-grab',b,n=0;
+  for(;;){b=btoa(u).replace(/=+$/,'');if(!/[+/]/.test(b))break;u=location.origin+'/flica-grab?v'+(++n)}
+  return'javascript:void(import(atob(/'+b+'/.source)))'}
 const flicaHost=()=>{const h=String(LS.get('flicaHost','wja.flica.net')).trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');return/^[a-z0-9-]+\.flica\.net$/.test(h)?h:'wja.flica.net'};
 /* months Go Fly doesn't have yet: this month and the next two */
 function flicaMissing(){const FM=LS.get('flicaMonths',{}),d=new Date();const out=[];for(let o=0;o<3;o++){const m=new Date(Date.UTC(d.getFullYear(),d.getMonth()+o,1)).toISOString().slice(0,7);if(!FM[m])out.push(m)}return out}
@@ -3449,6 +3455,7 @@ async function flicaInbound(){
 function flicaWire(){
   const bm=$('#flBm');if(bm)bm.href=flicaBookmark();
   if($('#flCopy'))$('#flCopy').onclick=async()=>{try{await navigator.clipboard.writeText(flicaBookmark());toast('Copied. Paste it as the bookmark\'s URL')}catch(e){toast('Copy failed: long-press the button above and copy the link')}};
+  if($('#flCopyFull'))$('#flCopyFull').onclick=async()=>{try{await navigator.clipboard.writeText(flicaBookmarkFull());toast('Long version copied')}catch(e){toast('Copy failed')}};
   if($('#flDone'))$('#flDone').onclick=()=>{LS.set('flicaBm',true);SCH.flSetup=false;schRender();toast('Bookmark ready')};
   if($('#flSetupBtn'))$('#flSetupBtn').onclick=()=>{SCH.flSetup=!SCH.flSetup;schRender()};
   if($('#flHost'))$('#flHost').onchange=e=>{LS.set('flicaHost',e.target.value);e.target.value=flicaHost()};
