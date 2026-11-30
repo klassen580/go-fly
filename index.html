@@ -641,6 +641,11 @@ const zt=s=>{const d=new Date(s*1000);return two(d.getUTCDate())+two(d.getUTCHou
 const hz=s=>{const d=new Date(s*1000);return two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'};
 const ago=s=>{const m=Math.round((Date.now()/1000-s)/60);return m<1?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'};
 const ageMin=s=>Math.round((Date.now()/1000-s)/60);
+/* visibility for display in statute-mile fractions, as METARs are read: 0.75 → 3/4, 1.5 → 1 1/2, 2.25 → 2 1/4 (to 1/16).
+   Text that's already in that form, or not a number ("10+", "P6"), is shown as it is. */
+function visFmt(v){if(v==null||v==='')return null;const s=String(v).trim();if(!/^\d*\.?\d+$/.test(s))return s.replace(/\s+/,' ');
+  const n=+s,w=Math.floor(n+1e-9),f=n-w;if(f<0.01)return String(w);
+  for(const d of[2,4,8,16]){const k=Math.round(f*d);if(Math.abs(f*d-k)<0.02&&k>0&&k<d)return(w?w+' ':'')+k+'/'+d}return String(+n.toFixed(2))}
 function visNum(v){if(v==null||v==='')return null;if(typeof v==='number')return v;let s=String(v).replace(/[P+SM]/g,'').trim();const fr=x=>{const[a,b]=x.split('/');return parseFloat(a)/parseFloat(b)};if(s.includes(' ')){const[a,b]=s.split(' ');return parseFloat(a)+fr(b)}if(s.includes('/'))return fr(s);const n=parseFloat(s);return isNaN(n)?null:n}
 function ceilingOf(clouds,vv){let c=null;for(const x of clouds||[]){if(['BKN','OVC','OVX'].includes(x.cover)&&x.base!=null)c=c==null?x.base:Math.min(c,x.base)}if(vv!=null&&(c==null||vv<c))c=vv;return c}
 function catOf(vis,ceil){const v=vis==null?99:vis,c=ceil==null?99999:ceil;if(v<1||c<500)return'LIFR';if(v<3||c<1000)return'IFR';if(v<=5||c<=3000)return'MVFR';return'VFR'}
@@ -771,7 +776,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.11';
+const APP_VER='2.12';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1020,7 +1025,7 @@ async function loadAtis(id){
 function instRow(c){
   const cat=c.fltCat||catOf(visNum(c.visib),ceilingOf(c.clouds,c.vertVis)),spread=c.temp!=null&&c.dewp!=null?c.temp-c.dewp:null,p=fmtPress(c.altim);
   const gusty=c.wgst&&c.wspd!=null&&c.wgst-c.wspd>=10,windCap=c.wspd==null?'Wind not reported':c.wspd===0?'Wind calm':(c.wdir==null||c.wdir==='VRB'?'Variable':'From '+String(c.wdir).padStart(3,'0')+'° true')+' · '+c.wspd+' kt'+(c.wgst?' gust '+c.wgst:'')+(gusty?' · gusty':'');
-  const vs=c.visib==null?'—':String(c.visib).replace(/\s+/,' ');
+  const vs=visFmt(c.visib)??'—';
   const altV=c.altim==null?'—':S.units.p==='hPa'?String(Math.round(c.altim)):hpa2in(c.altim).toFixed(2),altU=S.units.p==='hPa'?'HPA':'IN HG';
   const inst=(svg,cap,cls)=>`<div class="inst ${cls||''}">${svg}<div class="cap">${cap}</div></div>`;
   return`<div class="inst-row">${inst(windGauge(c.wdir,c.wspd,c.wgst),esc(windCap),c.wgst&&c.wgst>=25?'warn':'')}${(()=>{const rv=metarRvr(c.rawOb),lo=rv.length?rv.reduce((a,b)=>rvrFt(b)<rvrFt(a)?b:a):null;const cap=(cat?'Category '+cat:'')+(lo?' · RVR '+lo.rwy+' '+rvrTxt(lo):'');return inst(counterGauge('VISIBILITY',vs,'STATUTE MI'),esc(cap),cat==='IFR'||cat==='LIFR'||(lo&&rvrFt(lo)<2600)?'bad':'')})()}${inst(tempGauge(c.temp,c.dewp),'Dew '+fmtTemp(c.dewp)+(spread!=null?' · spread '+Math.round(spread)+'°'+(spread<=2?' · fog/icing risk':''):''),spread!=null&&spread<=2?'warn':'')}${inst(counterGauge('ALTIMETER',altV,altU),esc(p.sub))}</div>`;
@@ -1037,7 +1042,7 @@ function xwindHtml(c,ap){
   return`<table style="margin-top:10px"><tr><th colspan="3">Best runways for this wind${varE==null?' (no variation data, approx.)':''}</th></tr>${top}</table>`;
 }
 function histCard(ms){
-  const rows=ms.slice(1,12).map(m=>{const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));const ceil=ceilingOf(m.clouds,m.vertVis);return`<div class="muted">${hz(m.obsTime)}</div><div><span class="dot ${esc(cat)}"></span>${esc(windStr(m.wdir,m.wspd,m.wgst).replace(' @ ','/').replace(' kt',''))} · ${esc(m.visib==null?'–':m.visib)} SM · ${ceil!=null?ceil.toLocaleString('en-CA')+' ft':'no ceiling'} · ${fmtTemp(m.temp)}</div>`}).join('');
+  const rows=ms.slice(1,12).map(m=>{const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));const ceil=ceilingOf(m.clouds,m.vertVis);return`<div class="muted">${hz(m.obsTime)}</div><div><span class="dot ${esc(cat)}"></span>${esc(windStr(m.wdir,m.wspd,m.wgst).replace(' @ ','/').replace(' kt',''))} · ${esc(visFmt(m.visib)??'–')} SM · ${ceil!=null?ceil.toLocaleString('en-CA')+' ft':'no ceiling'} · ${fmtTemp(m.temp)}</div>`}).join('');
   return`<div class="card"><h3>Previous observations</h3><div class="hist">${rows}</div></div>`;
 }
 function tafCard(t){
@@ -1048,7 +1053,7 @@ function tafCard(t){
     const when=hz(f.timeFrom)+(f.timeTo?'–'+hz(f.timeTo):'')+(f.timeBec?' (to '+hz(f.timeBec)+')':'');
     const parts=[];
     if(f.wspd!=null)parts.push(windStr(f.wdir,f.wspd,f.wgst));
-    if(f.visib!=null)parts.push(String(f.visib)+' SM');
+    if(f.visib!=null)parts.push(visFmt(f.visib)+' SM');
     if(f.wxString)parts.push(decodeWx(f.wxString));
     const sky=(f.clouds&&f.clouds.length)?cloudStr(f.clouds):'';if(sky)parts.push(sky);else if(f.vertVis!=null)parts.push('VV '+f.vertVis);
     if(f.wshearSpd)parts.push('LLWS '+f.wshearHgt+' ft '+f.wshearDir+'°/'+f.wshearSpd+' kt');
@@ -1205,13 +1210,13 @@ async function briefRoute(){
     const catM=m=>m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
     const endCard=(id,label)=>{const m=latestM[id],t=tafs[id],c=catM(m),tw=t?tafWorst(t,now,now+6*3600):'';
       return`<div class="card"><div class="title"><h2 style="font-size:18px">${esc(id)}</h2>${chip(c)}<span class="muted small">${label}</span><span class="sp"></span><button class="btn sm" onclick="openStation(${jsq(id)})">Full</button></div>
-      ${m?`<div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(m.visib??'–')} SM · ${esc(cloudStr(m.clouds))}${m.wxString?' · '+esc(decodeWx(m.wxString)):''} · ${ago(m.obsTime)}</div><div class="mono muted" style="margin-top:4px">${esc(m.rawOb||'')}</div>`:'<div class="muted small">No METAR</div>'}
+      ${m?`<div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(visFmt(m.visib)??'–')} SM · ${esc(cloudStr(m.clouds))}${m.wxString?' · '+esc(decodeWx(m.wxString)):''} · ${ago(m.obsTime)}</div><div class="mono muted" style="margin-top:4px">${esc(m.rawOb||'')}</div>`:'<div class="muted small">No METAR</div>'}
       ${t?`<div class="small" style="margin-top:8px">TAF, next 6 h worst: ${chip(tw)||'<span class="muted">n/a</span>'}</div><details><summary class="muted small">Raw TAF</summary><div class="tty pw">${esc((t.rawTAF||'').replace(/\s+(?=(FM\d{6}|BECMG|TEMPO|PROB\d{2}|RMK))/g,'\n'))}</div></details>`:'<div class="muted small" style="margin-top:6px">No TAF</div>'}</div>`};
     const strip=[{id:ids[0],m:latestM[ids[0]]},...enroute.map(x=>({id:x.m.icaoId,m:x.m})),{id:ids[ids.length-1],m:latestM[ids[ids.length-1]]}];
     let h=`<div class="card"><h3>${esc(ids.join(' → '))} · ${Math.round(total)} NM · ±${W} NM</h3><div style="display:flex;gap:3px;margin:6px 0">${strip.map(x=>`<div title="${esc(x.id)}" style="flex:1;height:10px;border-radius:3px;background:${CATCOL[catM(x.m)]||'#5b6b8c'}"></div>`).join('')}</div>
       <div class="small muted">${enroute.length} reporting stations en route · ${pireps.length} PIREPs · ${sig.length} SIGMETs near the route</div></div>`;
     h+=endCard(ids[0],'Departure');for(const i of ids.slice(1,-1))h+=endCard(i,'Via');h+=endCard(ids[ids.length-1],'Destination');if(alt)h+=endCard(alt,'Alternate');
-    if(enroute.length)h+=`<div class="card"><h3>En route</h3><table><tr><th>Station</th><th>NM</th><th>Wind</th><th>Vis</th><th>Ceiling</th></tr>${enroute.map(({m,r})=>{const c=catM(m),ce=ceilingOf(m.clouds,m.vertVis);return`<tr onclick="openStation(${jsq(m.icaoId)})" style="cursor:pointer"><td><span class="dot ${esc(c)}"></span><b>${esc(m.icaoId)}</b></td><td>${Math.round(r.along)}</td><td>${esc(m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+m.wspd+(m.wgst?'G'+m.wgst:''):'–')}</td><td>${esc(m.visib??'–')}</td><td>${ce!=null?ce.toLocaleString('en-CA'):'–'}${m.wxString?' <span class="muted">'+esc(m.wxString)+'</span>':''}</td></tr>`}).join('')}</table><div class="small muted" style="margin-top:6px">NM = distance along the route from ${esc(ids[0])}. Tap a station for full weather.</div></div>`;
+    if(enroute.length)h+=`<div class="card"><h3>En route</h3><table><tr><th>Station</th><th>NM</th><th>Wind</th><th>Vis</th><th>Ceiling</th></tr>${enroute.map(({m,r})=>{const c=catM(m),ce=ceilingOf(m.clouds,m.vertVis);return`<tr onclick="openStation(${jsq(m.icaoId)})" style="cursor:pointer"><td><span class="dot ${esc(c)}"></span><b>${esc(m.icaoId)}</b></td><td>${Math.round(r.along)}</td><td>${esc(m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+m.wspd+(m.wgst?'G'+m.wgst:''):'–')}</td><td>${esc(visFmt(m.visib)??'–')}</td><td>${ce!=null?ce.toLocaleString('en-CA'):'–'}${m.wxString?' <span class="muted">'+esc(m.wxString)+'</span>':''}</td></tr>`}).join('')}</table><div class="small muted" style="margin-top:6px">NM = distance along the route from ${esc(ids[0])}. Tap a station for full weather.</div></div>`;
     if(sig.length)h+=`<div class="card"><h3>SIGMETs near the route</h3>${sig.map(x=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(x.hazard||'SIGMET')}</b> <span class="muted small">${esc(x.firName||x.firId||'')}</span><div class="mono muted">${esc(x.rawSigmet||x.rawAirSigmet||'')}</div></div>`).join('')}</div>`;
     {const tbR=p=>{const t=String(p.tbInt1||p.tbInt2||'').toUpperCase();return/EXT/.test(t)?4:/SEV/.test(t)?3:/MOD/.test(t)?2:/LGT|LIGHT/.test(t)?1:/NEG|SMTH|SMOOTH|NIL/.test(t)?0:-1};
       const TBN=['Smooth','Light','Moderate','Severe','Extreme'],tb=pireps.map(x=>({...x,tr:tbR(x.p)})).filter(x=>x.tr>=0),sigT=sig.filter(x=>/TURB/i.test(x.hazard||'')),
@@ -1269,7 +1274,7 @@ async function loadFavs(){
 function favCard(id,m){
   if(!m)return`<div class="card favc" data-id="${esc(id)}"><div class="stripe"></div><div class="main"><div class="id">${esc(id)}</div><div class="muted small">${m===null?'Loading…':'No METAR'}</div></div><button class="btn sm" data-rm="${esc(id)}">✕</button></div>`;
   const ceil=ceilingOf(m.clouds,m.vertVis),cat=m.fltCat||catOf(visNum(m.visib),ceil);
-  return`<div class="card favc" data-id="${esc(id)}"><div class="stripe ${esc(cat)}"></div><div class="main"><div class="row"><span class="id">${esc(id)}</span>${chip(cat)}<span class="muted small" style="margin-left:auto">${ago(m.obsTime)}</span></div><div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(m.visib==null?'–':m.visib)} SM · ${ceil!=null?'ceil '+ceil.toLocaleString('en-CA'):'no ceiling'}</div><div class="small muted">${fmtTemp(m.temp)}/${fmtTemp(m.dewp)} · ${esc(fmtPress(m.altim).main)}${m.wxString?' · '+esc(decodeWx(m.wxString)):''}</div></div><button class="btn sm" data-rm="${esc(id)}">✕</button></div>`;
+  return`<div class="card favc" data-id="${esc(id)}"><div class="stripe ${esc(cat)}"></div><div class="main"><div class="row"><span class="id">${esc(id)}</span>${chip(cat)}<span class="muted small" style="margin-left:auto">${ago(m.obsTime)}</span></div><div class="small">${esc(windStr(m.wdir,m.wspd,m.wgst))} · ${esc(visFmt(m.visib)??'–')} SM · ${ceil!=null?'ceil '+ceil.toLocaleString('en-CA'):'no ceiling'}</div><div class="small muted">${fmtTemp(m.temp)}/${fmtTemp(m.dewp)} · ${esc(fmtPress(m.altim).main)}${m.wxString?' · '+esc(decodeWx(m.wxString)):''}</div></div><button class="btn sm" data-rm="${esc(id)}">✕</button></div>`;
 }
 function wireFavs(){
   $$('#favList .favc').forEach(c=>c.onclick=e=>{if(e.target.dataset.rm)return;openStation(c.dataset.id)});
@@ -1575,7 +1580,7 @@ async function renderDash(){
   if(!S.favs.length){$('#dFav').innerHTML='Add airports in Weather → Favorites.'}
   else aw('metar',{ids:S.favs.join(',')}).then(d=>{if(seq!==dashSeq)return;const by={};for(const m of d)if(!by[m.icaoId]||m.obsTime>by[m.icaoId].obsTime)by[m.icaoId]=m;
     const el=$('#dFav');el.className='fboard';el.innerHTML=S.favs.map(f=>{const m=by[f],c=m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
-      return`<button data-dst="${esc(f)}" style="border-left:5px solid ${CATCOL[c]||'var(--line)'}"><b>${flapHTML(f)}</b><span>${m?esc((m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+two(m.wspd)+(m.wgst?'G'+m.wgst:''):'—')+' · '+(m.visib??'–')+'SM'):'no METAR'}</span><span>${esc(c||'')}</span></button>`}).join('');
+      return`<button data-dst="${esc(f)}" style="border-left:5px solid ${CATCOL[c]||'var(--line)'}"><b>${flapHTML(f)}</b><span>${m?esc((m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+two(m.wspd)+(m.wgst?'G'+m.wgst:''):'—')+' · '+(visFmt(m.visib)??'–')+'SM'):'no METAR'}</span><span>${esc(c||'')}</span></button>`}).join('');
     $$('#dFav [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst))}).catch(()=>{$('#dFav').textContent='Favourites unavailable.'});
   /* alerts (only when signed in on the hosted app) */
   if(location.protocol==='https:')fetch('/api/alerts?limit=3',{credentials:'same-origin',redirect:'manual'}).then(r=>r.ok?r.json():null).then(j=>{if(seq!==dashSeq||!j||!j.alerts||!j.alerts.length)return;
@@ -2529,7 +2534,7 @@ function briefSpeech(B){
   if(!B.r.none&&!B.r.noTimes)S.push(`Report at ${lhm(B.d.report,tz)}. Maximum duty ${fHM(B.r.max*60+B.r.ext)}, latest on-block ${lhm(B.r.limitEnd,tz)}.`);
   S.push(it.length?`${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
   for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing ${lhm(l.off,tzA)}${l.on?', '+fHM((l.on-l.off)/60000)+' flight':''}.`);
-    for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab} ${apSay(B,a)} now: ${sayWind(m)}visibility ${m.visib??'unknown'} miles, ${cloudStr(m.clouds)||'sky clear'}${m.temp!=null?', temperature '+m.temp:''}.`)}
+    for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab} ${apSay(B,a)} now: ${sayWind(m)}visibility ${visFmt(m.visib)??'unknown'} miles, ${cloudStr(m.clouds)||'sky clear'}${m.temp!=null?', temperature '+m.temp:''}.`)}
     if(l.xwArr)S.push(`Arrival crosswind about ${l.xwArr.xw} knots on runway ${l.xwArr.rwy}${l.xwArr.tw?', tailwind '+l.xwArr.tw:''}${l.xwArr.overXw||l.xwArr.overTw?', over your limit':''}.`);
     if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(z=>z.v));if(w>=2)S.push(`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on this leg.`)}}
   S.push('End of briefing. Check the full package before flight.');
@@ -2578,7 +2583,7 @@ async function briefBuild(g){
   finally{BR.busy=false}}
 function briefTaf(t,from,to){if(!t)return{cat:null,none:true};const s=from/1000,e=to/1000;if(t.validTimeTo&&t.validTimeTo<s)return{cat:null,expired:true};
   const fc=(t.fcsts||[]).filter(f=>{const end=f.timeTo||t.validTimeTo;return!(end<s||f.timeFrom>e)});
-  let worst=null,line='';for(const f of fc){const v=visNum(f.visib),c=ceilingOf(f.clouds,f.vertVis);if(v==null&&c==null)continue;const k=catOf(v,c);if(worst==null||CATN[k]>CATN[worst]){worst=k;line=`${f.fcstChange?f.fcstChange+' ':''}${f.visib!=null?f.visib+' SM ':''}${f.wxString?decodeWx(f.wxString)+' ':''}${cloudStr(f.clouds)}`}}
+  let worst=null,line='';for(const f of fc){const v=visNum(f.visib),c=ceilingOf(f.clouds,f.vertVis);if(v==null&&c==null)continue;const k=catOf(v,c);if(worst==null||CATN[k]>CATN[worst]){worst=k;line=`${f.fcstChange?f.fcstChange+' ':''}${f.visib!=null?visFmt(f.visib)+' SM ':''}${f.wxString?decodeWx(f.wxString)+' ':''}${cloudStr(f.clouds)}`}}
   return{cat:worst,line:line.trim()}}
 function briefItems(B){
   const items=[],seen=new Set(),add=(lvl,txt)=>{if(!seen.has(txt)){seen.add(txt);items.push({lvl,txt})}},tz=DSET.homeTz;
