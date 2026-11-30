@@ -10,8 +10,9 @@ export async function onRequestGet({ request, env }) {
     html = await r.text();
   } catch (e) {}
   const m = html.match(/\/\*<flicagrab>\*\/([\s\S]*?)\/\*<\/flicagrab>\*\//);
+  const ver = (html.match(/const APP_VER='([^']+)'/) || [])[1] || '';
   const body = m
-    ? `(${m[1].trim()})(${JSON.stringify(origin)});`
+    ? `(${m[1].trim()})(${JSON.stringify(origin)},${JSON.stringify(ver)});`
     : `alert(${JSON.stringify('Go Fly: the FLICA bookmark code is not available right now.')});`;
   return new Response(body, {
     status: m ? 200 : 503,

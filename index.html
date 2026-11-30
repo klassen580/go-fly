@@ -771,7 +771,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.8';
+const APP_VER='2.9';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3299,7 +3299,7 @@ function flicaFromPR(text){
    Go Fly. It never follows bidding, trade, request or sign-out links and never sees your password.
    flicaGrab is turned into the bookmark's text, so it must not use anything from outside itself.
    ===================================================================== */
-/*<flicagrab>*/function flicaGrab(GO){
+/*<flicagrab>*/function flicaGrab(GO,VER){
   if(!/(^|\.)flica\.net$/i.test(location.hostname)){alert('Go Fly: open FLICA and log in first, then tap this bookmark.');return}
   /* FLICA's main menu is a frameset, which can't show anything itself: put the status box in the biggest frame */
   var D=document;if(D.body&&D.body.tagName==='FRAMESET'){var best=null,area=0;for(var fi=0;fi<window.frames.length;fi++){try{var fd=window.frames[fi].document,a2=fd.documentElement.clientWidth*fd.documentElement.clientHeight;if(fd.body&&fd.body.tagName==='BODY'&&a2>=area){best=fd;area=a2}}catch(e){}}if(best)D=best}
@@ -3307,7 +3307,7 @@ function flicaFromPR(text){
   var box=D.createElement('div');box.id='goflyBox';
   box.style.cssText='position:fixed;z-index:2147483647;left:8px;right:8px;top:8px;padding:12px 14px;background:#172B3A;color:#F3EAD3;font:15px/1.45 system-ui,sans-serif;border:2px solid #B99A58;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.55)';
   (D.body||D.documentElement).appendChild(box);
-  var say=function(t){box.textContent='';var b=D.createElement('b');b.textContent='Go Fly · ';box.appendChild(b);box.appendChild(document.createTextNode(t))};
+  var say=function(t){box.textContent='';var b=D.createElement('b');b.textContent='Go Fly'+(VER?' v'+VER:'')+' · ';box.appendChild(b);box.appendChild(document.createTextNode(t))};
   var btn=function(label,fn,pri){var x=D.createElement('button');x.textContent=label;x.style.cssText='margin:10px 8px 0 0;padding:9px 14px;border-radius:7px;font:600 15px system-ui,sans-serif;border:1px solid #B99A58;'+(pri?'background:#D2B77F;color:#1A1A17':'background:transparent;color:#F3EAD3');x.onclick=fn;box.appendChild(x);return x};
   say('looking for your schedule…');
   var OK=/schedule|calendar|export|download|outlook|ical|\bics\b|vcs|CalendarUpd|month/i;
@@ -3395,15 +3395,19 @@ function flicaFromPR(text){
 }/*</flicagrab>*/
 /* The bookmark carries the code as base64 (letters, digits, + / = only): no % escapes and no spaces, so it runs the same whether or not
    the browser percent-decodes javascript: bookmarks (Android Chrome run from the address bar does not). escape/decodeURIComponent undo UTF-8. */
-function flicaBookmarkFull(){const src='('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+')';
+function flicaBookmarkFull(){const src='('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+','+JSON.stringify(APP_VER)+')';
   /* Android Chrome can keep a bookmark's quotes, spaces and braces percent-encoded, which breaks the code ("Unexpected token '%'").
      So the URL uses only letters, digits and ( ) . / - _ : (no quotes, commas, spaces or braces) the code rides as base64url inside a regex literal. */
   const b=btoa(unescape(encodeURIComponent(src))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   return'javascript:Function(decodeURIComponent(escape(atob(/'+b+'/.source.split(/-/).join(String.fromCharCode(43)).split(/_/).join(String.fromCharCode(47))))))()'}
 /* Short bookmark (about 150 characters): Android Chrome cut the long one off when it was pasted as a bookmark URL.
    It import()s /flica-grab as a module (a Pages Function serving the flicaGrab code above, public in Access, code only, no data). Same character rules: no quotes, commas, spaces, braces or =. .catch(alert) shows why if FLICA blocks the load (a failed import is otherwise silent). */
-function flicaBookmark(){let u=location.origin+'/flica-grab',b,n=0;
-  for(;;){b=btoa(u).replace(/=+$/,'');if(!/[+/]/.test(b))break;u=location.origin+'/flica-grab?v'+(++n)}
+function flicaBookmark(){
+  /* a fresh address every tap (#<time>): Chrome keeps an imported module for the life of the page (keyed by the full URL,
+     fragment included), so tapping again on the same FLICA page would otherwise reuse the old run instead of running again.
+     The fragment never reaches the server. concat() avoids a + in the bookmark; the x padding keeps the base64 free of + / =. */
+  for(let n=0;n<40;n++){const u=location.origin+'/flica-grab#'+'x'.repeat(n),b=btoa(u);if(!/[+/=]/.test(b))return'javascript:void(import(atob(/'+b+'/.source).concat(Date.now())).catch(alert))'}
+  let u=location.origin+'/flica-grab',b,n=0;for(;;){b=btoa(u).replace(/=+$/,'');if(!/[+/]/.test(b))break;u=location.origin+'/flica-grab?v'+(++n)}
   return'javascript:void(import(atob(/'+b+'/.source)).catch(alert))'}
 const flicaHost=()=>{const h=String(LS.get('flicaHost','wja.flica.net')).trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');return/^[a-z0-9-]+\.flica\.net$/.test(h)?h:'wja.flica.net'};
 /* months Go Fly doesn't have yet: this month and the next two */
