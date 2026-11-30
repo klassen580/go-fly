@@ -544,6 +544,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
     <section id="tab-more" class="tab">
       <div class="card"><h3>Appearance</h3><div class="theme-pick"><button class="day" data-theme-pick="day">Heritage Day<small>Parchment · Navy · Brass</small></button><button class="night" data-theme-pick="night">Heritage Night<small>Instrument black · Amber · Brass</small></button></div></div>
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
+      <div class="card" id="famCard"><h3>Family link</h3><div id="famBody" class="small muted">Loading…</div></div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
@@ -3195,12 +3196,35 @@ async function renderCard(){
   on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked,brief:$('#apBrief').checked})});toast('Alert settings saved')}catch(e){toast(e.message)}});
   const so=$('#syOn');if(so)so.onchange=()=>LS.set('syncOn',so.checked);
 }
+
+/* ---------- family link (owner side) ---------- */
+const FAM={key:null,ask:null};
+async function famRender(){
+  const b=$('#famBody');if(!b)return;
+  if(!ON_WEB){b.innerHTML='Works in the app at <b>go-fly.pages.dev</b>.';return}
+  let on=false;try{on=(await api('owner/family')).on}catch(e){b.innerHTML=`<span class="muted">${esc(e.message)}</span>`;return}
+  const link=FAM.key?location.origin+'/family#k='+FAM.key:'';
+  const ask=FAM.ask?`<div class="small" style="margin-top:8px"><b>${FAM.ask==='off'?'Turn off the family link?':'Make a new link?'}</b> The current link stops working straight away.</div><div class="btnrow" style="margin-top:6px"><button class="btn sm pri" id="famYes">${FAM.ask==='off'?'Turn off':'Make new link'}</button><button class="btn sm" id="famNo">Cancel</button></div>`:'';
+  b.innerHTML=`<div class="small">A private page for your family: where you're flying today and this week (cities and times in their own time zone), and where the plane is while you're in the air. No crew, hotels, flight numbers or logbook. Anyone with the link can see it, so share it only with family.</div>
+    <div class="small" style="margin-top:6px">Status: <b>${on?'On':'Off'}</b></div>
+    ${link?`<div class="small" style="margin-top:8px">Your family link (Go Fly can't show it again once you leave, so share or save it now):</div><input readonly id="famLink" value="${esc(link)}" style="width:100%;margin-top:4px" onfocus="this.select()"><div class="btnrow" style="margin-top:6px"><button class="btn sm pri" id="famShare">Share</button><button class="btn sm" id="famCopy">Copy</button></div>`:''}
+    ${ask||`<div class="btnrow" style="margin-top:8px">${on?`<button class="btn sm" id="famNew">New link</button><button class="btn sm" id="famPrev">Preview</button><button class="btn sm" id="famOff">Turn off</button>`:`<button class="btn sm pri" id="famMake">Create family link</button>`}</div>`}
+    <div id="famPreview"></div>`;
+  const o=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
+  const make=async()=>{try{const r=await api('owner/family',{method:'POST',body:JSON.stringify({})});FAM.key=r.key;FAM.ask=null;famRender()}catch(e){toast(e.message)}};
+  o('famMake',make);o('famNew',()=>{FAM.ask='new';famRender()});o('famOff',()=>{FAM.ask='off';famRender()});o('famNo',()=>{FAM.ask=null;famRender()});
+  o('famYes',async()=>{if(FAM.ask==='off'){try{await api('owner/family',{method:'POST',body:JSON.stringify({off:true})});FAM.key=null;FAM.ask=null;famRender();toast('Family link turned off')}catch(e){toast(e.message)}}else make()});
+  o('famCopy',async()=>{try{await navigator.clipboard.writeText(link);toast('Link copied')}catch(e){$('#famLink').select()}});
+  o('famShare',async()=>{if(navigator.share){try{await navigator.share({title:'Go Fly · Family',text:'Where I’m flying',url:link})}catch(e){}}else{try{await navigator.clipboard.writeText(link);toast('Link copied')}catch(e){}}});
+  o('famPrev',async()=>{const p=$('#famPreview');p.innerHTML='<div class="small muted" style="margin-top:8px">Loading…</div>';try{const d=await api('owner/family/preview');p.innerHTML=`<div class="small" style="margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px"><b>${esc(d.status.text)}</b>${d.flights.slice(0,6).map(f=>`<div class="muted">${esc(f.fromCity)} → ${esc(f.toCity)} · ${esc(new Date(f.dep).toLocaleString('en-CA',{weekday:'short',hour:'numeric',minute:'2-digit'}))}${f.dh?' · passenger':''}</div>`).join('')}<div class="muted" style="margin-top:4px">This is what your family sees (plus a live map while you're flying).</div></div>`}catch(e){p.innerHTML=`<div class="small muted">${esc(e.message)}</div>`}});
+}
 if(ON_WEB){
   if('serviceWorker'in navigator)swReg().catch(()=>{});
+  setTimeout(famRender,2500);
   setTimeout(()=>{if(LS.get('syncOn',true))syncNow(false);else{Y.state='';renderCard()}},1500);
   setInterval(()=>{if(!document.hidden&&LS.get('syncOn',true))syncNow(false)},180000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LS.get('syncOn',true))later()});
-}else renderCard();
+}else{renderCard();famRender()}
 window.GoSync={syncNow,renderCard};
 })();
 </script>

@@ -17,7 +17,7 @@ function localToUtc(date, hhmm, tz) {
   const [y, m, d] = date.split('-').map(Number), guess = Date.UTC(y, m - 1, d, +hhmm.slice(0, 2), +hhmm.slice(2));
   let t = guess - tzOffsetMin(guess, tz) * 60000; t = guess - tzOffsetMin(t, tz) * 60000; return t;
 }
-function flightTimes(it, tz) {
+export function flightTimes(it, tz) {
   if (!it.date || !it.dep) return null;
   const dep = it.lt ? localToUtc(it.date, it.dep, tz) : Date.parse(it.date + 'T00:00:00Z') + (+it.dep.slice(0, 2) * 60 + +it.dep.slice(2)) * 60000;
   let arr = null;

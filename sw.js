@@ -1,7 +1,7 @@
 // Go Fly service worker: weather alerts, plus an offline copy of the app.
 // Pages are network-first (updates always load when online); the saved copy is used only when the network fails.
 // API calls and live data are never cached here.
-const SHELL = 'gofly-shell-v1';
+const SHELL = 'gofly-shell-v2';
 const STATIC = ['/', '/index.html', '/hero.svg', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 const LIB = /^https:\/\/unpkg\.com\/leaflet@[\d.]+\/dist\//;
 self.addEventListener('install', e => {
@@ -19,7 +19,8 @@ self.addEventListener('fetch', event => {
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/cdn-cgi/')) return;
     const isPage = req.mode === 'navigate';
-    if (!isPage && !STATIC.includes(url.pathname)) return;
+    // only the app itself is the offline page; other pages (e.g. /family) are left to the network
+    if (isPage ? !['/', '/index.html'].includes(url.pathname) : !STATIC.includes(url.pathname)) return;
     const key = isPage ? '/' : url.pathname;
     event.respondWith((async () => {
       try {

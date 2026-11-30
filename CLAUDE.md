@@ -7,7 +7,8 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
   - `index.html`: the whole front end in one file (4 inline `<script>` blocks: weather/maps/traffic, logbook, schedule/duty/checks, sync). Leaflet comes from unpkg.
   - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/cron`). D1 binding `DB` (database `gofly`).
   - `functions/_alerts.js`: alert checks called by `/api/cron`.
-  - `sw.js`: service worker for push notifications plus an offline copy of the app shell (network-first for pages and static files, cache-first for Leaflet from unpkg; never caches `/api/` or `/cdn-cgi/`, and never caches redirected responses such as the Access login). Bump `SHELL` when the cached file list changes. `manifest.webmanifest`, icons.
+  - `family.html` (served at `/family`) + `functions/_family.js`: the family page (see Auth model).
+  - `sw.js`: service worker for push notifications plus an offline copy of the app shell (network-first for pages and static files, cache-first for Leaflet from unpkg; never caches `/api/` or `/cdn-cgi/`, and never caches redirected responses such as the Access login; only `/` and `/index.html` are kept as the offline page). Bump `SHELL` when the cached file list changes. `manifest.webmanifest`, icons.
 - **Separate Workers**, deployed by hand (NOT by pushing): `workers/gofly-wx.js` (public weather proxy at gofly-wx.goflywx.workers.dev) and `workers/gofly-alerts.js` (15-minute cron that POSTs to `/api/cron`). Changing these files does nothing until someone redeploys them in Cloudflare.
 
 ## FLICA sync (Schedule tab)
@@ -19,7 +20,8 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 
 ## Auth model
 - Cloudflare Access protects the site; the API also verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then `email` must equal `OWNER_EMAIL`. Missing config means every request is refused (503).
-- `/api/cron` is the one path without Access: it needs the `X-Cron-Key` header to match `CRON_KEY` (constant-time compare, header only).
+- Family page: `/family` and `/api/family` are bypassed in Access (Access app "Go Fly family page"). `/api/family` is GET-only and needs the `X-Family-Key` header (never a query string); only its SHA-256 is stored (kv `familyKeyHash`). It returns cities, times, deadhead flag, status and the live ADS-B position while airborne: never crew, hotels, flight numbers, notes or logbook data. The owner makes, resets or turns off the key at `/api/owner/family` (Access + JWT as usual; keep owner routes out from under `/api/family`).
+- `/api/cron` is the other path without Access: it needs the `X-Cron-Key` header to match `CRON_KEY` (constant-time compare, header only).
 - Non-GET API calls must send `Content-Type: application/json` and no foreign `Origin` (CSRF guard). The front end's `api()` helper does this.
 
 ## Env vars and secrets (names only, never commit values)
@@ -28,7 +30,7 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - gofly-wx Worker: none.
 
 ## Data
-- D1 tables used: `records (store, id, data, deleted, updated)`, `push_subs`, `alerts`, `kv`. Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
+- D1 tables used: `records (store, id, data, deleted, updated)`, `push_subs`, `alerts`, `kv`. Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`. kv keys include `alertPrefs`, `atisKey`, `familyKeyHash`, `ap:<ICAO>` (city/position cache for the family page). Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
 - The browser keeps everything in `localStorage` under `gfw_*` keys and syncs to D1.
 
 ## Rules
@@ -40,5 +42,5 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - If the Pages output directory is the repo root, every committed file (README, CLAUDE.md, tests/) is served as a static file behind Access, so never commit secrets.
 
 ## Checks
-- `node --test tests/*.test.mjs`: API auth unit tests (no deps).
+- `node --test tests/*.test.mjs`: API auth and family-page unit tests (no deps).
 - `node tests/smoke.mjs`: headless Chromium smoke test (needs Playwright; in CI it's installed outside the checkout). Both run in `.github/workflows/check.yml`.

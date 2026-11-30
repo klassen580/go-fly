@@ -3,6 +3,7 @@
 // Until Access is configured (ACCESS_TEAM / ACCESS_AUD set) the API refuses everything.
 
 import { runCheck } from '../_alerts.js';
+import { familyView, sha256hex, newFamilyKey } from '../_family.js';
 
 const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -127,6 +128,15 @@ export async function onRequest(ctx) {
     if (!env.DB) return json({ error: 'Database not connected' }, 503);
     return json(await runCheck(env));
   }
+  // family page: no Access login, a secret key in the X-Family-Key header (only its hash is stored); read-only
+  if (path === 'family') {
+    if (request.method !== 'GET') return json({ error: 'Not allowed' }, 405);
+    if (!env.DB) return json({ error: 'Not available' }, 503);
+    const k = request.headers.get('X-Family-Key') || '';
+    const stored = (await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('familyKeyHash').first())?.v || '';
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(k) || !stored || !(await sameSecret(await sha256hex(k), stored))) return json({ error: 'This family link is not valid. Ask for a new one.' }, 403);
+    try { return json(await familyView(env)); } catch (e) { return json({ error: 'Schedule unavailable' }, 500); }
+  }
   const who = await accessUser(request, env);
   if (who.error) return json({ error: who.error }, who.status);
   const m = request.method;
@@ -202,6 +212,18 @@ export async function onRequest(ctx) {
     return json({ ok: true, sent: await pushAll(env) });
   }
   // US D-ATIS through ATIS Relay (free key). The key is set from the app and kept server-side; it is never sent back.
+  // owner: turn the family link on (new key, shown once), reset it, or turn it off
+  if (path === 'owner/family') {
+    if (m === 'POST') {
+      const p = await request.json();
+      if (p.off) { await env.DB.prepare('DELETE FROM kv WHERE k=?').bind('familyKeyHash').run(); return json({ on: false }); }
+      const key = newFamilyKey();
+      await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('familyKeyHash', await sha256hex(key)).run();
+      return json({ on: true, key });
+    }
+    return json({ on: !!(await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('familyKeyHash').first()) });
+  }
+  if (path === 'owner/family/preview') return json(await familyView(env, Date.now(), { live: false }));
   if (path === 'atis/key') {
     if (m === 'POST') {
       const p = await request.json();
