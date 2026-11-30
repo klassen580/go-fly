@@ -21,4 +21,6 @@ Every push and pull request runs `.github/workflows/check.yml`:
 
 The weather Worker is deployed by hand, so `.github/workflows/worker-live.yml` checks it separately: on Sundays and whenever `workers/gofly-wx.js` changes on `main`, `node tests/worker-live.mjs` calls the live Worker and fails if it allows or refuses different URLs than the code on `main`. A failure means the Worker needs redeploying.
 
+- **Browser regression tests**: `node tests/browser.mjs` (same Playwright setup) runs the app on a fake https origin with a mocked API and FLICA, and checks escaping of feed data, the shared-device account prompt, the FLICA bookmark hand-off and its troubleshooting file, logbook import corrections and a few display details. CI also fetches Leaflet from npm so the pages' integrity hashes are checked (`LEAFLET_DIR`), and `node tests/check-sri.mjs` compares them with what unpkg serves.
+
 There is deliberately no `package.json` in the repo, so Cloudflare Pages has nothing to install or build.
