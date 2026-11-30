@@ -776,7 +776,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.12';
+const APP_VER='2.13';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3375,10 +3375,13 @@ function flicaFromPR(text){
     var mo=(u.match(/BlockDate=(\d+)/i)||[])[1]||'';fetches++;tried.push('export after '+(mo||u.replace(origin,'')));say('getting '+(mo?mo.slice(0,2)+'/'+mo.slice(2):'this month')+'…');
     try{var r=await fetch(eu,{credentials:'include'});var b=new Uint8Array(await r.arrayBuffer());
       if(r.ok&&isFile(b,r.headers.get('content-type')||'')){var f=fp(b);if(!files.some(function(x){return x.fp===f}))files.push({name:'schedule'+(mo?'_'+mo:'')+'.ics',b64:b64(b),fp:f,via:'export after '+mo})}
-      else if(diag.length<12)diag.push({after:u.replace(origin,''),status:r.status,ct:r.headers.get('content-type')||'',head:new TextDecoder().decode(b.subarray(0,1500))})}catch(e){}}
+      else if(diag.length<16)diag.push({after:u.replace(origin,''),status:r.status,ct:r.headers.get('content-type')||'',head:new TextDecoder().decode(b.subarray(0,1500))})}catch(e){}}
   async function visit(u,depth,label){
     var r=await get(u);if(!r)return;
-    if(/scheduledetail/i.test(u)&&!isFile(r.b,r.ct))await exportAfter(u);
+    if(/scheduledetail/i.test(u)&&!isFile(r.b,r.ct)){
+      /* troubleshooting: the month page itself (frames, scripts) so the export hand-off can be tuned */
+      if(diag.length<16)diag.push({month:u.replace(origin,''),status:'ok',ct:r.ct,html:new TextDecoder().decode(r.b.subarray(0,20000))});
+      await exportAfter(u)}
     if(isFile(r.b,r.ct)){var f=fp(r.b);if(!files.some(function(x){return x.fp===f})){var nm=(r.cd.match(/filename\*?=["']?([^"';]+)/i)||[])[1]||u.split('?')[0].split('/').pop()||'flica';files.push({name:nm,b64:b64(r.b),fp:f,via:label||''})}return}
     var html=new TextDecoder().decode(r.b),doc=new DOMParser().parseFromString(html,'text/html');
     var txt=(doc.body&&doc.body.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();if(txt&&/\d{3,4}/.test(txt))texts.push({u:u.replace(origin,''),t:txt.slice(0,60000)});
