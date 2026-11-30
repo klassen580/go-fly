@@ -10,6 +10,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
   - `functions/_alerts.js`: alert checks called by `/api/cron`, run once per approved pilot.
   - `family.html` (served at `/family`) + `functions/_family.js`: the family page (see Auth model).
   - `sw.js`: service worker for push notifications plus an offline copy of the app shell (network-first for pages and static files, cache-first for Leaflet from unpkg; never caches `/api/` or `/cdn-cgi/`, and never caches redirected responses such as the Access login; only `/` and `/index.html` are kept as the offline page). Bump `SHELL` when the cached file list changes. `manifest.webmanifest`, icons.
+  - Version tag: `APP_VER` in `index.html` (script 0) and `version.json` (`{"v":"x.y"}`, never cached by `sw.js`) must match. The app polls `/version.json` (on load, every 15 min, on return to the tab) and the top-bar tag flashes "Update ↻" when they differ; tapping it updates the service worker and reloads. Run `python3 tools/bump_version.py` (or `... 2.5` to set one) on the branch before each merge to `main`.
 - **Separate Workers**, deployed by hand (NOT by pushing): `workers/gofly-wx.js` (public weather proxy at gofly-wx.goflywx.workers.dev) and `workers/gofly-alerts.js` (15-minute cron that POSTs to `/api/cron`). Changing these files does nothing until someone redeploys them in Cloudflare.
 
 ## FLICA sync (Schedule tab)

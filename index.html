@@ -69,6 +69,12 @@ header{padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;align-
 .brand .w b{font:700 21px var(--f-head);letter-spacing:2.5px}
 .brand .w span{font:600 9.5px var(--f-head);letter-spacing:3.2px;color:var(--brass-lt);margin-top:2px}
 #route{font:600 10px var(--f-head);letter-spacing:1px;text-transform:uppercase;color:var(--head-mut);border:1px solid rgba(185,154,88,.45);border-radius:4px;padding:1px 6px}
+#verTag:not([hidden])~#clock{margin-left:0}
+.vtag{margin-left:auto;font:600 11px var(--f-mono);letter-spacing:.5px;color:var(--brass-lt);background:transparent;border:1px solid rgba(216,189,122,.35);border-radius:999px;padding:3px 8px;cursor:pointer;white-space:nowrap}
+.vtag.new{background:var(--brass);color:var(--navy);border-color:var(--brass);animation:vflash 1.2s ease-in-out infinite}
+@keyframes vflash{50%{background:transparent;color:var(--brass-lt)}}
+@media(prefers-reduced-motion:reduce){.vtag.new{animation:none}}
+@media(max-width:420px){.vtag{padding:2px 6px;font-size:10px}}
 #clock{margin-left:auto;font:500 13px var(--f-mono);color:var(--brass-lt)}
 .hbtn{background:none;border:0;padding:4px;color:var(--head-tx);display:inline-flex;opacity:.85}
 .hbtn svg{width:21px;height:21px}
@@ -422,6 +428,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
     <a class="brand" href="#" id="brandHome" aria-label="Go Fly dashboard"><svg viewBox="0 0 120 52"><use href="#i-wings"/></svg><span class="w"><b>GO FLY</b><span>FLIGHT OPERATIONS</span></span></a>
     <span id="route" title="How weather data is being fetched">–</span>
     <span id="syncDot" title="Sync" style="font-size:12px;color:var(--mut);display:none">☁︎</span>
+    <button id="verTag" class="vtag" hidden aria-live="polite"></button>
     <span id="clock"></span>
     <button id="themeBtn" class="hbtn" aria-label="Switch day or night theme"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
     <button id="profileBtn" class="hbtn" aria-label="Sign-in and sync"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg></button>
@@ -755,6 +762,25 @@ function whatsNewRender(){const b=$('#whatsNew');if(!b)return;if(LS.get('whatsNe
   b.innerHTML=`<div class="card" style="border-color:var(--brass)"><div class="row"><h3 style="flex:1;margin:0">What's new</h3><button class="btn sm" id="wnX">Got it</button></div><ul class="small" style="margin:8px 0 0 18px;padding:0">${WHATSNEW.items.map(t=>`<li style="margin-bottom:4px">${esc(t)}</li>`).join('')}</ul></div>`;
   $('#wnX').onclick=()=>{LS.set('whatsNew',WHATSNEW.v);whatsNewRender()}}
 setTimeout(()=>{heroApply();whatsNewRender()},0);
+
+
+/* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
+   APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
+const APP_VER='2.0';
+const VER={latest:null};
+function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
+  t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
+  t.title=nu?`Version ${VER.latest} is out (you have ${APP_VER}). Tap to update.`:`Go Fly version ${APP_VER}`;
+  t.setAttribute('aria-label',t.title)}
+async function verCheck(){if(location.protocol!=='https:'&&location.hostname!=='localhost')return;
+  try{const r=await fetch('/version.json?t='+Date.now(),{cache:'no-store',credentials:'same-origin',redirect:'manual'});
+    if(!r.ok)return;const j=await r.json();if(j&&typeof j.v==='string'&&/^[\w.\-]{1,20}$/.test(j.v)){VER.latest=j.v;verPaint()}}catch(e){}}
+async function verUpdate(){const t=$('#verTag');if(t)t.textContent='Updating…';
+  try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)await reg.update()}catch(e){}
+  location.reload()}
+$('#verTag').onclick=()=>{if(VER.latest&&VER.latest!==APP_VER)verUpdate();else toast(`Go Fly v${APP_VER} · up to date`)};
+verPaint();setTimeout(verCheck,4000);setInterval(()=>{if(!document.hidden)verCheck()},15*60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});
 
 /* ---------- networking ---------- */
 const AW='https://aviationweather.gov/api/data/';
