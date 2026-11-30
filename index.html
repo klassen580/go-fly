@@ -777,7 +777,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.20';
+const APP_VER='2.21';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1457,7 +1457,7 @@ function initTraffic(){
   $('#hideGnd').onclick=e=>{T.hideGnd=!T.hideGnd;e.target.classList.toggle('on',T.hideGnd);renderTraffic()};
   $('#trPause').onclick=e=>{T.paused=!T.paused;e.target.classList.toggle('on',T.paused);e.target.textContent=T.paused?'Resume':'Pause';if(!T.paused)pollTraffic()};
   map.on('click',()=>closeSheet());
-  map.on('moveend',debounce(()=>pollTraffic(),700));
+  map.on('moveend',debounce(()=>{if(T.busy)T.again=true;else pollTraffic()},600));map.on('zoomend',()=>renderTraffic());
 }
 function norm(a){ // adsb.lol / airplanes.live record
   const alt=a.alt_baro==='ground'?'ground':(typeof a.alt_baro==='number'?a.alt_baro:(typeof a.alt_geom==='number'?a.alt_geom:null));
@@ -1476,15 +1476,21 @@ async function fetchTraffic(lat,lon,r,b){
 }
 async function pollTraffic(){
   clearTimeout(T.timer);
-  if(!T.map||S.tab!=='traffic'||T.paused||document.hidden||T.busy)return;
+  if(!T.map||S.tab!=='traffic'||T.paused||document.hidden)return;if(T.busy){T.again=true;return}
   T.busy=true;
   try{
-    const c=T.map.getCenter(),b=T.map.getBounds();const r=Math.min(250,Math.max(10,Math.ceil(distNm(c.lat,c.lng,b.getNorth(),b.getEast()))));
-    const list=await fetchTraffic(c.lat,c.lng,r,b);
-    T.data={};list.forEach(a=>{if(a.lat!=null&&a.lon!=null)T.data[a.hex]=a});
-    renderTraffic();$('#trStatus').textContent=`${Object.keys(T.data).length} aircraft · ${T.src} · r ${r} NM`+(r>=250?' · zoom in for full coverage':'');
+    const c=T.map.getCenter(),b=T.map.getBounds(),r=Math.ceil(distNm(c.lat,c.lng,b.getNorth(),b.getEast()));
+    let list,note='';
+    if(r<=250)list=await fetchTraffic(c.lat,c.lng,Math.max(10,r),b);
+    else{/* zoomed out: the feed answers in circles of up to 250 NM, so cover the whole view with a grid of them instead of one circle */
+      const tiles=trafficTiles(b);
+      if(!tiles){T.data={};renderTraffic();$('#trStatus').textContent='Zoom in to see traffic (this view is wider than the feed can cover)';T.busy=false;T.timer=setTimeout(pollTraffic,8000);return}
+      const got=[];for(let i=0;i<tiles.length;i+=4){const part=await Promise.allSettled(tiles.slice(i,i+4).map(t=>fetchTraffic(t[0],t[1],250,tileBox(t))));for(const p of part)if(p.status==='fulfilled')got.push(...p.value)}
+      if(!got.length)throw new Error('no traffic data');list=got;T.nTiles=tiles.length;note=` · whole view, updates every ${tiles.length>12?30:20} s`}
+    const inView=b.pad(.05);T.data={};list.forEach(a=>{if(a.lat!=null&&a.lon!=null&&inView.contains([a.lat,a.lon]))T.data[a.hex]=a});
+    renderTraffic();$('#trStatus').textContent=`${Object.keys(T.data).length.toLocaleString('en-CA')} aircraft · ${T.src}${note}`;T.wide=r>250;
   }catch(e){$('#trStatus').textContent='Traffic feed unreachable ('+(e.message||'error')+')'}
-  T.busy=false;T.timer=setTimeout(pollTraffic,8000);
+  T.busy=false;if(T.again){T.again=false;T.timer=setTimeout(pollTraffic,50)}else T.timer=setTimeout(pollTraffic,T.wide?(T.nTiles>12?30000:20000):8000);
 }
 function acIcon(a){return L.divIcon({className:'ac',iconSize:[28,28],iconAnchor:[14,14],html:`<div style="transform:rotate(${Math.round(a.trk||0)}deg)">${PLANE.replace('COL',(a.em||['7500','7600','7700'].includes(a.sq))?'#ff3b3b':altColor(a.alt))}</div>`})}
 /* ---- traffic search: callsign (WJA123 or the airline code WS123), registration with or without the dash, type, or hex ---- */
@@ -1512,8 +1518,20 @@ async function acFind(q){const qs=acQ(q);T.filter=q;renderTraffic();if(!qs.lengt
   if(a.alt==='ground'&&T.hideGnd){T.hideGnd=false;$('#hideGnd').classList.remove('on')}
   T.map.setView([a.lat,a.lon],Math.max(T.map.getZoom(),8));renderTraffic();openSheet(a.hex);
   $('#trStatus').textContent=`Found ${a.call||a.reg||a.hex}${a.reg&&a.call?' ('+a.reg+')':''}`}
+/* centres of 250 NM circles covering the view (a 350 NM grid, which leaves no gaps); null if it would take too many */
+function trafficTiles(b){const S0=Math.max(-85,b.getSouth()),N0=Math.min(85,b.getNorth()),W0=b.getWest(),E0=b.getEast(),dLat=350/60,out=[];
+  for(let la=S0+dLat/2;la<N0+dLat/2;la+=dLat){const l=Math.min(la,N0),dLon=350/(60*Math.max(.2,Math.cos((Math.abs(l)+dLat/2)*Math.PI/180)));for(let lo=W0+dLon/2;lo<E0+dLon/2;lo+=dLon)out.push([l,Math.min(lo,E0)]);if(out.length>30)return null}
+  return out.length?out:null}
+const tileBox=t=>{const dl=250/60,dn=dl/Math.max(.2,Math.cos(t[0]*Math.PI/180));return{getSouth:()=>t[0]-dl,getNorth:()=>t[0]+dl,getWest:()=>t[1]-dn,getEast:()=>t[1]+dn}};
 function renderTraffic(){
   if(!T.map)return;const f=acQ(T.filter),keep=new Set();
+  /* lots of aircraft or zoomed out: small dots drawn on the canvas (fast); closer in: plane symbols with headings */
+  const dots=T.map.getZoom()<=6||Object.keys(T.data).length>600;if(dots!==T.dots){for(const h of Object.keys(T.markers)){T.markers[h].remove();delete T.markers[h]}T.dots=dots}
+  if(dots){for(const a of Object.values(T.data)){if(T.hideGnd&&a.alt==='ground')continue;if(f.length&&!acHit(a,f))continue;keep.add(a.hex);let m=T.markers[a.hex];const col=(a.em||['7500','7600','7700'].includes(a.sq))?'#ff3b3b':altColor(a.alt);
+      if(!m){m=T.markers[a.hex]=L.circleMarker([a.lat,a.lon],{radius:T.sel===a.hex?6:3,weight:T.sel===a.hex?2:0,color:'#fff',fillColor:col,fillOpacity:.95}).addTo(T.map);m.on('click',e=>{L.DomEvent.stopPropagation(e);openSheet(a.hex)})}
+      else{m.setLatLng([a.lat,a.lon]);m.setStyle({fillColor:col,radius:T.sel===a.hex?6:3,weight:T.sel===a.hex?2:0})}}
+    for(const h of Object.keys(T.markers))if(!keep.has(h)){T.markers[h].remove();delete T.markers[h]}
+    if(T.sel)openSheet(T.sel,true);return}
   for(const a of Object.values(T.data)){
     if(T.hideGnd&&a.alt==='ground')continue;
     if(f.length&&!acHit(a,f))continue;
