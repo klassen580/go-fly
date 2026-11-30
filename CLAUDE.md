@@ -1,12 +1,13 @@
 # Go Fly: notes for Claude sessions
 
-Personal aviation weather / traffic / logbook / schedule web app for one owner. Not for navigation.
+Personal aviation weather / traffic / logbook / schedule web app. One admin (the owner) plus pilots the admin approves; each pilot's data is private to them. Not for navigation.
 
 ## What deploys where
 - **Cloudflare Pages** project `go-fly` (https://go-fly.pages.dev) deploys **every push to `main`** automatically, with no build command. Other branches get preview deployments. Pages serves the static files and `functions/` as Pages Functions.
   - `index.html`: the whole front end in one file (4 inline `<script>` blocks: weather/maps/traffic, logbook, schedule/duty/checks, sync). Leaflet comes from unpkg.
   - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/cron`). D1 binding `DB` (database `gofly`).
-  - `functions/_alerts.js`: alert checks called by `/api/cron`.
+  - `functions/_pilots.js`: per-pilot storage helpers, schema (`CREATE TABLE IF NOT EXISTS`), approval check.
+  - `functions/_alerts.js`: alert checks called by `/api/cron`, run once per approved pilot.
   - `family.html` (served at `/family`) + `functions/_family.js`: the family page (see Auth model).
   - `sw.js`: service worker for push notifications plus an offline copy of the app shell (network-first for pages and static files, cache-first for Leaflet from unpkg; never caches `/api/` or `/cdn-cgi/`, and never caches redirected responses such as the Access login; only `/` and `/index.html` are kept as the offline page). Bump `SHELL` when the cached file list changes. `manifest.webmanifest`, icons.
 - **Separate Workers**, deployed by hand (NOT by pushing): `workers/gofly-wx.js` (public weather proxy at gofly-wx.goflywx.workers.dev) and `workers/gofly-alerts.js` (15-minute cron that POSTs to `/api/cron`). Changing these files does nothing until someone redeploys them in Cloudflare.
@@ -19,8 +20,9 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - FLICA is the only schedule source (FC View calendar sync was removed). FC View's CSV export (`DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW`, times local per airport) is accepted only by Logbook → Import: `fcvParseCSV`/`fcvResolve` (script 1) convert to UTC via airport time zones (Open-Meteo `timezone=auto`, cached in `gfw_aptz`). Employee numbers are dropped.
 
 ## Auth model
-- Cloudflare Access protects the site; the API also verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then `email` must equal `OWNER_EMAIL`. Missing config means every request is refused (503).
-- Family page: `/family` and `/api/family` are bypassed in Access (Access app "Go Fly family page"). `/api/family` is GET-only and needs the `X-Family-Key` header (never a query string); only its SHA-256 is stored (kv `familyKeyHash`). It returns cities, times, deadhead flag, status and the live ADS-B position while airborne: never crew, hotels, flight numbers, notes or logbook data. The owner makes, resets or turns off the key at `/api/owner/family` (Access + JWT as usual; keep owner routes out from under `/api/family`).
+- Cloudflare Access login (email one-time code) lets anyone sign in to load the app shell (code only, no data). The API verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then the `email` must be `OWNER_EMAIL` (the admin) or in the `pilots` table, else 403 `notApproved`. Missing config means every request is refused (503).
+- Every per-pilot row has an `owner` column (login email, lower case) and every query filters on it. The admin is the only one who can call `/api/pilots` (list / add / remove, `purge` deletes the pilot's data). The admin's site-wide `ATIS_RELAY_KEY` is used for the admin only; other pilots set their own. `tests/pilots.test.mjs` proves isolation; extend it with any new per-pilot data.
+- Family page: `/family` and `/api/family` are bypassed in Access (Access app "Go Fly family page"). `/api/family` is GET-only and needs the `X-Family-Key` header (never a query string); only its SHA-256 is stored (p_kv `familyKeyHash` per pilot, kv `fam:<hash>` -> pilot email). The key stops working when reset or when the pilot is removed. It returns cities, times, deadhead flag, status and the live ADS-B position while airborne: never crew, hotels, flight numbers, notes or logbook data. The owner makes, resets or turns off the key at `/api/owner/family` (Access + JWT as usual; keep owner routes out from under `/api/family`).
 - `/api/cron` is the other path without Access: it needs the `X-Cron-Key` header to match `CRON_KEY` (constant-time compare, header only).
 - Non-GET API calls must send `Content-Type: application/json` and no foreign `Origin` (CSRF guard). The front end's `api()` helper does this.
 
@@ -30,7 +32,7 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - gofly-wx Worker: none.
 
 ## Data
-- D1 tables used: `records (store, id, data, deleted, updated)`, `push_subs`, `alerts`, `kv`. Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`. kv keys include `alertPrefs`, `atisKey`, `familyKeyHash`, `ap:<ICAO>` (city/position cache for the family page). Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
+- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`. The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
 - The browser keeps everything in `localStorage` under `gfw_*` keys and syncs to D1.
 
 ## Rules
@@ -42,5 +44,5 @@ Personal aviation weather / traffic / logbook / schedule web app for one owner. 
 - If the Pages output directory is the repo root, every committed file (README, CLAUDE.md, tests/) is served as a static file behind Access, so never commit secrets.
 
 ## Checks
-- `node --test tests/*.test.mjs`: API auth and family-page unit tests (no deps).
+- `node --test tests/*.test.mjs`: API auth, family-page and multi-pilot isolation tests (no deps; `tests/d1.mjs` runs D1 on Node's built-in SQLite).
 - `node tests/smoke.mjs`: headless Chromium smoke test (needs Playwright; in CI it's installed outside the checkout). Both run in `.github/workflows/check.yml`.

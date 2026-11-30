@@ -1,7 +1,9 @@
 // Alert checks, run by /api/cron (triggered every 15 minutes by the gofly-alerts Worker).
-// Reads your synced Schedule from D1, checks NOAA TAF/METAR for upcoming flights,
-// stores alerts in D1 and wakes your devices with a Web Push (no payload; the phone fetches the text).
+// For each approved pilot: reads their synced Schedule and checks from D1, checks NOAA TAF/METAR for upcoming flights,
+// stores alerts for that pilot and wakes that pilot's devices with a Web Push (no payload; the phone fetches the text).
 // Bindings: DB (D1 "gofly"), VAPID_PUBLIC, VAPID_SUBJECT, VAPID_PRIVATE_JWK (secret).
+
+import { allPilots, pGet, pSet, gSet, storeData } from './_pilots.js';
 
 const AW = 'https://aviationweather.gov/api/data/';
 const two = n => String(n).padStart(2, '0');
@@ -57,29 +59,34 @@ async function sendPush(env, sub) {
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned));
   return fetch(sub.endpoint, { method: 'POST', headers: { Authorization: `vapid t=${unsigned}.${b64url(sig)}, k=${env.VAPID_PUBLIC}`, TTL: '86400', Urgency: 'high', 'Content-Length': '0' } });
 }
-async function pushAll(env) {
-  const { results } = await env.DB.prepare('SELECT endpoint, sub FROM push_subs').all();
+async function pushOwner(env, owner) {
+  const { results } = await env.DB.prepare('SELECT endpoint, sub FROM p_push WHERE owner=?').bind(owner).all();
   for (const row of results) {
-    try { const r = await sendPush(env, JSON.parse(row.sub)); if (r.status === 404 || r.status === 410) await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(row.endpoint).run(); } catch (e) { }
+    try { const r = await sendPush(env, JSON.parse(row.sub)); if (r.status === 404 || r.status === 410) await env.DB.prepare('DELETE FROM p_push WHERE endpoint=? AND owner=?').bind(row.endpoint, owner).run(); } catch (e) { }
   }
 }
 
 /* ---------- the check ---------- */
-const kvGet = async (env, k) => (await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind(k).first())?.v ?? null;
-const kvSet = (env, k, v) => env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v)).run();
-
 export async function runCheck(env, nowMs = Date.now()) {
-  await kvSet(env, 'lastCron', nowMs);
-  const prefs = { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true, ...JSON.parse((await kvGet(env, 'alertPrefs')) || '{}') };
+  await gSet(env, 'lastCron', nowMs);
+  const res = {};
+  for (const owner of await allPilots(env)) {
+    try { res[owner] = await runCheckFor(env, owner, nowMs); } catch (e) { res[owner] = { error: String(e && e.message || e).slice(0, 120) }; }
+  }
+  const n = Object.keys(res).length;
+  return { pilots: n, alerts: Object.values(res).reduce((a, r) => a + (r.alerts || 0), 0) };
+}
+export async function runCheckFor(env, owner, nowMs = Date.now()) {
+  const kvGet = (e, k) => pGet(e, owner, k), kvSet = (e, k, v) => pSet(e, owner, k, v);
+  let saved = {}; try { saved = JSON.parse((await kvGet(env, 'alertPrefs')) || '{}'); } catch (e) { saved = {}; }
+  const prefs = { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true, ...saved };
   if (!prefs.enabled) return { skipped: 'disabled' };
   const out = [];
   // 0) licence and check expiries: one push when it enters its reminder window, at 7 days, on the day, and once expired
   {
     const lp0 = tzParts(nowMs, prefs.tz), today = Date.UTC(lp0.y, lp0.mo - 1, lp0.d);
     if (lp0.h >= 7 && lp0.h < 21) {
-      const { results: cr } = await env.DB.prepare("SELECT data FROM records WHERE store='checks' AND deleted=0").all();
-      for (const r of cr) {
-        let c; try { c = JSON.parse(r.data); } catch (e) { continue; }
+      for (const c of await storeData(env, owner, 'checks')) {
         if (!c || !c.expires || !/^\d{4}-\d{2}-\d{2}$/.test(c.expires) || c.remind === 0) continue;
         const days = Math.round((Date.UTC(+c.expires.slice(0, 4), +c.expires.slice(5, 7) - 1, +c.expires.slice(8, 10)) - today) / 864e5);
         const win = c.remind || 60;
@@ -93,12 +100,11 @@ export async function runCheck(env, nowMs = Date.now()) {
       }
     }
   }
-  const { results } = await env.DB.prepare("SELECT data FROM records WHERE store='sched' AND deleted=0").all();
-  const legs = results.map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } })
+  const legs = (await storeData(env, owner, 'sched'))
     .filter(it => it && it.from && it.to && !it.dh)
     .map(it => ({ it, t: flightTimes(it, prefs.tz) })).filter(x => x.t && x.t.dep > nowMs - 1800e3 && x.t.dep < nowMs + 24 * 3600e3)
     .sort((a, b) => a.t.dep - b.t.dep);
-  if (!legs.length) { await saveAlerts(env, out, nowMs); return { legs: 0, alerts: out.length }; }
+  if (!legs.length) { await saveAlerts(env, owner, out, nowMs); return { legs: 0, alerts: out.length }; }
   const ids = [...new Set(legs.flatMap(x => [x.it.from, x.it.to]))].slice(0, 40).join(',');
   const [tafs, metars] = await Promise.all([getJSON('taf', { ids }), getJSON('metar', { ids, hours: 2 })]);
   const TAF = {}; for (const t of tafs) TAF[t.icaoId] = t;
@@ -138,11 +144,11 @@ export async function runCheck(env, nowMs = Date.now()) {
     }
   }
 
-  await saveAlerts(env, out, nowMs);
+  await saveAlerts(env, owner, out, nowMs);
   return { legs: legs.length, alerts: out.length };
 }
-async function saveAlerts(env, out, nowMs) {
+async function saveAlerts(env, owner, out, nowMs) {
   if (!out.length) return;
-  await env.DB.batch(out.map(a => env.DB.prepare('INSERT OR IGNORE INTO alerts (id, created, title, body, url) VALUES (?, ?, ?, ?, ?)').bind(a.id, nowMs, a.title, a.body, a.url)));
-  if (env.VAPID_PRIVATE_JWK) await pushAll(env);
+  await env.DB.batch(out.map(a => env.DB.prepare('INSERT OR IGNORE INTO p_alerts (owner, id, created, title, body, url) VALUES (?, ?, ?, ?, ?, ?)').bind(owner, a.id, nowMs, a.title, a.body, a.url)));
+  if (env.VAPID_PRIVATE_JWK) await pushOwner(env, owner);
 }

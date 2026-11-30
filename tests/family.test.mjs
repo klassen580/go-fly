@@ -4,22 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest } from '../functions/api/[[route]].js';
 import { familyView, sha256hex } from '../functions/_family.js';
+import { ensureSchema } from '../functions/_pilots.js';
+import { makeD1 } from './d1.mjs';
 
-function fakeDB(sched, kv = {}) {
-  const K = { ...kv };
-  return {
-    K,
-    prepare(sql) {
-      let args = [];
-      const st = {
-        bind(...a) { args = a; return st; },
-        async first() { if (/FROM kv WHERE k=\?/.test(sql)) return K[args[0]] != null ? { v: K[args[0]] } : null; return null; },
-        async all() { if (/store='sched'/.test(sql)) return { results: sched.map(x => ({ data: JSON.stringify(x) })) }; return { results: [] }; },
-        async run() { if (/^INSERT INTO kv/.test(sql)) K[args[0]] = args[1]; if (/^DELETE FROM kv/.test(sql)) delete K[args[0]]; return {}; }
-      };
-      return st;
-    }
-  };
+const OWNER = 'owner@example.com';
+// real SQL: the schedule is stored for OWNER; kv holds the family key the way the API writes it
+async function fakeDB(sched, kv = {}) {
+  const DB = makeD1(), env = { DB };
+  await ensureSchema(env);
+  for (const x of sched) DB.raw.prepare('INSERT INTO p_records (owner, store, id, data, deleted, updated) VALUES (?, ?, ?, ?, 0, 1)').run(OWNER, 'sched', String(x.id), JSON.stringify(x));
+  if (kv.familyKeyHash) { DB.raw.prepare('INSERT INTO p_kv (owner, k, v) VALUES (?, ?, ?)').run(OWNER, 'familyKeyHash', kv.familyKeyHash); DB.raw.prepare('INSERT INTO kv (k, v) VALUES (?, ?)').run('fam:' + kv.familyKeyHash, OWNER); }
+  return DB;
 }
 const H = 3600e3, now = Date.now();
 const z = ms => { const d = new Date(ms); return [d.toISOString().slice(0, 10), String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0')]; };
@@ -39,33 +34,33 @@ globalThis.fetch = async u => {
   return new Response('{}', { status: 404 });
 };
 const KEY = 'abcdefghijklmnopqrstuvwxyz012345';
-const req = (path, headers = {}, method = 'GET') => ({ request: new Request('https://go-fly.pages.dev/api/' + path, { method, headers }), env: { DB: fakeDB(sched, { familyKeyHash: HASH }) } });
+const req = async (path, headers = {}, method = 'GET') => ({ request: new Request('https://go-fly.pages.dev/api/' + path, { method, headers }), env: { OWNER_EMAIL: OWNER, DB: await fakeDB(sched, { familyKeyHash: HASH }) } });
 const HASH = await sha256hex(KEY);
 
 test('family: refuses a missing, malformed or wrong key, and the query string', async () => {
   for (const h of [{}, { 'X-Family-Key': 'short' }, { 'X-Family-Key': KEY.replace('a', 'b') }]) {
-    const r = await onRequest(req('family', h));
+    const r = await onRequest(await req('family', h));
     assert.equal(r.status, 403);
   }
-  const r = await onRequest({ request: new Request('https://go-fly.pages.dev/api/family?k=' + KEY), env: { DB: fakeDB(sched, { familyKeyHash: HASH }) } });
+  const r = await onRequest({ request: new Request('https://go-fly.pages.dev/api/family?k=' + KEY), env: { OWNER_EMAIL: OWNER, DB: await fakeDB(sched, { familyKeyHash: HASH }) } });
   assert.equal(r.status, 403);
 });
 test('family: refuses when the link is turned off', async () => {
-  const r = await onRequest({ request: new Request('https://go-fly.pages.dev/api/family', { headers: { 'X-Family-Key': KEY } }), env: { DB: fakeDB(sched, {}) } });
+  const r = await onRequest({ request: new Request('https://go-fly.pages.dev/api/family', { headers: { 'X-Family-Key': KEY } }), env: { OWNER_EMAIL: OWNER, DB: await fakeDB(sched, {}) } });
   assert.equal(r.status, 403);
 });
 test('family: read-only', async () => {
-  const r = await onRequest(req('family', { 'X-Family-Key': KEY, 'Content-Type': 'application/json' }, 'POST'));
+  const r = await onRequest(await req('family', { 'X-Family-Key': KEY, 'Content-Type': 'application/json' }, 'POST'));
   assert.equal(r.status, 405);
 });
 test('family: key routes still need the owner login', async () => {
   for (const p of ['owner/family', 'owner/family/preview']) {
-    const r = await onRequest(req(p, { 'X-Family-Key': KEY }));
+    const r = await onRequest(await req(p, { 'X-Family-Key': KEY }));
     assert.equal(r.status, 503); // no Access config in this test env = refused
   }
 });
 test('family: right key gets status, cities, times and live position only', async () => {
-  const r = await onRequest(req('family', { 'X-Family-Key': KEY }));
+  const r = await onRequest(await req('family', { 'X-Family-Key': KEY }));
   assert.equal(r.status, 200);
   const txt = await r.text(), d = JSON.parse(txt);
   assert.equal(d.status.kind, 'flying');
@@ -79,8 +74,8 @@ test('family: right key gets status, cities, times and live position only', asyn
 });
 test('family: layover and home status', async () => {
   const lay = [leg(now - 5 * H, now - 2 * H, 'CYYC', 'KSFO', 'WS1500'), leg(now + 20 * H, now + 23 * H, 'KSFO', 'CYYC', 'WS1501'), leg(now - 80 * H, now - 78 * H, 'CYYC', 'CYVR', 'WS1')];
-  let d = await familyView({ DB: fakeDB(lay) }, now, { live: false });
+  let d = await familyView({ OWNER_EMAIL: OWNER, DB: await fakeDB(lay) }, OWNER, now, { live: false });
   assert.equal(d.status.kind, 'layover'); assert.match(d.status.text, /San Francisco/);
-  d = await familyView({ DB: fakeDB(lay) }, now + 30 * H, { live: false });
+  d = await familyView({ OWNER_EMAIL: OWNER, DB: await fakeDB(lay) }, OWNER, now + 30 * H, { live: false });
   assert.equal(d.status.kind, 'home'); assert.match(d.status.text, /Calgary/);
 });

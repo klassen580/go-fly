@@ -4,6 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest } from '../functions/api/[[route]].js';
+import { makeD1 } from './d1.mjs';
 
 const TEAM = 'testteam', AUD = 'test-aud-123', OWNER = 'owner@example.com';
 const ISS = `https://${TEAM}.cloudflareaccess.com`;
@@ -29,7 +30,7 @@ async function sign(payload, { key = good.privateKey, header = { alg: 'RS256', k
 }
 const now = () => Math.floor(Date.now() / 1000);
 const claims = (o = {}) => ({ iss: ISS, aud: [AUD], email: OWNER, iat: now(), nbf: now() - 5, exp: now() + 3600, ...o });
-const ENV = (o = {}) => ({ ACCESS_TEAM: TEAM, ACCESS_AUD: AUD, OWNER_EMAIL: OWNER, DB: {}, ...o });
+const ENV = (o = {}) => ({ ACCESS_TEAM: TEAM, ACCESS_AUD: AUD, OWNER_EMAIL: OWNER, DB: makeD1(), ...o });
 
 async function call(path, { token, env = ENV(), headers = {}, method = 'GET', body } = {}) {
   const h = new Headers(headers);
@@ -167,16 +168,13 @@ test('relay requires a login', async () => {
 });
 
 /* ---------- /api/cron key ---------- */
-const kvDB = () => {
-  const kv = { alertPrefs: JSON.stringify({ enabled: false }) };
-  return { kv, prepare: sql => ({ bind: (...a) => ({ run: async () => { if (/INSERT INTO kv/.test(sql)) kv[a[0]] = a[1]; }, first: async () => (a[0] in kv ? { v: kv[a[0]] } : null) }) }) };
-};
+const kvDB = () => makeD1();
 test('cron: right key in the header runs the check, no Access needed', async () => {
   const DB = kvDB();
-  const r = await call('cron', { method: 'POST', env: { CRON_KEY: 's3cret-key-value', DB }, headers: { 'X-Cron-Key': 's3cret-key-value' } });
+  const r = await call('cron', { method: 'POST', env: { CRON_KEY: 's3cret-key-value', OWNER_EMAIL: OWNER, DB }, headers: { 'X-Cron-Key': 's3cret-key-value' } });
   assert.equal(r.status, 200);
-  assert.equal(r.json.skipped, 'disabled');
-  assert.ok(DB.kv.lastCron);
+  assert.equal(r.json.pilots, 1);
+  assert.ok(DB.raw.prepare("SELECT v FROM kv WHERE k='lastCron'").get());
 });
 test('cron: wrong, missing, near-miss or query-string key -> 403', async () => {
   const env = { CRON_KEY: 's3cret-key-value', DB: kvDB() };

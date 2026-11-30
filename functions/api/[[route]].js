@@ -1,9 +1,11 @@
 // Go Fly sync + alerts API (Cloudflare Pages Functions), served at /api/*.
-// Every request must carry a valid Cloudflare Access login for OWNER_EMAIL.
-// Until Access is configured (ACCESS_TEAM / ACCESS_AUD set) the API refuses everything.
+// Every request must carry a valid Cloudflare Access login for an approved pilot: OWNER_EMAIL (the admin) or an email
+// in the pilots table. Every stored row has an owner column and every query is limited to the signed-in pilot.
+// Until Access is configured (ACCESS_TEAM / ACCESS_AUD / OWNER_EMAIL set) the API refuses everything.
 
 import { runCheck } from '../_alerts.js';
 import { familyView, sha256hex, newFamilyKey } from '../_family.js';
+import { ensureSchema, pilotRole, ownerEmail, EMAIL_RE, pGet, pSet, pDel, gGet, gSet, gDel } from '../_pilots.js';
 
 const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -57,7 +59,7 @@ async function accessUser(request, env) {
   if (typeof payload.exp !== 'number' || payload.exp + skew < now) return bad;
   if (payload.nbf != null && (typeof payload.nbf !== 'number' || payload.nbf - skew > now)) return bad;
   const email = String(payload.email || '').toLowerCase();
-  if (!email || email !== String(env.OWNER_EMAIL).toLowerCase()) return { error: 'Not allowed', status: 403 };
+  if (!email) return { error: 'Not allowed', status: 403 };
   return { email };
 }
 
@@ -82,13 +84,13 @@ export async function sendPush(env, sub) {
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned));
   return fetch(sub.endpoint, { method: 'POST', headers: { Authorization: `vapid t=${unsigned}.${b64url(sig)}, k=${env.VAPID_PUBLIC}`, TTL: '86400', Urgency: 'high', 'Content-Length': '0' } });
 }
-async function pushAll(env) {
-  const { results } = await env.DB.prepare('SELECT endpoint, sub FROM push_subs').all();
+async function pushOwner(env, owner) {
+  const { results } = await env.DB.prepare('SELECT endpoint, sub FROM p_push WHERE owner=?').bind(owner).all();
   let sent = 0;
   for (const row of results) {
     try {
       const r = await sendPush(env, JSON.parse(row.sub));
-      if (r.status === 404 || r.status === 410) await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(row.endpoint).run();
+      if (r.status === 404 || r.status === 410) await env.DB.prepare('DELETE FROM p_push WHERE endpoint=? AND owner=?').bind(row.endpoint, owner).run();
       else if (r.ok) sent++;
     } catch (e) { /* keep going */ }
   }
@@ -126,6 +128,7 @@ export async function onRequest(ctx) {
     // header only (never the query string, which ends up in logs); constant-time compare
     if (!(await sameSecret(request.headers.get('X-Cron-Key'), env.CRON_KEY))) return json({ error: 'Not allowed' }, 403);
     if (!env.DB) return json({ error: 'Database not connected' }, 503);
+    await ensureSchema(env);
     return json(await runCheck(env));
   }
   // family page: no Access login, a secret key in the X-Family-Key header (only its hash is stored); read-only
@@ -133,12 +136,19 @@ export async function onRequest(ctx) {
     if (request.method !== 'GET') return json({ error: 'Not allowed' }, 405);
     if (!env.DB) return json({ error: 'Not available' }, 503);
     const k = request.headers.get('X-Family-Key') || '';
-    const stored = (await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('familyKeyHash').first())?.v || '';
-    if (!/^[A-Za-z0-9_-]{20,64}$/.test(k) || !stored || !(await sameSecret(await sha256hex(k), stored))) return json({ error: 'This family link is not valid. Ask for a new one.' }, 403);
-    try { return json(await familyView(env)); } catch (e) { return json({ error: 'Schedule unavailable' }, 500); }
+    const refused = json({ error: 'This family link is not valid. Ask for a new one.' }, 403);
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(k)) return refused;
+    await ensureSchema(env);
+    const h = await sha256hex(k), owner = await gGet(env, 'fam:' + h);
+    // the pilot must still be approved and this must still be their current key
+    if (!owner || !(await pilotRole(env, owner)) || !(await sameSecret(h, (await pGet(env, owner, 'familyKeyHash')) || ''))) return refused;
+    try { return json(await familyView(env, owner)); } catch (e) { return json({ error: 'Schedule unavailable' }, 500); }
   }
   const who = await accessUser(request, env);
   if (who.error) return json({ error: who.error }, who.status);
+  const role = await pilotRole(env, who.email);
+  if (!role) return json({ error: 'Not approved yet. Ask the Go Fly admin to add ' + who.email + '.', notApproved: true, email: who.email }, 403);
+  const owner = who.email, admin = role === 'admin';
   const m = request.method;
   // writes only from this app: a JSON body (cross-site forms can't send one without a CORS preflight) and no foreign Origin
   if (m !== 'GET' && m !== 'HEAD') {
@@ -175,21 +185,46 @@ export async function onRequest(ctx) {
     } catch (e) { return json({ error: 'FAA RVR unreachable' }, 502); }
   }
   if (!env.DB) return json({ error: 'Database not connected' }, 503);
-  if (path === 'me') return json({ email: who.email, push: !!env.VAPID_PUBLIC });
+  await ensureSchema(env);
+  if (path === 'me') return json({ email: owner, admin, push: !!env.VAPID_PUBLIC });
+
+  // admin: approve or remove pilots (the site owner can't be removed; removing keeps data unless purge is set)
+  if (path === 'pilots') {
+    if (!admin) return json({ error: 'Only the Go Fly admin can manage pilots' }, 403);
+    if (m === 'POST') {
+      const p = await request.json();
+      if (p.add) {
+        const email = String(p.add.email || p.add || '').trim().toLowerCase(), name = String(p.add.name || '').trim().slice(0, 60);
+        if (!EMAIL_RE.test(email) || email.length > 120) return json({ error: "That doesn't look like an email address" }, 400);
+        if (email === ownerEmail(env)) return json({ error: "That's you: you're always approved" }, 400);
+        await env.DB.prepare('INSERT INTO pilots (email, name, added) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET name=excluded.name').bind(email, name, Date.now()).run();
+      } else if (p.remove) {
+        const email = String(p.remove).trim().toLowerCase();
+        if (email === ownerEmail(env)) return json({ error: 'The admin cannot be removed' }, 400);
+        const famH = await pGet(env, email, 'familyKeyHash');
+        const st = [env.DB.prepare('DELETE FROM pilots WHERE email=?').bind(email), env.DB.prepare('DELETE FROM p_push WHERE owner=?').bind(email)];
+        if (famH) st.push(env.DB.prepare('DELETE FROM kv WHERE k=?').bind('fam:' + famH));
+        if (p.purge) for (const t of ['p_records', 'p_alerts', 'p_kv']) st.push(env.DB.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(email));
+        await env.DB.batch(st);
+      } else return json({ error: 'Nothing to do' }, 400);
+    }
+    const { results } = await env.DB.prepare('SELECT p.email, p.name, p.added, (SELECT COUNT(*) FROM p_records r WHERE r.owner=p.email AND r.store=\'log\' AND r.deleted=0) AS flights, (SELECT MAX(updated) FROM p_records r WHERE r.owner=p.email) AS lastSync FROM pilots p ORDER BY p.added').all();
+    return json({ admin: ownerEmail(env), pilots: results });
+  }
 
   if (path === 'sync' && m === 'GET') {
     const since = Number(url.searchParams.get('since')) || 0;
-    const { results } = await env.DB.prepare('SELECT store, id, data, deleted, updated FROM records WHERE updated > ? ORDER BY updated LIMIT 20000').bind(since).all();
+    const { results } = await env.DB.prepare('SELECT store, id, data, deleted, updated FROM p_records WHERE owner=? AND updated > ? ORDER BY updated LIMIT 20000').bind(owner, since).all();
     return json({ now: Date.now(), records: results });
   }
   if (path === 'sync' && m === 'POST') {
     const body = await request.json();
     const recs = (Array.isArray(body && body.records) ? body.records : []).filter(r => r && STORES.has(r.store) && r.id);
     const now = Date.now();
-    const stmt = env.DB.prepare(`INSERT INTO records (store, id, data, deleted, updated) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(store, id) DO UPDATE SET data=excluded.data, deleted=excluded.deleted, updated=excluded.updated`);
+    const stmt = env.DB.prepare(`INSERT INTO p_records (owner, store, id, data, deleted, updated) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(owner, store, id) DO UPDATE SET data=excluded.data, deleted=excluded.deleted, updated=excluded.updated`);
     for (let i = 0; i < recs.length; i += 400)
-      await env.DB.batch(recs.slice(i, i + 400).map(r => stmt.bind(r.store, String(r.id), r.deleted ? null : (typeof r.data === 'string' ? r.data : JSON.stringify(r.data)), r.deleted ? 1 : 0, now)));
+      await env.DB.batch(recs.slice(i, i + 400).map(r => stmt.bind(owner, r.store, String(r.id), r.deleted ? null : (typeof r.data === 'string' ? r.data : JSON.stringify(r.data)), r.deleted ? 1 : 0, now)));
     return json({ ok: true, now, count: recs.length });
   }
 
@@ -197,50 +232,53 @@ export async function onRequest(ctx) {
   if (path === 'push/subscribe' && m === 'POST') {
     const { sub, device } = await request.json();
     if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint)) return json({ error: 'No subscription' }, 400);
-    await env.DB.prepare('INSERT INTO push_subs (endpoint, sub, device, created) VALUES (?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET sub=excluded.sub, device=excluded.device')
-      .bind(sub.endpoint, JSON.stringify(sub), String(device || '').slice(0, 80), Date.now()).run();
+    // a phone belongs to whoever subscribed it last (a shared device moves to the pilot now signed in)
+    await env.DB.prepare('INSERT INTO p_push (endpoint, owner, sub, device, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET owner=excluded.owner, sub=excluded.sub, device=excluded.device')
+      .bind(sub.endpoint, owner, JSON.stringify(sub), String(device || '').slice(0, 80), Date.now()).run();
     return json({ ok: true });
   }
   if (path === 'push/unsubscribe' && m === 'POST') {
     const { endpoint } = await request.json();
-    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(endpoint || '').run();
+    await env.DB.prepare('DELETE FROM p_push WHERE endpoint=? AND owner=?').bind(endpoint || '', owner).run();
     return json({ ok: true });
   }
   if (path === 'push/test' && m === 'POST') {
     const id = 'test-' + Date.now();
-    await env.DB.prepare('INSERT INTO alerts (id, created, title, body, url) VALUES (?, ?, ?, ?, ?)').bind(id, Date.now(), 'Go Fly test', 'Notifications are working on this device.', '/').run();
-    return json({ ok: true, sent: await pushAll(env) });
+    await env.DB.prepare('INSERT INTO p_alerts (owner, id, created, title, body, url) VALUES (?, ?, ?, ?, ?, ?)').bind(owner, id, Date.now(), 'Go Fly test', 'Notifications are working on this device.', '/').run();
+    return json({ ok: true, sent: await pushOwner(env, owner) });
   }
   // US D-ATIS through ATIS Relay (free key). The key is set from the app and kept server-side; it is never sent back.
   // owner: turn the family link on (new key, shown once), reset it, or turn it off
   if (path === 'owner/family') {
     if (m === 'POST') {
       const p = await request.json();
-      if (p.off) { await env.DB.prepare('DELETE FROM kv WHERE k=?').bind('familyKeyHash').run(); return json({ on: false }); }
-      const key = newFamilyKey();
-      await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('familyKeyHash', await sha256hex(key)).run();
+      const old = await pGet(env, owner, 'familyKeyHash');
+      if (old) await gDel(env, 'fam:' + old);
+      if (p.off) { await pDel(env, owner, 'familyKeyHash'); return json({ on: false }); }
+      const key = newFamilyKey(), h = await sha256hex(key);
+      await pSet(env, owner, 'familyKeyHash', h);
+      await gSet(env, 'fam:' + h, owner);
       return json({ on: true, key });
     }
-    return json({ on: !!(await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('familyKeyHash').first()) });
+    return json({ on: !!(await pGet(env, owner, 'familyKeyHash')) });
   }
-  if (path === 'owner/family/preview') return json(await familyView(env, Date.now(), { live: false }));
+  if (path === 'owner/family/preview') return json(await familyView(env, owner, Date.now(), { live: false }));
   if (path === 'atis/key') {
     if (m === 'POST') {
       const p = await request.json();
       const k = String(p.key || '').trim();
       if (k && !/^[A-Za-z0-9_\-.]{16,200}$/.test(k)) return json({ error: "That doesn't look like an API key" }, 400);
-      if (!k) await env.DB.prepare('DELETE FROM kv WHERE k=?').bind('atisKey').run();
-      else await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('atisKey', k).run();
-      return json({ set: !!k || !!env.ATIS_RELAY_KEY });
+      if (!k) await pDel(env, owner, 'atisKey');
+      else await pSet(env, owner, 'atisKey', k);
+      return json({ set: !!k || (admin && !!env.ATIS_RELAY_KEY) });
     }
-    const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('atisKey').first();
-    return json({ set: !!(row || env.ATIS_RELAY_KEY) });
+    return json({ set: !!((await pGet(env, owner, 'atisKey')) || (admin && env.ATIS_RELAY_KEY)) });
   }
   if (path === 'atis' && m === 'GET') {
     const icao = (url.searchParams.get('icao') || '').toUpperCase();
     if (!/^(K[A-Z0-9]{3}|P[A-Z]{3})$/.test(icao)) return json({ error: 'US airports only' }, 400);
-    const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('atisKey').first();
-    const key = (row && row.v) || env.ATIS_RELAY_KEY;
+    // each pilot uses their own free ATIS Relay key; the site-wide key (if set) is the admin's only
+    const key = (await pGet(env, owner, 'atisKey')) || (admin ? env.ATIS_RELAY_KEY : '');
     if (!key) return json({ error: 'No ATIS Relay key', nokey: true }, 503);
     const H = { 'X-Api-Key': key, 'User-Agent': 'GoFly/1.0 (personal flight app)', Accept: 'application/json' };
     try {
@@ -267,7 +305,7 @@ export async function onRequest(ctx) {
   }
   if (path === 'alerts' && m === 'GET') {
     const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('limit'))) || 10));
-    const { results } = await env.DB.prepare('SELECT id, created, title, body, url FROM alerts ORDER BY created DESC LIMIT ?').bind(limit).all();
+    const { results } = await env.DB.prepare('SELECT id, created, title, body, url FROM p_alerts WHERE owner=? ORDER BY created DESC LIMIT ?').bind(owner, limit).all();
     return json({ alerts: results });
   }
   if (path === 'alerts/prefs') {
@@ -276,12 +314,12 @@ export async function onRequest(ctx) {
       let tz = String(p.tz || 'America/Edmonton').slice(0, 40);
       try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { tz = 'America/Edmonton'; } // a bad zone would break every alert check
       const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz, ifr: !!p.ifr, brief: p.brief !== false };
-      await env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('alertPrefs', JSON.stringify(clean)).run();
+      await pSet(env, owner, 'alertPrefs', JSON.stringify(clean));
       return json(clean);
     }
-    const row = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('alertPrefs').first();
-    const last = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind('lastCron').first();
-    return json({ ...(row ? JSON.parse(row.v) : { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true }), lastCheck: last ? Number(last.v) : null });
+    const row = await pGet(env, owner, 'alertPrefs'), last = await gGet(env, 'lastCron');
+    let saved = null; try { saved = row ? JSON.parse(row) : null; } catch (e) { saved = null; }
+    return json({ ...(saved || { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true }), lastCheck: last ? Number(last) : null });
   }
   return json({ error: 'Not found' }, 404);
 }

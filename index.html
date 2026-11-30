@@ -445,7 +445,8 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
   <main>
     <!-- DASHBOARD -->
     <section id="tab-home" class="tab active">
-      <div class="hero" style="background:var(--head-bg)"><img src="/hero-1600.jpg" srcset="/hero-900.jpg 900w, /hero-1600.jpg 1600w" sizes="100vw" alt="" onerror="this.style.display='none'" width="1600" height="533" fetchpriority="high" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:62% 18%"><span class="tag">Built for the love of flight</span></div>
+      <div class="hero" style="background:var(--head-bg)"><img id="heroImg" src="/hero.svg" sizes="100vw" alt="" onerror="this.style.display='none'" width="1600" height="533" fetchpriority="high" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:62% 18%"><span class="tag">Built for the love of flight</span></div>
+      <div id="whatsNew"></div>
       <div id="dashBody" class="dash-grid"></div>
     </section>
 
@@ -543,6 +544,8 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
     <section id="tab-more" class="tab">
       <div class="card"><h3>Appearance</h3><div class="theme-pick"><button class="day" data-theme-pick="day">Heritage Day<small>Parchment · Navy · Brass</small></button><button class="night" data-theme-pick="night">Heritage Night<small>Instrument black · Amber · Brass</small></button></div></div>
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
+      <div class="card" id="pilotCard" style="display:none"><h3>Pilots</h3><div id="pilotBody" class="small muted">Loading…</div></div>
+      <div class="card" id="heroCard"><h3>Header picture</h3><div id="heroBody"></div></div>
       <div class="card" id="famCard"><h3>Family link</h3><div id="famBody" class="small muted">Loading…</div></div>
       <div class="card" id="sndCard"><h3>Sound</h3><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sndOn"> P-51 fly-by when you open Go Fly</label><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div></div>
       <div class="card">
@@ -720,6 +723,38 @@ function sndWire(){const on=$('#sndOn'),vol=$('#sndVol'),t=$('#sndTest');if(!on)
   on.checked=!!LS.get('sndOn',true);vol.value=LS.get('sndVol',0.4);
   on.onchange=()=>LS.set('sndOn',on.checked);vol.oninput=()=>LS.set('sndVol',+vol.value);t.onclick=e=>{e.stopPropagation();playFlyby(true)}}
 setTimeout(sndWire,0);
+
+
+/* ---------- header picture: the admin's photo by default for the admin, the original artwork for other pilots,
+   or the pilot's own photo (kept on this device only, resized) ---------- */
+function heroApply(){const im=$('#heroImg');if(!im)return;const mode=LS.get('heroMode',''),own=LS.get('heroOwn','');
+  const pick=mode==='own'&&own?'own':mode==='art'?'art':mode==='photo'?'photo':(LS.get('isAdmin',false)?'photo':'art');
+  if(pick==='own'){im.removeAttribute('srcset');im.src=own;im.style.objectPosition='50% 40%'}
+  else if(pick==='photo'){im.srcset='/hero-900.jpg 900w, /hero-1600.jpg 1600w';im.src='/hero-1600.jpg';im.style.objectPosition='62% 18%'}
+  else{im.removeAttribute('srcset');im.src='/hero.svg';im.style.objectPosition='50% 0'}
+  heroCardRender()}
+window.heroApply=heroApply;
+function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get('heroMode',''),own=LS.get('heroOwn',''),admin=LS.get('isAdmin',false);
+  const opts=[['','Default'],['art','Artwork'],...(admin?[['photo','C-GCKE photo']]:[]),['own','My photo']];
+  b.innerHTML=`<div class="seg" style="flex-wrap:wrap">${opts.map(([k,n])=>`<button class="chipb ${mode===k?'on':''}" data-hm="${k}">${n}</button>`).join('')}</div>
+    <div class="btnrow" style="margin-top:8px"><label class="btn sm" for="heroFile" style="cursor:pointer">${own?'Change my photo':'Choose a photo…'}</label>${own?'<button class="btn sm" id="heroDel">Remove my photo</button>':''}</div>
+    <input type="file" id="heroFile" accept="image/*" style="display:none">
+    <div class="small muted" style="margin-top:4px">A wide photo works best (about 3:1). It stays on this device and isn't synced.</div>`;
+  $$('#heroBody [data-hm]').forEach(x=>x.onclick=()=>{if(x.dataset.hm==='own'&&!own){$('#heroFile').click();return}LS.set('heroMode',x.dataset.hm);heroApply()});
+  $('#heroFile').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+    try{const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
+      const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error("Couldn't read that picture"));i.src=url});
+      const w=Math.min(1600,img.naturalWidth),h=Math.round(img.naturalHeight*w/img.naturalWidth),c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);
+      const out=c.toDataURL('image/jpeg',.82);if(out.length>1.6e6)throw new Error('That picture is too large');
+      try{localStorage.setItem('gfw_heroOwn',JSON.stringify(out))}catch(err){throw new Error('Not enough room on this device for that picture')}LS.set('heroMode','own');heroApply();toast('Header picture updated')}
+    catch(err){toast(err.message)}};
+  if($('#heroDel'))$('#heroDel').onclick=()=>{LS.set('heroOwn','');if(LS.get('heroMode','')==='own')LS.set('heroMode','');heroApply()}}
+/* ---------- what's new (shown once per update) ---------- */
+const WHATSNEW={v:'2026-11-30',items:['Pilots: Go Fly can now be shared. Each pilot gets their own private logbook, schedule, alerts and family link.','Header picture: choose the artwork or your own photo under More.','Logbook: quick + Add flight, a routes map that finds small strips, and corrected-file imports that update flights instead of duplicating them.']};
+function whatsNewRender(){const b=$('#whatsNew');if(!b)return;if(LS.get('whatsNew','')===WHATSNEW.v){b.innerHTML='';return}
+  b.innerHTML=`<div class="card" style="border-color:var(--brass)"><div class="row"><h3 style="flex:1;margin:0">What's new</h3><button class="btn sm" id="wnX">Got it</button></div><ul class="small" style="margin:8px 0 0 18px;padding:0">${WHATSNEW.items.map(t=>`<li style="margin-bottom:4px">${esc(t)}</li>`).join('')}</ul></div>`;
+  $('#wnX').onclick=()=>{LS.set('whatsNew',WHATSNEW.v);whatsNewRender()}}
+setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- networking ---------- */
 const AW='https://aviationweather.gov/api/data/';
@@ -3251,7 +3286,7 @@ const dupKey=f=>[f.date,String(f.fno||'').toLowerCase().replace(/[^a-z0-9]/g,'')
 async function api(path,opt){const r=await fetch('/api/'+path,{credentials:'same-origin',cache:'no-store',redirect:'manual',...(opt||{}),headers:{'Content-Type':'application/json',...((opt||{}).headers||{})}});
   if(r.type==='opaqueredirect'||r.status===0)throw Object.assign(new Error('Sign-in needed'),{signin:true});
   const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw Object.assign(new Error(r.status===302?'Sign-in needed':'Not available'),{signin:r.status===302})}
-  if(!r.ok)throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status});return j}
+  if(!r.ok)throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status,notApproved:!!j.notApproved});return j}
 window.goflyApi=api;
 function localRecords(){const out=[];
   for(const st in ARR)for(const x of LS.get(ARR[st],[]))if(x&&x.id)out.push({store:st,id:String(x.id),data:x});
@@ -3282,7 +3317,7 @@ function applyServer(records,firstTime){
 async function syncNow(manual){
   if(!ON_WEB||Y.busy)return;Y.busy=true;setDot('…');
   try{
-    if(!Y.me)Y.me=await api('me');
+    if(!Y.me){Y.me=await api('me');LS.set('isAdmin',!!Y.me.admin);window.heroApply&&heroApply();window.pilotsRender&&pilotsRender()}
     let snap=snapGet();const first=!snap;
     if(first){const all=await api('sync?since=0');applyServer(all.records,true);LS.set('syncSince',all.now);snap=snapGet()||{}}
     const push=[],locals=localRecords(),seen={};
@@ -3293,7 +3328,7 @@ async function syncNow(manual){
     const pulled=await api('sync?since='+(LS.get('syncSince',0)||0));applyServer(pulled.records,false);LS.set('syncSince',pulled.now);
     Y.state='ok';Y.last=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});LS.set('syncLastAt',Y.last);
     if(manual)toast(push.length?`Synced · sent ${push.length} change${push.length>1?'s':''}`:'Synced');
-  }catch(e){Y.state=e.signin?'signin':(e.status===503?'setup':'error');Y.err=e.message;if(manual)toast('Sync: '+e.message)}
+  }catch(e){Y.state=e.signin?'signin':e.notApproved?'pending':(e.status===503?'setup':'error');Y.err=e.message;if(e.notApproved){Y.me=null;LS.set('isAdmin',false);window.heroApply&&heroApply()}if(manual)toast('Sync: '+e.message)}
   finally{Y.busy=false;setDot();renderCard()}}
 function setDot(t){const d=$('#syncDot');if(!d||!ON_WEB)return;d.style.display='inline';d.textContent=t||'☁︎';d.style.color=Y.state==='ok'?'var(--VFR)':Y.state&&Y.state!=='setup'?'var(--warn)':'var(--mut)';d.title=Y.state==='ok'?'Synced '+Y.last:'Sync: '+(Y.err||'not set up')}
 const later=()=>{if(Y.applying)return;clearTimeout(Y.timer);Y.timer=setTimeout(()=>syncNow(false),4000)};
@@ -3322,6 +3357,7 @@ async function renderCard(){
   if(!ON_WEB){b.innerHTML='Sync and notifications work in the installed app at <b>go-fly.pages.dev</b>.';return}
   if(Y.state==='setup'){b.innerHTML='Sync is being set up (email sign-in not switched on yet).';return}
   if(Y.state==='signin'){b.innerHTML=`Your sign-in has expired. <button class="btn sm" onclick="location.reload()">Sign in again</button>`;return}
+  if(Y.state==='pending'){b.innerHTML=`<div style="color:var(--tx)">${esc(Y.err)}</div><div class="small muted" style="margin-top:4px">Everything else works on this device in the meantime; your flights sync once you're approved.</div><button class="btn sm" style="margin-top:6px" onclick="GoSync.syncNow(true)">Check again</button>`;return}
   const ps=await pushState();let prefs=null,alerts=[];
   if(Y.state==='ok'){try{prefs=await api('alerts/prefs')}catch(e){}try{alerts=(await api('alerts?limit=5')).alerts||[]}catch(e){}}
   b.innerHTML=`<div style="color:var(--tx)">${Y.state==='ok'?`✓ Signed in as <b>${esc(Y.me&&Y.me.email||'')}</b> · last sync ${esc(Y.last)}`:esc(Y.err||'Not synced yet')}</div>
@@ -3343,6 +3379,33 @@ async function renderCard(){
   on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked,brief:$('#apBrief').checked})});toast('Alert settings saved')}catch(e){toast(e.message)}});
   const so=$('#syOn');if(so)so.onchange=()=>LS.set('syncOn',so.checked);
 }
+
+
+/* ---------- Pilots (admin only): approve or remove pilots ---------- */
+const PL={ask:null};
+async function pilotsRender(){
+  const card=$('#pilotCard'),b=$('#pilotBody');if(!card||!b)return;
+  if(!ON_WEB||!LS.get('isAdmin',false)){card.style.display='none';return}
+  card.style.display='';let d;
+  try{d=await api('pilots')}catch(e){b.innerHTML=`<span class="muted">${esc(e.message)}</span>`;return}
+  const when=t=>t?new Date(+t).toLocaleDateString('en-CA',{month:'short',day:'numeric',year:'numeric'}):'never';
+  b.innerHTML=`<div class="small">Pilots you approve get their own private Go Fly: their own logbook, schedule, alerts and family link. They can't see yours, and you only see their name and flight count here.</div>
+    <div class="small" style="margin-top:6px">To invite someone: add their email, then send them <b>${esc(location.origin)}</b>. They sign in with a code sent to that email.</div>
+    <table style="margin-top:8px"><tr><th>Pilot</th><th>Flights</th><th>Last sync</th><th></th></tr>
+      <tr><td><b>${esc(d.admin)}</b><div class="small muted">you (admin)</div></td><td colspan="3" class="small muted">always approved</td></tr>
+      ${d.pilots.map(p=>`<tr><td><b>${esc(p.name||p.email)}</b>${p.name?`<div class="small muted">${esc(p.email)}</div>`:''}</td><td>${(+p.flights||0).toLocaleString('en-CA')}</td><td class="small">${esc(when(p.lastSync))}</td><td><button class="btn sm" data-prm="${esc(p.email)}">Remove</button></td></tr>
+        ${PL.ask===p.email?`<tr><td colspan="4"><div class="small"><b>Remove ${esc(p.name||p.email)}?</b> They lose access straight away, and their family link and alerts stop.</div>
+          <div class="btnrow" style="margin-top:6px"><button class="btn sm" data-pgo="keep">Remove, keep their data</button><button class="btn sm danger" data-pgo="purge">Remove and delete their data</button><button class="btn sm" data-pgo="no">Cancel</button></div></td></tr>`:''}`).join('')}
+    </table>
+    <div class="fg" style="margin-top:8px"><div><label for="plEmail">Email</label><input id="plEmail" type="email" inputmode="email" autocomplete="off" placeholder="pilot@example.com"></div><div><label for="plName">Name (optional)</label><input id="plName" autocomplete="off"></div></div>
+    <button class="btn pri" id="plAdd" style="margin-top:8px">Approve pilot</button>`;
+  $('#plAdd').onclick=async()=>{const email=$('#plEmail').value.trim(),name=$('#plName').value.trim();if(!email){toast('Enter their email');return}
+    try{await api('pilots',{method:'POST',body:JSON.stringify({add:{email,name}})});toast('Approved '+email);pilotsRender()}catch(e){toast(e.message)}};
+  $$('#pilotBody [data-prm]').forEach(x=>x.onclick=()=>{PL.ask=x.dataset.prm;pilotsRender()});
+  $$('#pilotBody [data-pgo]').forEach(x=>x.onclick=async()=>{const k=x.dataset.pgo,who=PL.ask;PL.ask=null;
+    if(k!=='no'){try{await api('pilots',{method:'POST',body:JSON.stringify({remove:who,purge:k==='purge'})});toast(k==='purge'?'Removed and data deleted':'Removed')}catch(e){toast(e.message)}}pilotsRender()});
+}
+window.pilotsRender=pilotsRender;
 
 /* ---------- family link (owner side) ---------- */
 const FAM={key:null,ask:null};
@@ -3367,7 +3430,7 @@ async function famRender(){
 }
 if(ON_WEB){
   if('serviceWorker'in navigator)swReg().catch(()=>{});
-  setTimeout(famRender,2500);
+  setTimeout(famRender,2500);setTimeout(pilotsRender,2600);
   setTimeout(()=>{if(LS.get('syncOn',true))syncNow(false);else{Y.state='';renderCard()}},1500);
   setInterval(()=>{if(!document.hidden&&LS.get('syncOn',true))syncNow(false)},180000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LS.get('syncOn',true))later()});

@@ -1,9 +1,11 @@
 // Family page data (/api/family), reached without the Cloudflare Access login using a secret family key.
-// The key is sent in the X-Family-Key header (never the URL), and only its SHA-256 hash is stored (kv familyKeyHash).
+// The key is sent in the X-Family-Key header (never the URL). Only its SHA-256 hash is stored: per pilot in p_kv
+// (familyKeyHash) and as kv fam:<hash> -> pilot email, so the page finds whose schedule it is.
 // Returns only: cities, times, whether a leg is a deadhead, an overall status, and the live position while airborne.
 // Never returns crew, hotels, flight numbers, notes, pairing details or anything from the logbook.
 
 import { flightTimes } from './_alerts.js';
+import { pGet, storeData } from './_pilots.js';
 
 const AW = 'https://aviationweather.gov/api/data/';
 const AIRLINE_ICAO = { WS: 'WJA', WR: 'WEN', AC: 'ACA', QK: 'JZA', PD: 'POE', TS: 'TSC', F8: 'FLE', WG: 'SWG' };
@@ -68,10 +70,10 @@ async function livePos(fno) {
   return null;
 }
 
-export async function familyView(env, nowMs = Date.now(), { live = true } = {}) {
-  const tz = JSON.parse((await kvGet(env, 'alertPrefs')) || '{}').tz || 'America/Edmonton';
-  const { results } = await env.DB.prepare("SELECT data FROM records WHERE store='sched' AND deleted=0").all();
-  const all = results.map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } })
+export async function familyView(env, owner, nowMs = Date.now(), { live = true } = {}) {
+  if (!owner) throw new Error('no pilot');
+  let tz = 'America/Edmonton'; try { tz = JSON.parse((await pGet(env, owner, 'alertPrefs')) || '{}').tz || tz; } catch (e) { /* default */ }
+  const all = (await storeData(env, owner, 'sched'))
     .filter(it => it && /^[A-Z0-9]{3,4}$/i.test(it.from || '') && /^[A-Z0-9]{3,4}$/i.test(it.to || ''))
     .map(it => ({ it, t: flightTimes(it, tz) })).filter(x => x.t).sort((a, b) => a.t.dep - b.t.dep);
   // home base: where most legs start (the schedule has no explicit base)
