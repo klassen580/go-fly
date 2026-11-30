@@ -478,6 +478,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
       <div class="card">
         <div class="fg"><div class="full"><label for="rtRoute">Route (departure … destination)</label><input id="rtRoute" autocapitalize="characters" autocomplete="off" placeholder="CYYC CYVR"></div>
         <div><label for="rtAlt">Alternate (optional)</label><input id="rtAlt" autocapitalize="characters" autocomplete="off" placeholder="CYYJ"></div>
+        <div><label for="rtCruise">Cruise altitude (optional)</label><input id="rtCruise" autocapitalize="characters" autocomplete="off" inputmode="text" placeholder="FL350 or 9500"></div>
         <div><label for="rtWidth">Corridor</label><select id="rtWidth"><option value="25">±25 NM</option><option value="50" selected>±50 NM</option><option value="100">±100 NM</option></select></div></div>
         <button class="btn pri" id="rtGo" style="margin-top:10px;width:100%">Brief this route</button>
       </div>
@@ -776,7 +777,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.17';
+const APP_VER='2.18';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1190,7 +1191,7 @@ async function briefRoute(){
   const ids=($('#rtRoute').value||'').toUpperCase().split(/[\s,>-]+/).map(normId).filter(Boolean),alt=normId($('#rtAlt').value||''),W=+$('#rtWidth').value||50;
   const out=$('#rtOut');
   if(ids.length<2){out.innerHTML='<div class="card muted">Enter at least a departure and a destination, like CYYC CYVR.</div>';return}
-  LS.set('rtroute',ids.join(' '));LS.set('rtalt',alt);
+  LS.set('rtroute',ids.join(' '));LS.set('rtalt',alt);const cruise=parseCruise($('#rtCruise').value);LS.set('rtcruise',($('#rtCruise').value||'').trim().toUpperCase());
   out.innerHTML='<div class="card muted">Building briefing…</div>';
   const ends=[...new Set([...ids,alt].filter(Boolean))];
   try{
@@ -1215,6 +1216,7 @@ async function briefRoute(){
     const strip=[{id:ids[0],m:latestM[ids[0]]},...enroute.map(x=>({id:x.m.icaoId,m:x.m})),{id:ids[ids.length-1],m:latestM[ids[ids.length-1]]}];
     let h=`<div class="card"><h3>${esc(ids.join(' → '))} · ${Math.round(total)} NM · ±${W} NM</h3><div style="display:flex;gap:3px;margin:6px 0">${strip.map(x=>`<div title="${esc(x.id)}" style="flex:1;height:10px;border-radius:3px;background:${CATCOL[catM(x.m)]||'#5b6b8c'}"></div>`).join('')}</div>
       <div class="small muted">${enroute.length} reporting stations en route · ${pireps.length} PIREPs · ${sig.length} SIGMETs near the route</div></div>`;
+    h+=`<div class="card" id="rtSum"><h3>Briefing</h3><span class="muted small">Writing summary…</span></div>`;
     h+=endCard(ids[0],'Departure');for(const i of ids.slice(1,-1))h+=endCard(i,'Via');h+=endCard(ids[ids.length-1],'Destination');if(alt)h+=endCard(alt,'Alternate');
     if(enroute.length)h+=`<div class="card"><h3>En route</h3><table><tr><th>Station</th><th>NM</th><th>Wind</th><th>Vis</th><th>Ceiling</th></tr>${enroute.map(({m,r})=>{const c=catM(m),ce=ceilingOf(m.clouds,m.vertVis);return`<tr onclick="openStation(${jsq(m.icaoId)})" style="cursor:pointer"><td><span class="dot ${esc(c)}"></span><b>${esc(m.icaoId)}</b></td><td>${Math.round(r.along)}</td><td>${esc(m.wspd!=null?(m.wdir==='VRB'?'VRB':String(m.wdir).padStart(3,'0'))+'/'+m.wspd+(m.wgst?'G'+m.wgst:''):'–')}</td><td>${esc(visFmt(m.visib)??'–')}</td><td>${ce!=null?ce.toLocaleString('en-CA'):'–'}${m.wxString?' <span class="muted">'+esc(m.wxString)+'</span>':''}</td></tr>`}).join('')}</table><div class="small muted" style="margin-top:6px">NM = distance along the route from ${esc(ids[0])}. Tap a station for full weather.</div></div>`;
     if(sig.length)h+=`<div class="card"><h3>SIGMETs near the route</h3>${sig.map(x=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(x.hazard||'SIGMET')}</b> <span class="muted small">${esc(x.firName||x.firId||'')}</span><div class="mono muted">${esc(x.rawSigmet||x.rawAirSigmet||'')}</div></div>`).join('')}</div>`;
@@ -1229,18 +1231,65 @@ async function briefRoute(){
     h+=`<div class="card" id="rtAloft"><h3>Winds aloft · midpoint · model</h3><span class="muted small">Loading…</span></div>`;
     h+=`<div class="card small muted">Not an official briefing. Get a full briefing and NOTAMs from NAV CANADA or the FAA before flight.</div>`;
     out.innerHTML=h;
-    const mid=pts.length===2?gcMid(pts[0],pts[1]):pts[Math.floor(pts.length/2)];routeAloft(mid);
+    const mid=pts.length===2?gcMid(pts[0],pts[1]):pts[Math.floor(pts.length/2)];
+    const aj=await routeAloft(mid,cruise);
+    routeSummary({ids,alt,cruise,latestM,tafs,enroute,pireps,sig,now,total,pts,aj,catM});
   }catch(e){out.innerHTML=netError(e)}
 }
 function gcMid(a,b){const[la1,lo1,la2,lo2]=[a[0]*rad,a[1]*rad,b[0]*rad,b[1]*rad];const Bx=Math.cos(la2)*Math.cos(lo2-lo1),By=Math.cos(la2)*Math.sin(lo2-lo1);return[Math.atan2(Math.sin(la1)+Math.sin(la2),Math.hypot(Math.cos(la1)+Bx,By))/rad,(lo1+Math.atan2(By,Math.cos(la1)+Bx))/rad]}
-async function routeAloft(p){const box=$('#rtAloft');if(!box)return;
-  try{const lv=[850,700,500,400,300,250],hv=[];for(const l of lv)hv.push(`temperature_${l}hPa`,`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`);hv.push('freezing_level_height');
+async function routeAloft(p,cruise){const box=$('#rtAloft');if(!box)return null;
+  try{const lv=[850,700,500,400,300,250],hv=[];for(const l of[1000,925,600,200])hv.push(`temperature_${l}hPa`,`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`);for(const l of lv)hv.push(`temperature_${l}hPa`,`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`);hv.push('freezing_level_height');
     const url=`https://api.open-meteo.com/v1/forecast?latitude=${p[0].toFixed(2)}&longitude=${p[1].toFixed(2)}&hourly=${hv.join(',')}&wind_speed_unit=kn&timezone=GMT&forecast_days=2`;
     const j=await cached(url,600000,()=>fetchJSON(url)),tm=new Date().toISOString().slice(0,13)+':00',i=Math.max(0,j.hourly.time.indexOf(tm));
     const rows=lv.map(l=>{const ft=j.hourly[`geopotential_height_${l}hPa`][i]*3.28084;return`<tr><td>${ft>=18000?'FL'+Math.round(ft/1000)*10:Math.round(ft/100)*100+' ft'}</td><td>${String(Math.round(j.hourly[`wind_direction_${l}hPa`][i])).padStart(3,'0')}° / ${Math.round(j.hourly[`wind_speed_${l}hPa`][i])} kt</td><td>${fmtTemp(j.hourly[`temperature_${l}hPa`][i])}</td></tr>`}).join('');
     const fz=j.hourly.freezing_level_height[i];
-    box.innerHTML=`<h3>Winds aloft · midpoint ${p[0].toFixed(1)}, ${p[1].toFixed(1)} · model</h3><table><tr><th>Altitude</th><th>Wind (true)</th><th>Temp</th></tr>${rows}</table><div class="small" style="margin-top:6px">Freezing level ${fz!=null?(Math.round(fz*3.28084/100)*100).toLocaleString('en-CA')+' ft MSL':'–'}</div>`}
-  catch(e){box.innerHTML='<h3>Winds aloft</h3><span class="muted small">Unavailable</span>'}}
+    box.innerHTML=`<h3>Winds aloft · midpoint ${p[0].toFixed(1)}, ${p[1].toFixed(1)} · model</h3><table><tr><th>Altitude</th><th>Wind (true)</th><th>Temp</th></tr>${rows}</table><div class="small" style="margin-top:6px">Freezing level ${fz!=null?(Math.round(fz*3.28084/100)*100).toLocaleString('en-CA')+' ft MSL':'–'}</div>`;
+    if(cruise){const a=aloftAt(j,i,cruise.ft);if(a)box.querySelector('table').insertAdjacentHTML('afterbegin',`<tr style="background:var(--card2)"><td><b>${esc(cruise.label)}</b> <span class="muted small">cruise</span></td><td><b>${String(Math.round(a.wd)).padStart(3,'0')}° / ${Math.round(a.ws)} kt</b></td><td><b>${fmtTemp(a.t)}</b></td></tr>`)}
+    return{j,i}}
+  catch(e){box.innerHTML='<h3>Winds aloft</h3><span class="muted small">Unavailable</span>';return null}}
+/* cruise altitude as typed: FL350, F350, 350 (a flight level), 9500, 12,000 ft, 9.5k */
+function parseCruise(v){v=String(v||'').toUpperCase().replace(/[, ]/g,'').replace(/FT$/,'');if(!v)return null;let ft=null,m;
+  if((m=v.match(/^F?L?(\d{2,3})$/))&&(/^F/.test(v)||+m[1]<=600))ft=+m[1]*100;else if((m=v.match(/^(\d+(?:\.\d+)?)K$/)))ft=+m[1]*1000;else if(/^\d{4,5}$/.test(v))ft=+v;
+  if(ft==null||ft<500||ft>60000)return null;return{ft,label:ft>=18000?'FL'+String(Math.round(ft/100)).padStart(3,'0'):ft.toLocaleString('en-CA')+' ft'}}
+/* model wind and temperature at a height (ft MSL), interpolated between pressure levels (wind as u/v) */
+function aloftAt(j,i,ft){const L=[1000,925,850,700,600,500,400,300,250,200].map(l=>{const g=j.hourly[`geopotential_height_${l}hPa`],t=j.hourly[`temperature_${l}hPa`],d=j.hourly[`wind_direction_${l}hPa`],w=j.hourly[`wind_speed_${l}hPa`];
+    if(!g||g[i]==null||t[i]==null||d[i]==null||w[i]==null)return null;const r=d[i]*Math.PI/180;return{h:g[i]*3.28084,t:t[i],u:-w[i]*Math.sin(r),v:-w[i]*Math.cos(r)}}).filter(Boolean).sort((a,b)=>a.h-b.h);
+  if(!L.length)return null;let a=L[0],b=L[L.length-1];if(ft<=a.h)b=a;else if(ft>=b.h)a=b;else for(let k=0;k<L.length-1;k++)if(ft>=L[k].h&&ft<=L[k+1].h){a=L[k];b=L[k+1];break}
+  const f=b.h===a.h?0:(ft-a.h)/(b.h-a.h),u=a.u+(b.u-a.u)*f,v=a.v+(b.v-a.v)*f,t=a.t+(b.t-a.t)*f;
+  return{t,ws:Math.hypot(u,v),wd:(Math.atan2(-u,-v)*180/Math.PI+360)%360,clamped:ft<L[0].h||ft>L[L.length-1].h}}
+/* worst TAF group in a time window, as a short phrase */
+function tafWorstLine(t,from,to){let best=null;for(const f of t.fcsts||[]){const end=f.timeTo||t.validTimeTo;if(end<from||f.timeFrom>to)continue;const v=visNum(f.visib),c=ceilingOf(f.clouds,f.vertVis);if(v==null&&c==null)continue;const k=catOf(v,c);
+    const CN={VFR:0,MVFR:1,IFR:2,LIFR:3};if(!best||CN[k]>CN[best.k])best={k,line:[f.fcstChange||'',f.visib!=null?visFmt(f.visib)+' SM':'',f.wxString?decodeWx(f.wxString):'',c!=null?'ceiling '+c.toLocaleString('en-CA')+' ft':'',f.wspd?`wind ${f.wgst?f.wspd+'G'+f.wgst:f.wspd} kt`:''].filter(Boolean).join(' ')}}
+  return best}
+/* the short written briefing at the top of the route page */
+function routeSummary(B){const box=$('#rtSum');if(!box)return;const{ids,alt,cruise,latestM,tafs,enroute,pireps,sig,now,total,pts,aj,catM}=B;
+  const gs=cruise?(cruise.ft>=25000?450:cruise.ft>=18000?330:cruise.ft>=10000?220:140):null,eteH=gs?total/gs:null,eta=eteH!=null?now+eteH*3600:null;
+  const met=(id,role,win)=>{const m=latestM[id],t=tafs[id];if(!m&&!t)return`<b>${role} ${esc(id)}:</b> no METAR or TAF available.`;
+    let x=`<b>${role} ${esc(id)}:</b> `;
+    if(m){const c=catM(m),ce=ceilingOf(m.clouds,m.vertVis);x+=`${c||'—'} now, wind ${esc(windStr(m.wdir,m.wspd,m.wgst))}, ${esc(visFmt(m.visib)??'–')} SM, ${ce!=null?'ceiling '+ce.toLocaleString('en-CA')+' ft':'no ceiling'}${m.wxString?', '+esc(decodeWx(m.wxString).toLowerCase()):''}.`}else x+='no METAR.';
+    if(t){const w=tafWorstLine(t,win[0],win[1]);x+=w?(w.k==='VFR'?` TAF ${win[2]}: VFR.`:` TAF ${win[2]}: worst ${w.k}${w.line?' ('+esc(w.line)+')':''}.`):` TAF ${win[2]}: nothing below VFR given.`}else x+=' No TAF.';return x};
+  const dep=[now,now+3*3600,'next 3 h'],arr=eta?[eta-3600,eta+3600,`around ETA (~${Math.floor(eteH)}:${String(Math.round(eteH%1*60)).padStart(2,'0')} at ${gs} kt)`]:[now,now+6*3600,'next 6 h'];
+  const L=[met(ids[0],'Departure',dep),met(ids[ids.length-1],'Destination',arr)];if(alt)L.push(met(alt,'Alternate',arr));
+  /* en route */
+  {const by={};for(const {m}of enroute){const c=catM(m)||'?';(by[c]=by[c]||[]).push(m.icaoId)}
+    const bad=['LIFR','IFR','MVFR'].filter(c=>by[c]).map(c=>`${c} at ${by[c].slice(0,4).join(', ')}${by[c].length>4?' +'+(by[c].length-4):''}`);
+    const hz=[...new Set(sig.map(x=>String(x.hazard||'SIGMET').toUpperCase()))];
+    L.push(`<b>En route:</b> ${enroute.length?(bad.length?bad.join('; ')+'; the rest VFR.':`all ${enroute.length} reporting stations VFR.`):'no reporting stations in the corridor.'}${hz.length?` SIGMETs near the route: ${esc(hz.join(', '))}.`:' No SIGMETs near the route.'}`)}
+  /* at cruise */
+  const rank=(s,ic)=>{s=String(s||'').toUpperCase();return/EXT/.test(s)?4:/SEV/.test(s)?3:/MOD/.test(s)?2:/LGT|LIGHT|TRC|TRACE/.test(s)?1:/NEG|SMTH|SMOOTH|NIL/.test(s)?0:-1},NM=['nil','light','moderate','severe','extreme'];
+  const near=cruise?pireps.filter(x=>x.p.fltLvl!=null&&Math.abs(+x.p.fltLvl*100-cruise.ft)<=4000):pireps;
+  const worst=(key)=>{let w=null;for(const x of near){const r=rank(x.p[key+'Int1']||x.p[key+'Int2']);if(r>=1&&(!w||r>w.r))w={r,x}}return w};
+  const tb=worst('tb'),ic=worst('icg'),pr=w=>w?`${NM[w.r]} at ${Math.round(w.x.r.along)} NM (${w.x.p.fltLvl!=null?'FL'+String(w.x.p.fltLvl).padStart(3,'0'):'level n/a'}${w.x.p.acType?', '+esc(w.x.p.acType):''})`:'none reported';
+  if(cruise&&aj){const a=aloftAt(aj.j,aj.i,cruise.ft),fz=aj.j.hourly.freezing_level_height[aj.i],fzft=fz!=null?fz*3.28084:null;
+    const crs=bearing(pts[0],pts[pts.length-1])*180/Math.PI,hw=a?a.ws*Math.cos((a.wd-crs)*Math.PI/180):null,isa=a?a.t-(cruise.ft>=36089?-56.5:15-1.98*cruise.ft/1000):null;
+    let x=`<b>At ${esc(cruise.label)} (midpoint, model):</b> `;
+    x+=a?`wind ${String(Math.round(a.wd)).padStart(3,'0')}° / ${Math.round(a.ws)} kt, about ${Math.abs(Math.round(hw))} kt ${hw>=0?'headwind':'tailwind'}; ${fmtTemp(a.t)} (ISA ${isa>=0?'+':'−'}${Math.abs(Math.round(isa))}).`:'winds unavailable.';
+    if(fzft!=null)x+=` Freezing level ${(Math.round(fzft/100)*100).toLocaleString('en-CA')} ft${cruise.ft>fzft?', so cruise is above it':', so cruise is below it'}${a&&a.t<=0&&a.t>=-20?' (0 to −20 °C: icing possible in cloud)':''}.`;
+    x+=` Turbulence within ±4,000 ft: ${pr(tb)}. Icing: ${pr(ic)}.`;L.push(x)}
+  else L.push(`<b>Turbulence and icing reports along the route:</b> turbulence ${pr(tb)}; icing ${pr(ic)}. <span class="muted">Add a cruise altitude to brief winds, temperature and reports at that level.</span>`);
+  const plain=L.map(x=>x.replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'")).join('\n');
+  box.innerHTML=`<div class="row"><h3 style="flex:1">Briefing</h3><button class="btn sm" id="rtCopy">Copy</button></div>${L.map(x=>`<p class="small" style="margin:6px 0">${x}</p>`).join('')}<div class="small muted">Times UTC. From public data; not an official briefing.</div>`;
+  $('#rtCopy').onclick=async()=>{try{await navigator.clipboard.writeText(ids.join(' ')+(cruise?' '+cruise.label:'')+'\n'+plain);toast('Briefing copied')}catch(e){toast('Copy failed')}}}
 window.openRoute=(r,a)=>{$('#rtRoute').value=r||'';$('#rtAlt').value=a||'';showSection('wx');showTab('route');briefRoute()};
 
 async function showNearby(){
@@ -1713,7 +1762,7 @@ $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();loadS
 $('#qLoc').onclick=showNearby;
 $('#rtGo').onclick=()=>briefRoute();
 ['rtRoute','rtAlt'].forEach(i=>$('#'+i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();briefRoute()}}));
-$('#rtRoute').value=LS.get('rtroute','');$('#rtAlt').value=LS.get('rtalt','');
+$('#rtRoute').value=LS.get('rtroute','');$('#rtAlt').value=LS.get('rtalt','');$('#rtCruise').value=LS.get('rtcruise','');
 $('#favAddGo').onclick=()=>{const id=normId($('#favAdd').value);if(!id)return;if(!S.favs.includes(id)){S.favs.push(id);LS.set('favs',S.favs)}$('#favAdd').value='';loadFavs()};
 $('#favAdd').addEventListener('keydown',e=>{if(e.key==='Enter')$('#favAddGo').click()});
 $('#favRefresh').onclick=()=>{cache.clear();loadFavs()};
