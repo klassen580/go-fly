@@ -11,8 +11,8 @@
 <script>if(/^https?:$/.test(location.protocol)){[['manifest','/manifest.webmanifest'],['apple-touch-icon','/apple-touch-icon.png'],['icon','/favicon.svg','image/svg+xml'],['icon','/icon-192.png','image/png']].forEach(function(a){var l=document.createElement('link');l.rel=a[0];l.href=a[1];if(a[2])l.type=a[2];document.head.appendChild(l)})}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('gfw_theme'))||'day'}catch(e){document.documentElement.dataset.theme='day'}</script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('gfw_theme'))||(matchMedia('(prefers-color-scheme: dark)').matches?'night':'day')}catch(e){document.documentElement.dataset.theme='day'}</script>
 <style>
 /* =====================================================================
    GO FLY · HERITAGE DESIGN SYSTEM
@@ -613,7 +613,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 <input type="file" id="flicaFile" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 <input type="file" id="lgFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -630,7 +630,7 @@ const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:LS.get
   cur:LS.get('cur','CYYC'),loc:LS.get('loc',null),auto:LS.get('auto',true),layers:LS.get('layers',{rv:true,eccc:false,metar:true,sigmet:false,pirep:false}),base:LS.get('base','dark')};
 
 /* ---------- toast / clock ---------- */
-let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',3500)}
+let toastT;function toast(m,ms=3500){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',ms)}
 function tick(){const d=new Date();$('#clock').textContent=two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'}
 setInterval(tick,15000);tick();
 
@@ -777,7 +777,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.23';
+const APP_VER='2.24';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1033,14 +1033,21 @@ function instRow(c){
 }
 function declOf(ap){if(!ap)return null;const k=Object.keys(ap).find(x=>/dec/i.test(x));if(!k||ap[k]==null)return null;const m=String(ap[k]).match(/(\d+(?:\.\d+)?)\s*([EW])?/i);if(!m)return null;const v=parseFloat(m[1]);return(m[2]||'E').toUpperCase()==='W'?-v:v}
 function rwyIds(ap){if(!ap)return[];const r=ap.runways||ap.rwys||[];if(!Array.isArray(r))return[];return r.map(x=>typeof x==='string'?x:(x.id||x.runway||x.rwyId||x.name)).filter(Boolean)}
+/* each runway end with its TRUE heading. The airport feed's "alignment" (true heading of the first end, as in the FAA data) is used
+   when it agrees with the runway numbers plus magnetic variation within 8 degrees; otherwise number x 10 + variation (up to about 5 degrees off) */
+function apEnds(ap){if(!ap)return[];const r=ap.runways||ap.rwys||[],dec=declOf(ap)||0;if(!Array.isArray(r))return[];
+  return r.flatMap(x=>{const id=typeof x==='string'?x:(x.id||x.runway||x.rwyId||x.name);if(!id)return[];const ends=runwayEnds(id);if(!ends.length)return[];
+    const a=typeof x==='object'&&x.alignment!=null&&String(x.alignment).trim()!==''?Number(x.alignment):NaN;
+    const ok=isFinite(a)&&a>=0&&a<=360&&Math.abs(((a-(ends[0].hdg+dec))%360+540)%360-180)<=8;
+    return ends.map((e,i)=>({name:e.name,hdg:e.hdg,hdgTrue:((ok?a+i*180:e.hdg+dec)%360+360)%360,src:ok?'alignment':'number'}))})}
 function xwindHtml(c,ap){
-  const ids=rwyIds(ap);if(!ids.length||c.wspd==null||c.wdir==null||c.wdir==='VRB'||c.wspd===0)return'';
-  const varE=declOf(ap);const rows=[];
-  for(const id of ids)for(const e of runwayEnds(id)){const x=crosswind(c.wdir,c.wspd,c.wgst,e.hdg,varE||0);rows.push({n:e.name,x})}
+  const ends=apEnds(ap);if(!ends.length||c.wspd==null||c.wdir==null||c.wdir==='VRB'||c.wspd===0)return'';
+  const rows=[];
+  for(const e of ends){const x=crosswind(c.wdir,c.wspd,c.wgst,e.hdgTrue,0);rows.push({n:e.name,x})}
   if(!rows.length)return'';
   rows.sort((a,b)=>b.x.n.hw-a.x.n.hw);
   const top=rows.slice(0,4).map(r=>{const side=r.x.n.xw>0?'R':'L',g=r.x.g?` <span class="muted">(G: HW ${r.x.g.hw}, XW ${Math.abs(r.x.g.xw)})</span>`:'';return`<tr><td><b>RWY ${esc(r.n)}</b></td><td>${r.x.n.hw>=0?'HW '+r.x.n.hw:'TW '+Math.abs(r.x.n.hw)}</td><td>XW ${Math.abs(r.x.n.xw)} kt${r.x.n.xw===0?'':' from '+(side==='R'?'right':'left')}${g}</td></tr>`}).join('');
-  return`<table style="margin-top:10px"><tr><th colspan="3">Best runways for this wind${varE==null?' (no variation data, approx.)':''}</th></tr>${top}</table>`;
+  return`<table style="margin-top:10px"><tr><th colspan="3">Best runways for this wind${declOf(ap)==null?' (no variation data, approx.)':''}</th></tr>${top}</table>`;
 }
 function histCard(ms){
   const rows=ms.slice(1,12).map(m=>{const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));const ceil=ceilingOf(m.clouds,m.vertVis);return`<div class="muted">${hz(m.obsTime)}</div><div><span class="dot ${esc(cat)}"></span>${esc(windStr(m.wdir,m.wspd,m.wgst).replace(' @ ','/').replace(' kt',''))} · ${esc(visFmt(m.visib)??'–')} SM · ${ceil!=null?ceil.toLocaleString('en-CA')+' ft':'no ceiling'} · ${fmtTemp(m.temp)}</div>`}).join('');
@@ -1272,7 +1279,7 @@ function routeSummary(B){const box=$('#rtSum');if(!box)return;const{ids,alt,crui
   const L=[met(ids[0],'Departure',dep),met(ids[ids.length-1],'Destination',arr)];if(alt)L.push(met(alt,'Alternate',arr));
   /* en route */
   {const by={};for(const {m}of enroute){const c=catM(m)||'?';(by[c]=by[c]||[]).push(m.icaoId)}
-    const bad=['LIFR','IFR','MVFR'].filter(c=>by[c]).map(c=>`${c} at ${by[c].slice(0,4).join(', ')}${by[c].length>4?' +'+(by[c].length-4):''}`);
+    const bad=['LIFR','IFR','MVFR'].filter(c=>by[c]).map(c=>`${c} at ${by[c].slice(0,4).map(esc).join(', ')}${by[c].length>4?' +'+(by[c].length-4):''}`);
     const hz=[...new Set(sig.map(x=>String(x.hazard||'SIGMET').toUpperCase()))];
     L.push(`<b>En route:</b> ${enroute.length?(bad.length?bad.join('; ')+'; the rest VFR.':`all ${enroute.length} reporting stations VFR.`):'no reporting stations in the corridor.'}${hz.length?` SIGMETs near the route: ${esc(hz.join(', '))}.`:' No SIGMETs near the route.'}`)}
   /* at cruise */
@@ -1641,11 +1648,14 @@ function initMore(){
 /* =====================================================================
    THEME + DASHBOARD
    ===================================================================== */
-function setTheme(t){t=t==='night'?'night':'day';document.documentElement.dataset.theme=t;LS.set('theme',t);
+/* the theme follows the device (prefers-color-scheme) until the pilot picks one with the button; that choice is remembered */
+const sysTheme=()=>{try{return matchMedia('(prefers-color-scheme: dark)').matches?'night':'day'}catch(e){return'day'}};
+function setTheme(t,save=true){t=t==='night'?'night':'day';document.documentElement.dataset.theme=t;if(save)LS.set('theme',t);
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='night'?'#101213':'#172B3A';
   const u=$('#themeBtn use');if(u)u.setAttribute('href',t==='night'?'#i-sun':'#i-moon');
   $$('[data-theme-pick]').forEach(b=>b.classList.toggle('on',b.dataset.themePick===t))}
-setTheme(LS.get('theme','day'));
+setTheme(LS.get('theme',null)||sysTheme(),false);
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(!LS.get('theme',null))setTheme(sysTheme(),false)})}catch(e){}
 $('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='night'?'day':'night');
 $$('[data-theme-pick]').forEach(b=>b.onclick=()=>setTheme(b.dataset.themePick));
 $('#brandHome').onclick=e=>{e.preventDefault();showSection('home')};
@@ -1868,6 +1878,25 @@ function cleanFlight(f){
   return o;
 }
 const dupKey=f=>[f.date,nk(f.fno),f.from,f.to,f.out||''].join('|');
+/* the same flight even if its times were corrected: date, registration, type and flight number (or, with no flight number, the airports) */
+const sameKey=f=>[f.date,nk(f.reg),nk(f.type),nk(f.fno)||(nk(f.from)+'>'+nk(f.to))].join('|');
+/* a corrected file: what an update would change, for the preview */
+const LG_DIFF=['from','to','out','in','block','pic','sic','night','fno','reg','type'];
+function flightDiff(f,c){return LG_DIFF.filter(k=>c[k]!=null&&String(c[k])!==String(f[k]??'')).map(k=>`${k} ${f[k]??'–'} → ${c[k]}`).join(', ')}
+function flightUpdate(f,c){for(const k of Object.keys(c))if(k!=='id'&&c[k]!=null&&c[k]!=='')f[k]=c[k]}
+/* split imported rows into: already logged (identical), corrections of a logged flight, and new flights.
+   Each logged flight matches at most one row, so identical same-day circuits in one file are all kept. */
+function lgMatch(rows,exactKey){
+  const byExact=new Map(),bySame=new Map(),claimed=new Set(),add=(m,k,f)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(f)};
+  for(const f of LG.flights){add(byExact,exactKey(f),f);add(bySame,sameKey(f),f)}
+  const nearKey=f=>[f.date,nk(f.type),nk(f.reg),nk(f.fno),Math.round((+f.block||0)*100)].join('|'),byNear=new Map();for(const f of LG.flights)add(byNear,nearKey(f),f);
+  const free=(m,k,ok=()=>true)=>(m.get(k)||[]).find(x=>!claimed.has(x.id)&&ok(x));
+  const done=new Set(),recs=[],upd=[];let dup=0;
+  rows.forEach((c,i)=>{const m=free(byExact,exactKey(c));if(m){claimed.add(m.id);done.add(i);dup++}});
+  rows.forEach((c,i)=>{if(done.has(i))return;
+    const m=free(bySame,sameKey(c))||free(byNear,nearKey(c),x=>x.from!==c.from||x.to!==c.to);
+    if(m){claimed.add(m.id);upd.push([m,c])}else recs.push(c)});
+  return{recs,upd,dup}}
 
 /* ---- sun / night ---- */
 function sunElev(lat,lon,ms){
@@ -2101,7 +2130,7 @@ function funStats(){
 const FUN_MSN={hours:'hours',flights:'flights',landings:'landings',airports:'airports'};
 /* the facts, most fun first; each {ic, big, line, sub} */
 function funFacts(S){const F=[],days=S.hrs/24,earth=S.km/40075,cov=S.legs?S.distLegs/S.legs:0;
-  const dh=d=>{const D=Math.floor(d),H=Math.round((d-D)*24);return`${funN(D)} day${D===1?'':'s'}${H?` ${H} h`:''}`};
+  const dh=d=>{let D=Math.floor(d),H=Math.round((d-D)*24);if(H>=24){D++;H=0}return`${funN(D)}\u00a0day${D===1?'':'s'}${H?` ${H}\u00a0h`:''}`};
   if(S.km>0)F.push({ic:'🌍',big:funN(earth,earth<10?1:0)+'×',line:`around the Earth`,sub:`${funN(S.km)} km flown${cov<.98?` (from ${Math.round(cov*100)}% of your legs with known airports)`:''}`});
   F.push({ic:'⏱️',big:dh(days),line:'in the cockpit, back to back',sub:`${fmtTot(S.hrs)} h total · ${(days/30.44).toFixed(1)} months without leaving the seat`});
   if(S.km>0)F.push({ic:'🌙',big:funN(S.km/384400,2),line:'trips to the Moon',sub:`${funN(S.km/768800,2)} there and back`});
@@ -2409,7 +2438,7 @@ async function lgImportFcv(fv,name){
   const box=$('#lgImp');box.innerHTML=`<div class="card"><h3>Flight Crew View import · ${esc(name)}</h3><div class="small muted" id="lgFvProg">Looking up airport time zones…</div></div>`;
   const flights=fv.legs.filter(l=>!l.dh),dhN=fv.legs.length-flights.length;
   const{missing}=await fcvResolve(flights,(i,n)=>{const e=$('#lgFvProg');if(e)e.textContent=`Looking up airport time zones… ${i}/${n}`});
-  const have=new Set(LG.flights.map(dupKey)),recs=[];let dup=0,noTz=0;
+  const rows=[];let noTz=0;
   const selfC=fv.self?flights.map(l=>l.crew.find(c=>c.name===fv.self)).filter(Boolean):[];
   for(const l of flights){
     if(!l.outMs){noTz++;continue}
@@ -2418,47 +2447,49 @@ async function lgImportFcv(fv,name){
     const o={date:new Date(l.outMs).toISOString().slice(0,10),fno:l.fno,reg:l.tail,type:l.type||lgTypeForReg(l.tail)||'',from:l.from,to:l.to,
       out:zhmPlain(l.outMs),in:l.inMs?zhmPlain(l.inMs):'',block:l.block!=null?l.block/60:null,pos,other:pilots.join('; '),remarks:'Flight Crew View'};
     if(o.block!=null){if(pos==='CA')o.pic=o.block;else if(pos==='FO')o.sic=o.block}
-    const c=cleanFlight(o);if(have.has(dupKey(c))){dup++;continue}have.add(dupKey(c));
+    const c=cleanFlight(o);
     try{const nr=await calcNight(c);if(nr.night)c.night=nr.night}catch(e){}
-    recs.push(c)}
-  LG.imp={recs,name};
+    rows.push(c)}
+  /* an airline leg appears once: drop repeats inside the export (overlapping date ranges), then match against the logbook */
+  const seenL=new Set(),uniq=rows.filter(c=>{const k=dupKey(c);if(seenL.has(k))return false;seenL.add(k);return true});
+  const{recs,upd,dup:dup0}=lgMatch(uniq,dupKey),dup=dup0+rows.length-uniq.length;
+  LG.imp={recs,upd,name};
   box.innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Flight Crew View import · ${esc(name)}</h3>
     <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} already in your logbook`:''}${dhN?` · ${dhN} deadheads skipped`:''}${noTz?` · ${noTz} skipped (unknown airport time zone)`:''}</div>
     <div class="small muted" style="margin-top:6px">Times converted from each airport's local time to UTC. ${fv.self?`You are <b>${esc(fv.self)}</b>: CA legs logged as PIC, FO legs as SIC; other pilots go in Other Pilot.`:'Your name could not be detected, so PIC/SIC is left blank.'} Night time is calculated; takeoffs and landings aren't in the export, so add those yourself.</div>
     ${missing.length?`<div class="small" style="margin-top:4px;color:var(--warn)">No time zone for: ${esc(missing.join(', '))}. Add them under Logbook airports, then import again.</div>`:''}
     ${recs.length?`<div class="small" style="margin-top:6px">First: ${esc(recs[0].date)} ${esc(recs[0].fno||'')} ${esc(recs[0].from)}→${esc(recs[0].to)} out ${esc(recs[0].out||'')}Z ${fmtDur(recs[0].block)}${recs[0].night?' · night '+fmtDur(recs[0].night):''}</div>`:''}
-    <div class="btnrow" style="margin-top:10px">${recs.length?`<button class="btn pri" id="lgImpGo">Import ${recs.length.toLocaleString('en-CA')} flights</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
-  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{LG.flights.push(...LG.imp.recs);lgSort();if(lgPersist())toast(`Imported ${LG.imp.recs.length} flights`);LG.imp=null;box.innerHTML='';lgRender()};
+    ${lgUpdHTML(upd)}
+    <div class="btnrow" style="margin-top:10px">${recs.length||upd.length?`<button class="btn pri" id="lgImpGo">${recs.length?`Import ${recs.length.toLocaleString('en-CA')} flights`:'Update flights'}</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>lgImpApply();
   $('#lgImpX').onclick=()=>{LG.imp=null;box.innerHTML=''}}
 const zhmPlain=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())};
+function lgUpdHTML(upd){if(!upd||!upd.length)return'';const[f,c]=upd[0];
+  return`<div style="margin-top:6px"><b>${upd.length.toLocaleString('en-CA')}</b> flight${upd.length>1?'s':''} you already have ${upd.length>1?'are':'is'} different in this file, e.g. ${esc(f.date)} ${esc(f.fno||'')} ${esc(f.from||'?')}→${esc(f.to||'?')}: ${esc(flightDiff(f,c)||'remarks')}.</div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="lgImpUpd" checked> Update ${upd.length>1?'them':'it'} from this file (values in the file replace the logbook's; anything the file leaves empty stays as it is)</label>`}
+function lgImpApply(){const I=LG.imp;if(!I)return;const doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
+  if(doUpd)for(const[f,c]of I.upd||[]){flightUpdate(f,c);nu++}
+  LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;$('#lgImp').innerHTML='';lgRender()}
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
   {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
   const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
   if(hi<0){toast('No "Date" column found in that file');return}
   const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
-  const impKey=f=>dupKey(f)+'|'+Math.round((+f.block||0)*100);const haveN=new Map();for(const f of LG.flights){const k=impKey(f);haveN.set(k,(haveN.get(k)||0)+1)} // each logged flight matches one row of the file
-  const recs=[],upd=[],claimed=new Set();let bad=0,dup=0;
-  const nearKey=f=>[f.date,nk(f.type),nk(f.reg),nk(f.fno),Math.round((+f.block||0)*100)].join('|');
-  const near=new Map();for(const f of LG.flights){const k=nearKey(f);if(!near.has(k))near.set(k,[]);near.get(k).push(f)}
-
-  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}{const k=impKey(c),n=haveN.get(k)||0;if(n>0){haveN.set(k,n-1);dup++;continue}}
-    /* same flight already logged (date, type, reg, flight no., block) but with different airports: offer to update it rather than add it twice */
-    const nk2=nearKey(c),cand=near.get(nk2);
-    const m=cand&&cand.find(x=>!claimed.has(x.id)&&(x.from!==c.from||x.to!==c.to));if(m){claimed.add(m.id);upd.push([m,c]);continue}
-    recs.push(c)} // only skip flights already in the logbook: two same-day circuits in one file are both real
+  const impKey=f=>dupKey(f)+'|'+Math.round((+f.block||0)*100);
+  const rowsC=[];let bad=0;
+  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}rowsC.push(c)}
+  /* identical rows are skipped; the same flight with corrected times or airports is offered as an update, not added twice */
+  const{recs,upd,dup}=lgMatch(rowsC,impKey);
   LG.imp={recs,upd,name};
   $('#lgImp').innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Import preview · ${esc(name)}</h3>
     <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} duplicates skipped`:''}${bad?` · ${bad} rows without a valid date skipped`:''}</div>
-    ${upd.length?`<div style="margin-top:6px"><b>${upd.length.toLocaleString('en-CA')}</b> flights you already have with different airports in this file, e.g. ${esc(upd[0][0].date)} ${esc(upd[0][0].from||'?')}→${esc(upd[0][0].to||'?')} becomes ${esc(upd[0][1].from||'?')}→${esc(upd[0][1].to||'?')}.</div>
-      <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="lgImpUpd" checked> Update their airports and remarks from this file (times and everything else stay as they are)</label>`:''}
+    ${lgUpdHTML(upd)}
     <div class="small muted" style="margin-top:6px">Matched columns: ${esc(mapped.map(k=>LK[k][1]).join(', '))}</div>
     ${skipped.length?`<div class="small muted" style="margin-top:4px">Ignored columns: ${esc(skipped.join(', '))}</div>`:''}
     ${recs.length?`<div class="small" style="margin-top:6px">First: ${esc(recs[0].date)} ${esc(recs[0].from||'')}→${esc(recs[0].to||'')} ${fmtDur(recs[0].block)}</div>`:''}
     <div class="btnrow" style="margin-top:10px">${recs.length||upd.length?`<button class="btn pri" id="lgImpGo">${recs.length?`Import ${recs.length.toLocaleString('en-CA')} flights`:'Update flights'}</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
-  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{const I=LG.imp,doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
-    if(doUpd)for(const[f,c]of I.upd){f.from=c.from;f.to=c.to;if(c.remarks!=null)f.remarks=c.remarks;else delete f.remarks;nu++}
-    LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;lgRender()};
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>lgImpApply();
   $('#lgImpX').onclick=()=>{LG.imp=null;$('#lgImp').innerHTML=''};
 }
 function lgRestore(text){
@@ -2631,10 +2662,10 @@ function windsAt(t,m,from,to){const out=[];
   if(m&&from-Date.now()<3*3600e3&&m.wdir!=null&&m.wdir!=='VRB'&&m.wspd!=null)out.push({wdir:+m.wdir,wspd:+m.wspd,wgst:m.wgst!=null?+m.wgst:null,lab:'METAR now'});
   return out}
 function rwyCheck(ap,winds,lim){
-  const ends=rwyIds(ap).flatMap(runwayEnds);if(!ends.length||!winds.length)return null;const varE=declOf(ap)||0,L=lim||{},lx=+L.xw||0,lt=L.tw===''||L.tw==null?null:+L.tw;
+  const ends=apEnds(ap);if(!ends.length||!winds.length)return null;const L=lim||{},lx=+L.xw||0,lt=L.tw===''||L.tw==null?null:+L.tw;
   let worst=null;
   for(const w of winds){let best=null;
-    for(const e of ends){const c=crosswind(w.wdir,w.wspd,w.wgst,e.hdg,varE),xw=Math.max(Math.abs(c.n.xw),c.g?Math.abs(c.g.xw):0),tw=Math.max(0,-c.n.hw,c.g?-c.g.hw:0);
+    for(const e of ends){const c=crosswind(w.wdir,w.wspd,w.wgst,e.hdgTrue,0),xw=Math.max(Math.abs(c.n.xw),c.g?Math.abs(c.g.xw):0),tw=Math.max(0,-c.n.hw,c.g?-c.g.hw:0);
       const score=(lx?Math.max(0,xw-lx):0)*100+(lt!=null?Math.max(0,tw-lt)*100:0)+tw*3+xw;if(!best||score<best.score)best={rwy:e.name,c,xw,tw,score,w}}
     if(!worst||best.score>worst.score)worst=best}
   worst.overXw=!!lx&&worst.xw>lx;worst.overTw=lt!=null&&worst.tw>lt;worst.lim={xw:lx||null,tw:lt};return worst}
@@ -3568,14 +3599,26 @@ function flicaFromPR(text){
     if(!ROBOT)await monthPages();
     if(!files.length&&!ROBOT)for(var i=0;i<starts.length&&fetches<MAX&&!ROBOT;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
     var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
-    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),months:months,tried:tried.slice(0,80),diag:files.length?[]:diag};
-    var json=JSON.stringify(payload),enc='';
-    try{var z=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());enc='z'+b64(z)}catch(e){enc='j'+b64(new TextEncoder().encode(json))}
-    enc=enc.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    /* troubleshooting parts (tried, diag) never carry FLICA's tokens, form field values, crew names or employee numbers:
+       addresses lose their token=/session values, every <input> value becomes its length, "LAST, FIRST" names and staff numbers are masked.
+       texts and months are the schedule itself (Go Fly reads legs and crew from them); Go Fly masks them too before saving a troubleshooting file. */
+    var SAFE=/^(ICSFormat|Schedule|BlockDate|formpost|GO|whosepage)$/i;
+    var red=function(t){return String(t==null?'':t)
+      .replace(/([?&;](?:token|session|sess|sid|key|auth|hash|sig)[^=&;\s]*=)[^&#'"\s<;]*/gi,'$1…')
+      .replace(/<input\b[^>]*>/gi,function(tag){return tag.replace(/\bvalue\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,function(m0,v){return'value="['+v.replace(/^["']|["']$/g,'').length+' chars]"'})})
+      .replace(/\b(CA|FO|RP|SO|FB|FC|FD|IO|OB|CPT|FA|FF|PU)((?:\s|&nbsp;|<[^>]*>)+)\d{1,7}\b/g,'$1$2####')
+      .replace(/\(\d{3,7}\)/g,'(####)').replace(/\d{5,}/g,function(n){return n.length===8&&/^20\d\d/.test(n)?n:'#####'})
+      .replace(/\b[A-Z][A-Za-z'\u2019-]+(?:[ -][A-Z][A-Za-z'\u2019-]+)*,(?:\s|&nbsp;)*[A-Z][A-Za-z'\u2019-]+(?:[ .][A-Z][A-Za-z'\u2019.-]*)?/g,'LAST, FIRST')};
+    var shape=function(q){var a=[];try{new URLSearchParams(String(q||'')).forEach(function(v,k){a.push(k+'='+(SAFE.test(k)?v:'['+v.length+']'))})}catch(e){}return a.join('&')};
+    var clean=function(o){var x={};Object.keys(o).forEach(function(k){var v=o[k];x[k]=k==='sent'?shape(v):typeof v==='string'?red(v):v});return x};
+    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12).map(function(x){return{u:red(x.u),t:x.t}}),months:months,tried:tried.slice(0,80).map(red),diag:files.length?[]:diag.map(clean)};
     say(files.length?'found '+files.length+' schedule file'+(files.length>1?'s':'')+'. Tap Send to import.':ROBOT?'FLICA wants its "I\'m not a robot" check. Open Schedules → a month here on FLICA, tick the box, then tap the bookmark again.':'no export file found, but Go Fly can try reading the schedule pages. Open Schedules → a month first if it fails.');
+    /* always the handshake: Go Fly opens, says it's ready, and gets the data by postMessage, which it accepts only from *.flica.net
+       (a link carrying the data could be made by any website, so Go Fly no longer reads one) */
     btn('Send to Go Fly ›',function(){
-      if(enc.length<1800000){window.open(GO+'/#flicadata='+enc,'_blank');return}
-      var w=window.open(GO+'/#flicarecv','_blank');window.addEventListener('message',function h(e){if(e.origin===GO&&e.data==='gofly-ready'&&e.source===w){w.postMessage(payload,GO);window.removeEventListener('message',h)}});
+      var w=window.open(GO+'/#flicarecv','_blank');if(!w){say('allow pop-ups for FLICA, then tap Send to Go Fly again.');return}
+      var sent=false,h=function(e){if(!sent&&e.source===w&&e.origin===GO&&e.data==='gofly-ready'){sent=true;w.postMessage(payload,GO);window.removeEventListener('message',h);say('sent to Go Fly. Check the Go Fly tab.')}};
+      window.addEventListener('message',h);
     },true);
     btn('Close',function(){box.remove()});
   })();
@@ -3649,6 +3692,14 @@ function flicaFromDetail(text,bd){
       trip.legs.push({date:d.toISOString().slice(0,10),from:normId(cp[1]),to:normId(cp[2]),dep,arr,fno,dh:dh||undefined,lt:true,src:'flica',trip:trip.code,title:trip.code});continue}
     if(/^Crew:?$/i.test(t)){let k=i+1;while(k+2<T.length&&POS.test(T[k])&&/^\d{1,7}$/.test(T[k+1])){const me=selfNo&&T[k+1]===selfNo;trip.crew.push(T[k]+' '+nm(T[k+2])+(me?' (you)':''));k+=3}i=k-1;continue}}
   flush();return out}
+/* troubleshooting file: the same masking as the bookmark (tokens, input values, staff numbers, "LAST, FIRST" names) */
+const flicaRedact=t=>String(t==null?'':t)
+  .replace(/([?&;](?:token|session|sess|sid|key|auth|hash|sig)[^=&;\s]*=)[^&#'"\s<;]*/gi,'$1…')
+  .replace(/<input\b[^>]*>/gi,tag=>tag.replace(/\bvalue\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,(m0,v)=>'value="['+v.replace(/^["']|["']$/g,'').length+' chars]"'))
+  .replace(/\b(CA|FO|RP|SO|FB|FC|FD|IO|OB|CPT|FA|FF|PU)((?:\s|&nbsp;|<[^>]*>)+)\d{1,7}\b/g,'$1$2####')
+  .replace(/\(\d{3,7}\)/g,'(####)').replace(/\d{5,}/g,n=>n.length===8&&/^20\d\d/.test(n)?n:'#####')
+  .replace(/\b[A-Z][A-Za-z'\u2019-]+(?:[ -][A-Z][A-Za-z'\u2019-]+)*,(?:\s|&nbsp;)*[A-Z][A-Za-z'\u2019-]+(?:[ .][A-Z][A-Za-z'\u2019.-]*)?/g,'LAST, FIRST');
+window.flicaRedact=flicaRedact;
 const b64buf=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u};
 async function flicaReceive(p){
   if(!p||p.v!==1||!/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||'')))return;
@@ -3673,7 +3724,7 @@ async function flicaReceive(p){
 }
 function flicaPendingHTML(){
   const P=SCH.pending;if(!P)return'';
-  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA pages it checked and their text, including FLICA's export page (your schedule, no password). Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
+  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA addresses the bookmark tried (tokens removed), the layout of FLICA's export and schedule pages (form field names and lengths, never their values) and the pages' text with crew names and employee numbers masked. It has no password, cookies or login tokens, but it does show your trips, dates and times. Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
   return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
     ${P.fromText?'<div class="small" style="color:var(--warn);margin-bottom:6px">Read from FLICA\'s page text rather than an export file. Check the legs before relying on them.</div>':''}
     ${P.months.map((x,i)=>`<label class="row" style="padding:6px 0;border-top:1px solid var(--line);gap:8px"><input type="checkbox" data-flm="${i}" ${x.pick?'checked':''} style="width:auto"><b style="min-width:92px">${esc(monName(x.m))}</b><span class="small muted">${x.legs} legs · ${x.n-x.legs} other</span><span class="small" style="margin-left:auto;color:${x.have?'var(--mut)':'var(--VFR)'}">${x.have?'update':'new'}</span></label>`).join('')}
@@ -3685,20 +3736,26 @@ function flicaPendingWire(){
   const P=SCH.pending;if(!P)return;
   $$('[data-flm]').forEach(c=>c.onchange=()=>{P.months[+c.dataset.flm].pick=c.checked});
   if($('#flDismiss'))$('#flDismiss').onclick=()=>{SCH.pending=null;schRender()};
-  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:P.raw.tried,diag:P.raw.diag||[],texts:P.raw.texts,files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');const R=flicaRedact,rt=x=>Array.isArray(x)?x.map(o=>o&&typeof o==='object'?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==='string'?R(v):v])):R(o)):[];
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:rt(P.raw.tried),diag:rt(P.raw.diag),texts:rt(P.raw.texts),files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
     let n=0;for(const m of pick){const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
     SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs`)};
 }
 /* receive from the bookmark: small schedules come in the link itself, big ones by message after Go Fly says it's ready */
+/* receive from the bookmark, only by postMessage from the FLICA tab that opened Go Fly (origin *.flica.net, source = opener).
+   Old bookmarks sent small schedules in the link itself (#flicadata=); any website could make such a link, so it is ignored now. */
 async function flicaInbound(){
   const h=location.hash;
   if(h.startsWith('#flicadata=')){history.replaceState(null,'',location.pathname+location.search);
-    try{const s=h.slice(11),kind=s[0],u=b64buf(s.slice(1));let json;
-      if(kind==='z'){json=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}else json=new TextDecoder().decode(u);
-      await flicaReceive(JSON.parse(json))}catch(e){toast('Could not read the FLICA data: '+e.message)}}
+    toast('Go Fly no longer reads FLICA data from a link. On FLICA, tap the Send to Go Fly bookmark again (if you use the long bookmark, copy it again from Schedule → FLICA → Bookmark setup).',9000)}
   else if(h==='#flicarecv'){history.replaceState(null,'',location.pathname+location.search);
-    if(window.opener){window.addEventListener('message',function on(e){if(!/^https:\/\/[a-z0-9-]+\.flica\.net$/.test(e.origin))return;window.removeEventListener('message',on);flicaReceive(e.data)});try{window.opener.postMessage('gofly-ready','*')}catch(e){}}
+    const op=window.opener;
+    if(op){let got=false,n=0,t=null;
+      const on=e=>{if(got||e.source!==op||!/^https:\/\/[a-z0-9-]+\.flica\.net$/.test(e.origin))return;got=true;clearInterval(t);window.removeEventListener('message',on);flicaReceive(e.data)};
+      window.addEventListener('message',on);
+      const ready=()=>{if(got||++n>15){clearInterval(t);if(!got)toast('No answer from FLICA. Tap the bookmark on FLICA again.');return}try{op.postMessage('gofly-ready','*')}catch(e){}};
+      ready();t=setInterval(ready,1000)}
     else toast('Lost the connection to FLICA. Tap the bookmark again.')}
 }
 function flicaWire(){
@@ -3780,6 +3837,10 @@ async function syncNow(manual){
   if(!ON_WEB||Y.busy)return;Y.busy=true;setDot('…');
   try{
     if(!Y.me){Y.me=await api('me');LS.set('isAdmin',!!Y.me.admin);window.heroApply&&heroApply();window.pilotsRender&&pilotsRender()}
+    /* whose data is on this device: never sync one pilot's local data into another pilot's account */
+    const cur=String(Y.me.email||'').trim().toLowerCase(),prev=String(LS.get('syncEmail','')||'').trim().toLowerCase();
+    if(!prev&&cur)LS.set('syncEmail',cur); // first sync since this check existed: the data here is taken to be this pilot's
+    else if(prev&&prev!==cur){Y.state='switch';Y.prev=prev;Y.err=`Signed in as ${cur}, but this device holds ${prev}'s data`;switchPrompt(false);return}
     let snap=snapGet();const first=!snap;
     if(first){const all=await api('sync?since=0');applyServer(all.records,true);LS.set('syncSince',all.now);snap=snapGet()||{}}
     const push=[],locals=localRecords(),seen={};
@@ -3819,6 +3880,7 @@ async function renderCard(){
   if(!ON_WEB){b.innerHTML='Sync and notifications work in the installed app at <b>go-fly.pages.dev</b>.';return}
   if(Y.state==='setup'){b.innerHTML='Sync is being set up (email sign-in not switched on yet).';return}
   if(Y.state==='signin'){b.innerHTML=`Your sign-in has expired. <button class="btn sm" onclick="location.reload()">Sign in again</button>`;return}
+  if(Y.state==='switch'){b.innerHTML=`<div style="color:var(--tx)">${esc(Y.err)}.</div><div class="small muted" style="margin-top:4px">Nothing syncs until you choose what to do with it.</div><button class="btn sm pri" style="margin-top:6px" onclick="GoSync.switchPrompt(true)">Choose…</button>`;return}
   if(Y.state==='pending'){b.innerHTML=`<div style="color:var(--tx)">${esc(Y.err)}</div><div class="small muted" style="margin-top:4px">Everything else works on this device in the meantime; your flights sync once you're approved.</div><button class="btn sm" style="margin-top:6px" onclick="GoSync.syncNow(true)">Check again</button>`;return}
   const ps=await pushState();let prefs=null,alerts=[];
   if(Y.state==='ok'){try{prefs=await api('alerts/prefs')}catch(e){}try{alerts=(await api('alerts?limit=5')).alerts||[]}catch(e){}}
@@ -3897,7 +3959,36 @@ if(ON_WEB){
   setInterval(()=>{if(!document.hidden&&LS.get('syncOn',true))syncNow(false)},180000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LS.get('syncOn',true))later()});
 }else{renderCard();famRender()}
-window.GoSync={syncNow,renderCard};
+/* ---------- another pilot signed in on this device ---------- */
+// per-pilot data and caches that are cleared when the device changes hands; device settings (theme, map style, layers, sound,
+// proxy, FLICA host and bookmark, the airport time-zone cache) are kept
+const PILOT_KEYS=['log','logbf','logset','logap','logbak','sched','checks','crew','favs','units','fcv','flicaMonths','isAdmin','heroOwn','faev','fabrief','brcache','xwlim','dutyset','rtroute','rtcruise','rtalt','syncSnap','syncSince','syncLastAt'];
+function deviceCopy(prev){const g=k=>LS.get(k,null);
+  const j={app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),pilot:prev,settings:g('logset')||{},bf:g('logbf')||[],airports:g('logap')||{},flights:g('log')||[],sched:g('sched')||[],checks:g('checks')||[],crew:g('crew')||[]};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:'application/json'}));a.download=`gofly-device-copy-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function switchClear(cur){for(const k of PILOT_KEYS){try{localStorage.removeItem('gfw_'+k)}catch(e){}}
+  if(LS.get('heroMode','')==='own'){try{localStorage.removeItem('gfw_heroMode')}catch(e){}}
+  LS.set('syncEmail',cur);location.reload()}
+function switchPrompt(force){
+  if(Y.state!=='switch'||$('#acctSwitch')||(Y.dismissed&&!force))return;
+  const cur=String(Y.me&&Y.me.email||'').toLowerCase(),prev=Y.prev||'';
+  const d=document.createElement('div');d.id='acctSwitch';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
+  d.style.cssText='position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  d.innerHTML=`<div class="card" style="max-width:480px;width:100%;margin:0;max-height:90vh;overflow:auto"><h3>Another pilot's data is on this device</h3>
+    <p style="margin-top:0">You're signed in as <b>${esc(cur)}</b>, but the logbook, schedule and checks on this device belong to <b>${esc(prev)}</b>. Nothing is synced until you choose.</p>
+    <p class="small">Clearing removes ${esc(prev)}'s data from this device only; what they already synced stays in their account. Changes they made here that haven't synced yet would be lost, so download a copy first if they might need it (it opens in Logbook → Import &amp; backup).</p>
+    <div class="btnrow" style="flex-wrap:wrap;gap:6px"><button class="btn sm" id="asCopy">Download ${esc(prev)}'s data first</button>
+      <button class="btn sm pri" id="asClear">Clear this device and load ${esc(cur)}'s data</button>
+      <button class="btn sm" id="asOut">Sign out</button><button class="btn sm" id="asLater">Not now</button></div>
+    <div class="small muted" style="margin-top:6px">"Not now" keeps sync paused on this device.</div></div>`;
+  document.body.appendChild(d);
+  let armed=false;
+  $('#asCopy').onclick=()=>deviceCopy(prev);
+  $('#asClear').onclick=e=>{if(!armed){armed=true;e.target.textContent=`Yes, clear ${prev}'s data from this device`;return}switchClear(cur)};
+  $('#asOut').onclick=()=>{location.href='/cdn-cgi/access/logout'};
+  $('#asLater').onclick=()=>{Y.dismissed=true;d.remove()};
+}
+window.GoSync={syncNow,renderCard,switchPrompt};
 })();
 </script>
 </body>

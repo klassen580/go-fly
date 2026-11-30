@@ -203,7 +203,9 @@ export async function onRequest(ctx) {
         if (email === ownerEmail(env)) return json({ error: 'The admin cannot be removed' }, 400);
         const famH = await pGet(env, email, 'familyKeyHash');
         const st = [env.DB.prepare('DELETE FROM pilots WHERE email=?').bind(email), env.DB.prepare('DELETE FROM p_push WHERE owner=?').bind(email)];
+        // the family link stops for good: its global mapping and the pilot's own record of it (a re-approved pilot starts with the link off)
         if (famH) st.push(env.DB.prepare('DELETE FROM kv WHERE k=?').bind('fam:' + famH));
+        st.push(env.DB.prepare('DELETE FROM p_kv WHERE owner=? AND k=?').bind(email, 'familyKeyHash'));
         if (p.purge) for (const t of ['p_records', 'p_alerts', 'p_kv']) st.push(env.DB.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(email));
         await env.DB.batch(st);
       } else return json({ error: 'Nothing to do' }, 400);
@@ -232,7 +234,14 @@ export async function onRequest(ctx) {
   if (path === 'push/subscribe' && m === 'POST') {
     const { sub, device } = await request.json();
     if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint)) return json({ error: 'No subscription' }, 400);
-    // a phone belongs to whoever subscribed it last (a shared device moves to the pilot now signed in)
+    // a phone belongs to whoever subscribed it last (a shared device moves to the pilot now signed in), but only the device
+    // itself can move it: it must send the same push keys (auth secret) that are stored, which knowing the endpoint URL doesn't give
+    const had = await env.DB.prepare('SELECT owner, sub FROM p_push WHERE endpoint=?').bind(sub.endpoint).first();
+    if (had && had.owner !== owner) {
+      let old = {}; try { old = JSON.parse(had.sub) || {}; } catch (e) { old = {}; }
+      const k = o => JSON.stringify([o && o.keys && o.keys.p256dh || '', o && o.keys && o.keys.auth || '']);
+      if (k(old) !== k(sub)) return json({ error: 'This device is subscribed by another pilot' }, 409);
+    }
     await env.DB.prepare('INSERT INTO p_push (endpoint, owner, sub, device, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET owner=excluded.owner, sub=excluded.sub, device=excluded.device')
       .bind(sub.endpoint, owner, JSON.stringify(sub), String(device || '').slice(0, 80), Date.now()).run();
     return json({ ok: true });
@@ -260,7 +269,9 @@ export async function onRequest(ctx) {
       await gSet(env, 'fam:' + h, owner);
       return json({ on: true, key });
     }
-    return json({ on: !!(await pGet(env, owner, 'familyKeyHash')) });
+    // on only while the key still maps back to this pilot (the family page checks the same thing)
+    const h = await pGet(env, owner, 'familyKeyHash');
+    return json({ on: !!h && (await gGet(env, 'fam:' + h)) === owner });
   }
   if (path === 'owner/family/preview') return json(await familyView(env, owner, Date.now(), { live: false }));
   if (path === 'atis/key') {

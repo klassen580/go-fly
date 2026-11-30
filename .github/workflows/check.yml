@@ -36,3 +36,15 @@ jobs:
         run: node tests/smoke.mjs
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
+      # the exact Leaflet bytes from npm, so the browser tests can check the pages' integrity hashes
+      - name: Fetch Leaflet 1.9.4 from npm
+        run: |
+          mkdir -p "$RUNNER_TEMP/leaflet" && cd "$RUNNER_TEMP/leaflet"
+          npm pack leaflet@1.9.4 --silent && tar xzf leaflet-1.9.4.tgz
+      - name: Browser regression tests
+        run: node tests/browser.mjs
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          LEAFLET_DIR: ${{ runner.temp }}/leaflet/package/dist
+      - name: Leaflet integrity hashes match what unpkg serves
+        run: node tests/check-sri.mjs

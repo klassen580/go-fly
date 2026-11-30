@@ -96,7 +96,11 @@ export async function runCheckFor(env, owner, nowMs = Date.now()) {
         if (!stage || days < -30) continue;
         const key = `chk:${c.id}:${c.expires}:${stage}`;
         if (await kvGet(env, key)) continue;
-        const when = days < 0 ? `expired ${-days} day${days < -1 ? 's' : ''} ago` : days === 0 ? 'expires today' : stage === '6m' ? 'expires in 6 months' : stage === '3m' ? 'expires in 3 months' : stage === '1m' ? 'expires in 1 month' : `expires in ${days} day${days > 1 ? 's' : ''}`;
+        // never overstate the time left: whole calendar months only when at least 2 are left (or exactly on a month mark), else days
+        let mo = 0; while (mo < 12 && monthsBefore(c.expires, mo + 1) >= today) mo++;
+        const exact = mo >= 1 && monthsBefore(c.expires, mo) === today;
+        const when = days < 0 ? `expired ${-days} day${days < -1 ? 's' : ''} ago` : days === 0 ? 'expires today'
+          : (mo >= 2 || exact) ? `expires in ${mo} month${mo > 1 ? 's' : ''}` : `expires in ${days} day${days > 1 ? 's' : ''}`;
         out.push({ id: key, title: `${c.name || 'Check'} ${when}`, body: `Expiry ${c.expires}.${c.notes ? ' ' + String(c.notes).slice(0, 120) : ''}`, url: '/' });
         await kvSet(env, key, nowMs);
       }
