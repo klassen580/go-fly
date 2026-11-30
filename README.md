@@ -19,4 +19,6 @@ Every push and pull request runs `.github/workflows/check.yml`:
 - **API auth unit tests**: `node --test tests/*.test.mjs` (Node 22+, no dependencies). Covers the Cloudflare Access JWT check (forged, expired, wrong audience/issuer/email, missing config), the cross-site write guard, the weather relay allowlist and the `/api/cron` key.
 - **Browser smoke test**: `node tests/smoke.mjs` serves the repo locally, opens `index.html` in headless Chromium with all third-party requests blocked, clicks through every tab and fails on JavaScript errors. Failed network requests are expected there (no sign-in, no feeds) and are ignored; everything else counts. Needs Playwright with Chromium (`npm install --prefix /tmp/pw playwright` then `NODE_PATH=/tmp/pw/node_modules node tests/smoke.mjs`, and `/tmp/pw/node_modules/.bin/playwright install chromium` once).
 
+The weather Worker is deployed by hand, so `.github/workflows/worker-live.yml` checks it separately: on Sundays and whenever `workers/gofly-wx.js` changes on `main`, `node tests/worker-live.mjs` calls the live Worker and fails if it allows or refuses different URLs than the code on `main`. A failure means the Worker needs redeploying.
+
 There is deliberately no `package.json` in the repo, so Cloudflare Pages has nothing to install or build.
