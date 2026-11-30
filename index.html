@@ -1802,12 +1802,13 @@ function lgInsights(){
 /* ---- flights list ---- */
 function lgFlights(){
   const v=$('#lgView');
-  if(!LG.flights.length){v.innerHTML=`<div class="card"><h3>Your logbook</h3><p style="margin-top:0">No flights yet. Tap <b>+</b> to log one, or go to <b>Import &amp; backup</b> to bring in a CSV from another logbook.</p><p class="small muted" style="margin-bottom:0">Entries are stored only in this browser on this device. Back up regularly.</p></div>`;return}
+  if(!LG.flights.length){v.innerHTML=`<div class="card"><h3>Your logbook</h3><p style="margin-top:0">No flights yet. <button class="btn sm pri" id="lgAddBtn">+ Add flight</button> to log one, or go to <b>Import &amp; backup</b> to bring in a CSV from another logbook.</p><p class="small muted" style="margin-bottom:0">Entries are stored only in this browser on this device. Back up regularly.</p></div>`;$('#lgAddBtn').onclick=()=>lgQuick();return}
   const years=[...new Set(LG.flights.map(f=>(f.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
   const q=LG.q.toUpperCase();
   const list=LG.flights.filter(f=>(LG.year==='all'||(f.date||'').startsWith(LG.year))&&(!q||[f.fno,f.from,f.to,f.type,f.reg,f.other,f.remarks,f.pos].join(' ').toUpperCase().includes(q)));
   const t=sumF(list);
-  let h=`<div class="row" style="margin-bottom:6px"><input id="lgQ" type="search" placeholder="Search flight, airport, type, reg, name…" value="${esc(LG.q)}"><select id="lgYear" style="width:auto">${['all',...years].map(y=>`<option value="${esc(y)}" ${LG.year===y?'selected':''}>${y==='all'?'All years':esc(y)}</option>`).join('')}</select></div>`;
+  let h=`<div class="btnrow" style="margin-bottom:8px"><button class="btn pri" id="lgAddBtn" style="flex:1">+ Add flight</button></div>`;
+  h+=`<div class="row" style="margin-bottom:6px"><input id="lgQ" type="search" placeholder="Search flight, airport, type, reg, name…" value="${esc(LG.q)}"><select id="lgYear" style="width:auto">${['all',...years].map(y=>`<option value="${esc(y)}" ${LG.year===y?'selected':''}>${y==='all'?'All years':esc(y)}</option>`).join('')}</select></div>`;
   h+=`<div class="small muted" style="margin:0 2px 4px">${list.length.toLocaleString('en-CA')} flights · ${fmtTot(t.total)} h${LG.q||LG.year!=='all'?' (filtered)':''}</div>`;
   let mon='',shown=0;
   for(const f of list){if(shown>=LG.limit)break;shown++;
@@ -1823,6 +1824,7 @@ function lgFlights(){
   $('#lgYear').onchange=e=>{LG.year=e.target.value;LG.limit=150;lgFlights()};
   if($('#lgMore'))$('#lgMore').onclick=()=>{LG.limit+=300;lgFlights()};
   $$('#lgView .lgr').forEach(r=>r.onclick=()=>lgOpen(r.dataset.id));
+  if($('#lgAddBtn'))$('#lgAddBtn').onclick=()=>lgQuick();
 }
 
 /* ---- entry form ---- */
@@ -1911,8 +1913,65 @@ function lgFormRender(){
   if($('#lfDel'))$('#lfDel').onclick=e=>{if(LG.armed!=='del'){LG.armed='del';e.target.textContent='Tap again to delete';setTimeout(()=>{LG.armed=null;if(e.target.isConnected)e.target.textContent='Delete flight'},3000);return}
     LG.armed=null;LG.flights=LG.flights.filter(x=>x.id!==F.id);lgPersist();toast('Flight deleted');lgClose();lgRender()};
 }
+
+/* ---- quick add: one short screen for a single flight; "All fields" hands over to the full form ---- */
+let LGQ=null;
+function lgRecentAc(){const out=[],seen=new Set();for(const f of LG.flights){if(!f.type&&!f.reg)continue;const k=(f.type||'')+'|'+(f.reg||'');if(seen.has(k))continue;seen.add(k);out.push({type:f.type||'',reg:f.reg||''});if(out.length>=4)break}return out}
+function lgQuick(keep){
+  const last=LG.flights[0]||{},role=['pic','sic','picus','dual'].find(k=>last[k])||'';
+  LGQ={f:Object.assign({date:todayUTC(),fno:'',from:last.to||'',to:'',type:last.type||'',reg:last.reg||'',pos:last.pos||'',other:'',block:'',remarks:'',_role:role,_pf:''},keep||{}),armed:false};
+  lgQuickRender();$('#lgForm').classList.remove('hidden');$('#lgForm').scrollTop=0;
+  setTimeout(()=>{const i=$(LGQ&&LGQ.f.from?'#lq_to':'#lq_from');if(i)i.focus()},60);
+}
+function lgQuickRender(){
+  const F=LGQ.f,ac=lgRecentAc();
+  const inp=(k,lab,ph='',extra='')=>`<div><label for="lq_${k}">${lab}</label><input id="lq_${k}" data-q="${k}" value="${esc(F[k]||'')}" placeholder="${esc(ph)}" autocomplete="off" ${extra}></div>`;
+  const cap='autocapitalize="characters"';
+  $('#lgForm').innerHTML=`
+  <div class="row" style="margin-bottom:10px"><button class="btn" id="lqCancel">Cancel</button><div style="flex:1;text-align:center;font-weight:700">Add flight</div><button class="btn pri" id="lqSave">Save</button></div>
+  <div class="card"><div class="fg">
+    ${inp('date','Date (UTC)','','type="date"')}${inp('fno','Flight no.','WS123',cap)}
+    ${inp('from','From','CYYC',cap+' list="dl_ap"')}${inp('to','To','CYEG',cap+' list="dl_ap"')}
+    ${inp('block','Block time','2:18 or 2.3','inputmode="decimal"')}${inp('other','Other pilot','Name','list="dl_other"')}
+  </div></div>
+  <div class="card"><h3>Aircraft</h3>
+    ${ac.length?`<div class="seg" style="flex-wrap:wrap;margin-bottom:8px">${ac.map((a,i)=>`<button class="chipb ${a.type===F.type&&a.reg===F.reg?'on':''}" data-ac="${i}">${esc([a.type,a.reg].filter(Boolean).join(' · '))}</button>`).join('')}</div>`:''}
+    <div class="fg">${inp('type','Type','B38M',cap+' list="dl_type"')}${inp('reg','Registration','C-FXXX',cap+' list="dl_reg"')}</div></div>
+  <div class="card"><h3>Your role</h3>
+    <div class="seg" style="flex-wrap:wrap">${[['pic','PIC'],['sic','SIC'],['picus','PICUS'],['dual','Dual']].map(([k,n])=>`<button class="chipb ${F._role===k?'on':''}" data-qrole="${k}">${n}</button>`).join('')}</div>
+    <div class="fg" style="margin-top:8px">${inp('pos','Crew position','CA / FO',cap+' list="dl_pos"')}</div>
+    <h3 style="margin-top:12px">Pilot flying</h3><div class="small muted" style="margin:-4px 0 6px">Logs 1 takeoff and 1 landing</div>
+    <div class="seg" style="flex-wrap:wrap">${[['','No'],['day','Day'],['night','Night']].map(([k,n])=>`<button class="chipb ${F._pf===k?'on':''}" data-qpf="${k}">${n}</button>`).join('')}</div></div>
+  <div class="card"><div><label for="lq_remarks">Remarks</label><input id="lq_remarks" data-q="remarks" value="${esc(F.remarks||'')}" autocomplete="off"></div></div>
+  <div id="lqWarn"></div>
+  <div class="btnrow"><button class="btn pri" id="lqAgain" style="flex:1">Save &amp; add another</button><button class="btn" id="lqMore" style="flex:1">All fields…</button></div>
+  <div class="small muted" style="margin-top:8px">Out/off/on/in times, night, instrument time and approaches are under <b>All fields</b>.</div>
+  ${lgDatalists()}`;
+  const read=()=>{$$('#lgForm [data-q]').forEach(i=>{F[i.dataset.q]=i.value})};
+  $$('#lgForm [data-q]').forEach(i=>{i.addEventListener('input',()=>{F[i.dataset.q]=i.value;LGQ.armed=false;$('#lqWarn').innerHTML=''});
+    if(['fno','from','to','type','reg','pos'].includes(i.dataset.q))i.addEventListener('change',()=>{i.value=i.value.trim().toUpperCase();F[i.dataset.q]=i.value;
+      if(i.dataset.q==='reg'){const t=lgTypeForReg(i.value),ti=$('#lq_type');if(t&&ti&&ti.value!==t){ti.value=t;F.type=t;toast(i.value+' → '+t)}}})});
+  $$('#lgForm [data-ac]').forEach(b=>b.onclick=()=>{read();const a=ac[+b.dataset.ac];F.type=a.type;F.reg=a.reg;lgQuickRender()});
+  $$('#lgForm [data-qrole]').forEach(b=>b.onclick=()=>{read();F._role=F._role===b.dataset.qrole?'':b.dataset.qrole;lgQuickRender()});
+  $$('#lgForm [data-qpf]').forEach(b=>b.onclick=()=>{read();F._pf=b.dataset.qpf;lgQuickRender()});
+  const build=()=>{read();const o={date:F.date,fno:F.fno,from:F.from,to:F.to,type:F.type,reg:F.reg,pos:F.pos,other:F.other,block:F.block,remarks:F.remarks};
+    const c=cleanFlight(o);if(c.block&&F._role)c[F._role]=c.block;
+    if(F._pf==='day'){c.toDay=1;c.ldDay=1}else if(F._pf==='night'){c.toNight=1;c.ldNight=1}
+    return c};
+  const save=(again)=>{const c=build();
+    if(!c.date){toast('Date is required');return}
+    if(!c.block){toast('Enter the block time, like 2:18');$('#lq_block').focus();return}
+    if(!LGQ.armed&&LG.flights.some(x=>dupKey(x)===dupKey(c))){LGQ.armed=true;$('#lqWarn').innerHTML=`<div class="card" style="border-color:var(--warn)">You already have ${esc(c.date)} ${esc(c.fno||'')} ${esc(c.from||'')}→${esc(c.to||'')} in your logbook. Tap Save again to add it anyway.</div>`;return}
+    LG.flights.push(c);lgSort();if(!lgPersist())return;toast(`Saved ${c.from||''}→${c.to||''} ${fmtDur(c.block)} h`);
+    if(again)lgQuick({date:F.date,from:c.to||'',type:F.type,reg:F.reg,pos:F.pos,other:F.other,_role:F._role,_pf:''});
+    else{lgClose();lgRender()}};
+  $('#lqSave').onclick=()=>save(false);$('#lqAgain').onclick=()=>save(true);
+  $('#lqCancel').onclick=()=>{LGQ=null;lgClose()};
+  $('#lqMore').onclick=()=>{const c=build();const f={...c,date:c.date||F.date,_role:F._role};
+    LGQ=null;LGF={f,isNew:true,auto:new Set(['air'].concat(c.block?[]:['block'])),typeAuto:false};lgFormRender();$('#lgForm').scrollTop=0};
+}
 function lgClose(){$('#lgForm').classList.add('hidden');LGF=null}
-$('#lgFab').onclick=()=>lgOpen(null);
+$('#lgFab').onclick=()=>lgQuick();
 /* called after sync replaced this device's saved logbook data */
 window.lgReload=()=>{LG.flights=LS.get('log',[]);LG.bf=LS.get('logbf',[]);Object.assign(LG.set,LS.get('logset',{}));lgSort();if(!LGF&&$('#tab-log').classList.contains('active'))lgRender()};
 
