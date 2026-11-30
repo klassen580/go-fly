@@ -771,7 +771,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.4';
+const APP_VER='2.5';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3339,11 +3339,33 @@ function flicaFromPR(text){
     return out.filter(function(v,i,a){return a.indexOf(v)===i})}
   async function get(u){if(seen[u]||fetches>=MAX)return null;seen[u]=1;fetches++;tried.push(u.replace(origin,''));
     try{var r=await fetch(u,{credentials:'include'});if(!r.ok)return null;var b=new Uint8Array(await r.arrayBuffer());return{b:b,ct:r.headers.get('content-type')||'',cd:r.headers.get('content-disposition')||''}}catch(e){return null}}
+  /* FLICA's export page is a form ("Choose Format" + Continue). Ask it for vCalendar v2.0 (.ICS), or v1.0 (.VCS) if that's all
+     there is. Only on export pages, only forms with a calendar-format list; it fills in nothing else and never sends other forms. */
+  async function exportForms(doc,u){
+    if(!/export/i.test(u))return;var fms=doc.querySelectorAll('form');
+    for(var i=0;i<fms.length&&fetches<MAX;i++){var fm=fms[i],sel=null,opt=null,rank=9;
+      var sels=fm.querySelectorAll('select');
+      for(var j=0;j<sels.length;j++)for(var k=0;k<sels[j].options.length;k++){var o=sels[j].options[k],t=o.textContent+' '+o.value,r=/v2\.0|\.ics\b|\bics\b/i.test(t)?0:/v1\.0|\.vcs\b|\bvcs\b/i.test(t)?1:9;if(r<rank){rank=r;sel=sels[j];opt=o}}
+      if(!sel)continue;
+      var act=abs(fm.getAttribute('action')||u,u);if(!act||bad(act)||!/export/i.test(act+' '+u))continue;
+      var q=new URLSearchParams(),els=fm.querySelectorAll('input,select,textarea'),sub=false;
+      for(var e=0;e<els.length;e++){var el=els[e],ty=(el.getAttribute('type')||'').toLowerCase(),nm=el.getAttribute('name');if(!nm||el.disabled)continue;
+        if(ty==='submit'||ty==='image'){if(!sub){sub=true;q.append(nm,el.getAttribute('value')||'')}continue}
+        if(ty==='button'||ty==='reset'||ty==='file')continue;if((ty==='checkbox'||ty==='radio')&&!el.checked)continue;
+        if(el===sel)q.append(nm,opt.value);else if(el.tagName==='SELECT'){var so=el.options[el.selectedIndex];if(so)q.append(nm,so.value)}else q.append(nm,el.value||'')}
+      var post=/post/i.test(fm.getAttribute('method')||''),key=act+'#'+q.toString();if(seen[key])continue;seen[key]=1;fetches++;tried.push('form '+act.replace(origin,'')+' '+(opt.textContent||'').trim());
+      say('asking FLICA for the '+(rank?'.VCS':'.ICS')+' file…');
+      try{var r=await fetch(post?act:act+(act.indexOf('?')<0?'?':'&')+q.toString(),post?{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q.toString()}:{credentials:'include'});
+        if(!r.ok)continue;var b=new Uint8Array(await r.arrayBuffer());
+        if(isFile(b,r.headers.get('content-type')||'')){var f=fp(b);if(!files.some(function(x){return x.fp===f}))files.push({name:((r.headers.get('content-disposition')||'').match(/filename\*?=["']?([^"';]+)/i)||[])[1]||'schedule.ics',b64:b64(b),fp:f,via:'export form'})}
+        else{var d2=new DOMParser().parseFromString(new TextDecoder().decode(b),'text/html');var ls2=linksIn(d2,act);for(var m=0;m<ls2.length&&fetches<MAX;m++)await visit(ls2[m].u,3,ls2[m].t)}}catch(x){}}
+  }
   async function visit(u,depth,label){
     var r=await get(u);if(!r)return;
     if(isFile(r.b,r.ct)){var f=fp(r.b);if(!files.some(function(x){return x.fp===f})){var nm=(r.cd.match(/filename\*?=["']?([^"';]+)/i)||[])[1]||u.split('?')[0].split('/').pop()||'flica';files.push({name:nm,b64:b64(r.b),fp:f,via:label||''})}return}
     var html=new TextDecoder().decode(r.b),doc=new DOMParser().parseFromString(html,'text/html');
     var txt=(doc.body&&doc.body.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();if(txt&&/\d{3,4}/.test(txt))texts.push({u:u.replace(origin,''),t:txt.slice(0,60000)});
+    await exportForms(doc,u);
     if(depth>=3)return;
     var ls=linksIn(doc,u);
     for(var i=0;i<ls.length;i++){var l=ls[i];var vs=FILE.test(l.u+' '+l.t)?monthVariants(l.u):[l.u];for(var j=0;j<vs.length;j++){say('checking '+(l.t&&l.t!=='frame'?l.t:'FLICA')+'…');await visit(vs[j],l.frame?depth:depth+1,l.t)}}
