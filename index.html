@@ -388,6 +388,9 @@ body.noscroll{overflow:hidden}
 .fa-sec ul{margin:6px 0 0;padding-left:18px}.fa-sec li{margin:3px 0;font-size:14px}.fa-sec li.fa-auto::marker{color:var(--brass)}.fa-sec li.fa-auto{color:var(--ink,inherit)}
 .fa-ev{margin-top:12px;padding:10px;border:1px solid var(--rule);border-left:4px solid var(--brass);border-radius:var(--r-sm)}
 .xw-bad{color:var(--IFR)}
+.tb-night{filter:brightness(1.8) contrast(1.15) sepia(.25) hue-rotate(180deg) saturate(1.5)}
+.tb-sat{filter:brightness(.8) saturate(.85)}
+select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 </style>
 </head>
 <body>
@@ -637,6 +640,41 @@ function densAlt(elevM,qnh,tC){if(elevM==null||qnh==null||tC==null)return null;c
 function sunEvents(lat,lon,zen,when){const r=Math.PI/180,jd=(when||new Date()).getTime()/86400000+2440587.5;const n=Math.round(jd+lon/360-2451545.0);const Js=n-lon/360;const M=(357.5291+0.98560028*Js)%360;const C=1.9148*Math.sin(M*r)+0.02*Math.sin(2*M*r)+0.0003*Math.sin(3*M*r);const lam=(M+C+180+102.9372)%360;const Jt=2451545.0+Js+0.0053*Math.sin(M*r)-0.0069*Math.sin(2*lam*r);const dec=Math.asin(Math.sin(lam*r)*Math.sin(23.4397*r));const cw=(Math.cos(zen*r)-Math.sin(lat*r)*Math.sin(dec))/(Math.cos(lat*r)*Math.cos(dec));if(cw>1)return{polar:'night'};if(cw<-1)return{polar:'day'};const w=Math.acos(cw)/r/360;const toD=J=>new Date((J-2440587.5)*86400000);return{rise:toD(Jt-w),set:toD(Jt+w),noon:toD(Jt)}}
 function runwayEnds(id){return String(id).split('/').map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/^(\d{1,2})([LRC]?)$/);return m?{name:x,hdg:parseInt(m[1],10)*10}:null}).filter(Boolean)}
 function crosswind(windTrue,spd,gst,hdgMag,varE){const hdgTrue=hdgMag+(varE||0);let d=((windTrue-hdgTrue)%360+540)%360-180;const r=Math.PI/180;const f=v=>({hw:Math.round(v*Math.cos(d*r)),xw:Math.round(v*Math.sin(d*r))});return{n:f(spd),g:gst?f(gst):null}}
+
+
+/* ---------- space weather (NOAA SWPC) ---------- */
+const SWPC='https://services.swpc.noaa.gov/products/';
+const SW_TXT={
+  R:['','Minor HF degradation on the sunlit side.','Limited HF blackouts on the sunlit side for tens of minutes.','Wide HF blackout on the sunlit side for about an hour; low-frequency nav signals degraded.','HF blackout on most of the sunlit side for 1–2 hours.','Complete HF blackout on the sunlit side for hours.'],
+  S:['','Minor: small effect on HF in polar regions.','Elevated radiation for crew and passengers on high-latitude, high-altitude flights; polar HF degraded.','Radiation hazard on polar routes at altitude; polar HF degraded or out. Check company polar procedures.','Severe radiation storm: polar HF blackout, high dose at altitude on polar routes.','Extreme radiation storm: polar routes not advisable.'],
+  G:['','Weak HF fades at high latitude; aurora in northern Canada.','HF fades at higher latitudes; aurora possible over Alberta.','GPS/GNSS errors possible, intermittent HF; aurora well south.','GNSS degraded for hours, HF sporadic; widespread aurora.','GNSS degraded for days, HF out at high latitude.']};
+const SW_NAME={R:'Radio blackout',S:'Radiation storm',G:'Geomagnetic storm'};
+async function spaceWx(){
+  return cached('swx',15*60000,async()=>{
+    const[sc,kp]=await Promise.all([routed(SWPC+'noaa-scales.json',15*60000,'swx'),routed(SWPC+'noaa-planetary-k-index-forecast.json',15*60000,'swx').catch(()=>null)]);
+    const lv=x=>Math.max(0,Math.min(5,parseInt(x&&x.Scale,10)||0));
+    const now=sc['0']||{},past=sc['-1']||{},fc=[1,2,3].map(i=>sc[String(i)]).filter(Boolean);
+    const out={at:Date.now(),now:{R:lv(now.R),S:lv(now.S),G:lv(now.G)},past:{R:lv(past.R),S:lv(past.S),G:lv(past.G)},
+      fc:fc.map(d=>({date:d.DateStamp,G:lv(d.G),rMinor:+(d.R&&d.R.MinorProb)||0,rMajor:+(d.R&&d.R.MajorProb)||0,s:+(d.S&&d.S.Prob)||0})),kp:null,kpMax:null};
+    if(Array.isArray(kp)){const rows=Array.isArray(kp[0])?kp.slice(1).map(r=>({t:r[0],kp:+r[1],k:r[2]})):kp.map(r=>({t:r.time_tag,kp:+r.kp,k:r.observed}));
+      const tms=r=>Date.parse(String(r.t).replace(' ','T')+(/Z|[+-]\d\d:?\d\d$/.test(r.t)?'':'Z'));const n=Date.now();
+      const obs=rows.filter(r=>tms(r)<=n).pop(),nxt=rows.filter(r=>{const t=tms(r);return t>n-3*3600e3&&t<n+24*3600e3});
+      out.kp=obs?obs.kp:null;out.kpMax=nxt.length?Math.max(...nxt.map(r=>r.kp)):null}
+    return out})}
+window.spaceWx=spaceWx;
+function auroraLine(k){if(k==null)return'';return k>=6?'Aurora likely overhead across Alberta at night.':k>=4?'Aurora likely visible to the north at night over Alberta.':k>=3?'Aurora possible low to the north at night from Alberta.':'Aurora unlikely this far south.'}
+window.spaceItems=function(w){if(!w)return[];const it=[];
+  for(const k of['R','S','G']){const v=Math.max(w.now[k],k==='G'&&w.fc[0]?w.fc[0].G:0);if(v>=(k==='S'?1:k==='R'?2:2))it.push({lvl:v>=3||(k==='S'&&v>=2)?'bad':'warn',txt:`Space weather ${k}${v} (${SW_NAME[k]}${v>w.now[k]?', forecast next 24 h':''}): ${SW_TXT[k][v]}`})}
+  return it};
+function spaceCardHTML(w){
+  if(!w)return'<div class="small muted">Space weather unavailable right now.</div>';
+  const chip=(k,v)=>`<span class="chip ${v>=3?'IFR':v>=1?'MVFR':'VFR'}" title="${esc(SW_NAME[k])}">${k}${v}</span>`;
+  const f1=w.fc[0];const lines=['R','S','G'].filter(k=>w.now[k]>=1).map(k=>`<div class="small" style="margin-top:4px"><b>${esc(SW_NAME[k])} ${k}${w.now[k]}:</b> ${esc(SW_TXT[k][w.now[k]])}</div>`).join('');
+  return`<div class="row" style="gap:6px;flex-wrap:wrap">${chip('R',w.now.R)}${chip('S',w.now.S)}${chip('G',w.now.G)}${w.kp!=null?`<span class="small muted">Kp ${w.kp.toFixed(1)} now${w.kpMax!=null?`, up to ${w.kpMax.toFixed(1)} next 24 h`:''}</span>`:''}</div>
+    ${lines||'<div class="small muted" style="margin-top:4px">No radio, radiation or geomagnetic storms now.</div>'}
+    ${f1?`<div class="small muted" style="margin-top:4px">Next 24 h: radio blackout chance ${f1.rMinor}% minor / ${f1.rMajor}% major, radiation storm ${f1.s}%, geomagnetic G${f1.G}.</div>`:''}
+    <div class="small" style="margin-top:4px">${esc(auroraLine(w.kpMax??w.kp))}</div>
+    <div class="small muted" style="margin-top:4px">Source: NOAA Space Weather Prediction Center. R = HF radio, S = radiation, G = geomagnetic (GPS, HF, aurora).</div>`}
 
 /* ---------- networking ---------- */
 const AW='https://aviationweather.gov/api/data/';
@@ -1132,15 +1170,23 @@ function openStation(id){showTab('wx');loadStation(id)}
    MAPS (shared)
    ===================================================================== */
 const ESRI='https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/';
-const BASES={dark:[ESRI+'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},ESRI+'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'],street:['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}]};
+const ESRI0='https://services.arcgisonline.com/ArcGIS/rest/services/',EATT='Tiles © Esri — Esri, HERE, Garmin, USGS, © OpenStreetMap contributors';
+const PLACES=ESRI0+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+/* [tiles, options, labels overlay, label opacity] */
+const BASES={
+  dark:[ESRI+'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,className:'tb-night',attribution:EATT},PLACES,1],
+  topo:[ESRI0+'World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:EATT}],
+  sat:[ESRI0+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,className:'tb-sat',attribution:'Imagery © Esri, Maxar, Earthstar Geographics'},PLACES,1],
+  street:['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}]};
+const BASE_NAMES={dark:'Night',topo:'Topo',sat:'Satellite',street:'Street'};
 const maps=[];
 function mkMap(el){
   if(typeof L==='undefined'){$('#'+el).innerHTML='<div style="padding:30px" class="muted">Map library failed to load (needs internet).</div>';return null}
   const c=S.loc?[S.loc.lat,S.loc.lon]:[53,-114.5],z=S.loc?8:6;
-  const map=L.map(el,{zoomControl:false,preferCanvas:true}).setView(c,z);map.createPane('sat').style.zIndex=340;map.createPane('radar').style.zIndex=350;map.createPane('wxdots').style.zIndex=450;
+  const map=L.map(el,{zoomControl:false,preferCanvas:true}).setView(c,z);map.createPane('sat').style.zIndex=340;map.createPane('radar').style.zIndex=350;map.createPane('wxdots').style.zIndex=450;const lp=map.createPane('labels');lp.style.zIndex=440;lp.style.pointerEvents='none';
   setBase(map);maps.push(map);return map;
 }
-function setBase(map){if(map._base)map.removeLayer(map._base);if(map._ref){map.removeLayer(map._ref);map._ref=null}const b=BASES[S.base]||BASES.dark;map._base=L.tileLayer(b[0],b[1]).addTo(map);map._base.setZIndex(1);if(b[2]){map._ref=L.tileLayer(b[2],{maxZoom:16,pane:'overlayPane',opacity:.85}).addTo(map);map._ref.setZIndex(2)}}
+function setBase(map){if(map._base)map.removeLayer(map._base);if(map._ref){map.removeLayer(map._ref);map._ref=null}const b=BASES[S.base]||BASES.dark;map._base=L.tileLayer(b[0],b[1]).addTo(map);map._base.setZIndex(1);if(b[2]){map._ref=L.tileLayer(b[2],{maxZoom:b[1].maxZoom,pane:'labels',opacity:b[3]??.85}).addTo(map)}}
 let meMarkers=[];
 function drawMe(){if(typeof L==='undefined'||!S.loc)return;meMarkers.forEach(m=>m.remove());meMarkers=[];maps.forEach(map=>{meMarkers.push(L.circleMarker([S.loc.lat,S.loc.lon],{radius:7,color:'#fff',weight:2,fillColor:'#4cc3ff',fillOpacity:1,interactive:false}).addTo(map))})}
 async function goMe(map){try{const l=await locate();map.setView([l.lat,l.lon],Math.max(map.getZoom(),9))}catch(e){toast(e.message)}}
@@ -1154,9 +1200,9 @@ function initMap(){
   M.metarG=L.layerGroup().addTo(map);M.sigG=L.layerGroup().addTo(map);M.pirG=L.layerGroup().addTo(map);
   map.attributionControl.addAttribution('<a href="https://www.rainviewer.com" target="_blank">Weather data by RainViewer</a> · ECCC');
   drawMe();
-  $('#layerChips').innerHTML=LAYER_DEFS.map(([k,n])=>`<button class="chipb ${S.layers[k]?'on':''}" data-k="${k}">${n}</button>`).join('')+`<button class="chipb" id="baseTog">${S.base==='dark'?'Street':'Dark'}</button>`;
+  $('#layerChips').innerHTML=LAYER_DEFS.map(([k,n])=>`<button class="chipb ${S.layers[k]?'on':''}" data-k="${k}">${n}</button>`).join('')+`<select class="chipb" id="baseTog" aria-label="Map style">${Object.entries(BASE_NAMES).map(([k,n])=>`<option value="${k}" ${S.base===k?'selected':''}>Map: ${n}</option>`).join('')}</select>`;
   $$('#layerChips [data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;S.layers[k]=!S.layers[k];LS.set('layers',S.layers);b.classList.toggle('on',S.layers[k]);applyLayers()});
-  $('#baseTog').onclick=e=>{S.base=S.base==='dark'?'street':'dark';LS.set('base',S.base);maps.forEach(setBase);e.target.textContent=S.base==='dark'?'Street':'Dark'};
+  $('#baseTog').onchange=e=>{S.base=e.target.value;LS.set('base',S.base);maps.forEach(setBase)};
   $('#mapLoc').onclick=()=>goMe(map);
   $('#rPlay').onclick=()=>{M.play=!M.play;$('#rPlay').textContent=M.play?'⏸':'▶';M.play?radarLoop():clearTimeout(M.timer)};
   $('#rSlider').oninput=e=>{M.play=false;$('#rPlay').textContent='▶';clearTimeout(M.timer);showFrame(+e.target.value)};
@@ -1317,7 +1363,7 @@ function initCharts(){
 function setChart(){$('#cfImg').src=`https://aviationweather.gov/data/products/fax/F${CF.t}_canfa_${CF.prod}_${CF.reg}.gif?t=${Math.floor(Date.now()/600000)}`}
 
 const WORKER=String.raw`// Go Fly Wx proxy: fetches aviation data that browsers can't get directly.
-const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$)/;
+const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|services\.swpc\.noaa\.gov\/products\/(noaa-scales|noaa-planetary-k-index-forecast)\.json$)/;
 const POST_OK = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
 
 export default {
@@ -1398,6 +1444,7 @@ async function renderDash(){
   else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
   body.innerHTML=`<div class="card" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
     ${window.dutyDashHTML?window.dutyDashHTML():''}${nf}${window.checksDashHTML?window.checksDashHTML():''}
+    <div class="card"><h3>Space weather</h3><div id="dSpace" class="small muted">Loading…</div></div>
     <div class="card wide"><h3>Favourites board</h3><div id="dFav" class="fboard small muted">Loading…</div></div>
     <div class="card wide" id="dAlertCard" style="display:none"><h3>Recent alerts</h3><div id="dAlerts"></div></div>`;
   if(nx)$('#dRoute').onclick=()=>window.openRoute&&window.openRoute(nx.from+' '+nx.to,'');
@@ -1406,6 +1453,7 @@ async function renderDash(){
   if($('#dBrief'))$('#dBrief').onclick=()=>window.openBrief();
   if($('#dChecks'))$('#dChecks').onclick=()=>window.openChecks();
   $$('#dashBody [data-dst]').forEach(b=>b.onclick=()=>openStation(b.dataset.dst));
+  spaceWx().then(w=>{if(seq===dashSeq&&$('#dSpace'))$('#dSpace').innerHTML=spaceCardHTML(w)}).catch(()=>{if(seq===dashSeq&&$('#dSpace'))$('#dSpace').innerHTML=spaceCardHTML(null)});
   /* station */
   aw('metar',{ids:id,hours:2}).then(d=>{if(seq!==dashSeq)return;const m=(Array.isArray(d)?d:[]).sort((a,b)=>b.obsTime-a.obsTime)[0];const el=$('#dStn');if(!el)return;
     if(!m){el.innerHTML='No current METAR for '+esc(id)+'.';return}
@@ -1636,18 +1684,57 @@ function sumF(list){const t={total:0,pic:0,sic:0,picus:0,dual:0,night:0,ifr:0,xc
 function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,dim));return d.getTime()}
 
 /* ---- UI: shell ---- */
-const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['currency','Currency & checks'],['data','Import & backup']];
+const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['map','Map'],['currency','Currency & checks'],['data','Import & backup']];
 window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
 function lgRender(){
   $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
   $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
-  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,currency:lgCurrency,data:lgData})[LG.view]();
+  if(LG.view!=='map'&&LG.mapObj){LG.mapObj.remove();const i=maps.indexOf(LG.mapObj);if(i>=0)maps.splice(i,1);LG.mapObj=null}
+  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,map:lgMap,currency:lgCurrency,data:lgData})[LG.view]();
 }
 
 /* ---- stats, routes, people ---- */
 const crewOf=f=>String(f.other||'').split(/[;/]|\s&\s/).map(s=>s.trim()).filter(Boolean);
 function lgBars(items,fmt=v=>v){const max=Math.max(1,...items.map(x=>x[1]));return items.length?items.map(([k,v])=>`<div style="margin:8px 0"><div class="row small"><span style="flex:1">${esc(k)}</span><b>${fmt(v)}</b></div><div style="height:8px;background:var(--card2);border-radius:5px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${v>0?Math.max(2,v/max*100):0}%;background:var(--acc)"></div></div></div>`).join(''):'<span class="muted small">No data yet.</span>'}
 function countBy(list,fn,val=()=>1){const m=new Map();for(const f of list){for(const k of[].concat(fn(f)||[])){if(k)m.set(k,(m.get(k)||0)+val(f))}}return[...m].sort((a,b)=>b[1]-a[1])}
+
+/* ---- routes map (logbook data only) ---- */
+function gcLine(a,b){const n=Math.max(2,Math.min(48,Math.round(Math.hypot(a[0]-b[0],a[1]-b[1])/1.5)));const pts=[];let prev=null;
+  for(let i=0;i<=n;i++){let p=gcPoint(a,b,i/n);p=[p[0],p[1]];if(prev){while(p[1]-prev[1]>180)p[1]-=360;while(p[1]-prev[1]<-180)p[1]+=360}pts.push(p);prev=p}return pts}
+function nmBetween(a,b){const r=Math.PI/180,d=2*Math.asin(Math.sqrt(Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2));return d*3440.065}
+async function lgMap(){const seq=LG.mapSeq=(LG.mapSeq||0)+1;
+  const all=LG.flights.filter(f=>f.from&&f.to&&!f.sim);
+  if(!all.length){$('#lgView').innerHTML='<div class="card muted">Your routes map appears once you log or import flights with From and To airports.</div>';return}
+  const years=[...new Set(all.map(f=>String(f.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
+  const yr=LG.mapYr&&(LG.mapYr==='all'||years.includes(LG.mapYr))?LG.mapYr:'all';
+  const fl=yr==='all'?all:all.filter(f=>String(f.date||'').startsWith(yr));
+  const R=new Map(),A=new Map(),miss=new Set();let nm=0,legs=0;
+  const pos={};for(const id of new Set(fl.flatMap(f=>[f.from,f.to]))){const[c]=await apCoords([id]);const k=lgApKey(id)||String(id).toUpperCase();if(c)pos[k]=c;else miss.add(String(id).toUpperCase())}
+  for(const f of fl){const a=lgApKey(f.from)||String(f.from).toUpperCase(),b=lgApKey(f.to)||String(f.to).toUpperCase();
+    for(const k of[a,b])A.set(k,(A.get(k)||0)+1);if(a===b||!pos[a]||!pos[b])continue;
+    const key=[a,b].sort().join('–');R.set(key,(R.get(key)||0)+1);nm+=nmBetween(pos[a],pos[b]);legs++}
+  const top=[...R].sort((x,y)=>y[1]-x[1]).slice(0,5),ctry=new Set([...A.keys()].map(k=>k[0]==='C'?'Canada':k[0]==='K'||k[0]==='P'?'USA':k.slice(0,2)));
+  if(seq!==LG.mapSeq||LG.view!=='map')return;
+  $('#lgView').innerHTML=`<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap"><h3 style="flex:1;margin:0">Routes flown</h3>
+      <select id="lgMapYr" class="chipb">${['all',...years].map(y=>`<option value="${esc(y)}" ${y===yr?'selected':''}>${y==='all'?'All years':esc(y)}</option>`).join('')}</select></div>
+    <div class="fg c3" style="margin-top:8px">
+      <div><div class="small muted">Airports</div><b style="font-size:20px">${A.size}</b></div>
+      <div><div class="small muted">Routes</div><b style="font-size:20px">${R.size}</b></div>
+      <div><div class="small muted">Distance</div><b style="font-size:20px">${Math.round(nm).toLocaleString('en-CA')} nm</b><div class="small muted">${(nm/21639).toFixed(1)}× around the earth</div></div></div></div>
+    <div id="lgMapEl" style="height:62vh;min-height:320px;border-radius:12px;overflow:hidden;margin:10px 0"></div>
+    <div class="card"><h3>Most flown</h3>${lgBars(top.map(([k,v])=>[k,v]),v=>v+'×')}
+      <div class="small muted" style="margin-top:6px">${legs} of ${fl.length} legs mapped. Distances are great-circle airport to airport.</div>
+      ${miss.size?`<div class="small" style="margin-top:6px">No position for ${[...miss].slice(0,12).map(esc).join(', ')}${miss.size>12?'…':''}. Add them under Import &amp; backup → Airport positions.</div>`:''}</div>`;
+  $('#lgMapYr').onchange=e=>{LG.mapYr=e.target.value;lgRender()};
+  if(LG.mapObj){LG.mapObj.remove();const i=maps.indexOf(LG.mapObj);if(i>=0)maps.splice(i,1);LG.mapObj=null}
+  const map=mkMap('lgMapEl');if(!map)return;LG.mapObj=map;
+  const maxR=Math.max(1,...R.values()),maxA=Math.max(1,...A.values()),pts=[];
+  for(const[k,v]of R){const[a,b]=k.split('–');const line=gcLine(pos[a],pos[b]);pts.push(...line);
+    L.polyline(line,{color:'#ffb547',weight:1.2+3*Math.sqrt(v/maxR),opacity:.35+.55*(v/maxR),interactive:true}).bindTooltip(`${esc(a)} – ${esc(b)}: ${v} leg${v>1?'s':''}`,{sticky:true}).addTo(map)}
+  for(const[k,v]of A){if(!pos[k])continue;L.circleMarker(pos[k],{radius:3+6*Math.sqrt(v/maxA),color:'#fff',weight:1.5,fillColor:'#4cc3ff',fillOpacity:.95,pane:'wxdots'}).bindTooltip(`${esc(k)}: ${v} movement${v>1?'s':''}`).addTo(map);pts.push(pos[k])}
+  if(pts.length)map.fitBounds(L.latLngBounds(pts),{padding:[24,24],maxZoom:7});
+  setTimeout(()=>map.invalidateSize(),50);
+}
 function lgInsights(){
   const fl=LG.flights;if(!fl.length){$('#lgView').innerHTML='<div class="card muted">Stats appear once you log or import flights.</div>';return}
   const aps=new Set(fl.flatMap(f=>[f.from,f.to]).filter(Boolean)),routes=countBy(fl,f=>f.from&&f.to?f.from+' → '+f.to:''),t=sumF(fl);
@@ -2128,7 +2215,7 @@ async function briefBuild(g){
     for(const l of legs){const lim=XWL[legType(l.x)];l.ac=legType(l.x);
       l.xwDep=rwyCheck(apInfo[l.x.from],windsAt(taf[l.x.from],met[l.x.from],l.off-3600e3,l.off+3600e3),lim);
       l.xwArr=l.on?rwyCheck(apInfo[l.x.to],windsAt(taf[l.x.to],met[l.x.to],l.on-3600e3,l.on+3600e3),lim):null}
-    BR.data={d,r,legs,met,taf,nts,pos,apInfo,at:Date.now()};briefSave(BR.sel,BR.data);
+    const sw=window.spaceWx?await window.spaceWx().catch(()=>null):null;BR.data={d,r,legs,met,taf,nts,pos,apInfo,sw,at:Date.now()};briefSave(BR.sel,BR.data);
     const el=out();if(el){el.innerHTML=briefHTML(BR.data);faWire()}
   }catch(e){const c=briefLoad(BR.sel),el=out();
     if(c&&el){BR.data=c.B;BR.data.offline=c.at;el.innerHTML=briefHTML(BR.data);faWire()}
@@ -2154,6 +2241,7 @@ function briefItems(B){
     if(l.ic&&l.ic.length){const w=Math.max(...l.ic.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${w>=3?'Severe':'Moderate'} icing reported on ${leg}.`)}
     if(l.sig&&l.sig.length)add('warn',`${l.sig.length} SIGMET${l.sig.length>1?'s':''} near ${leg}: ${[...new Set(l.sig.map(s=>s.hazard||'SIGMET'))].join(', ')}.`)}
   for(const a of Object.keys(nts)){const n=nts[a];if(!n)continue;const cl=n.filter(x=>x.close&&/\b(RWY|ILS|LOC|GP|GS|AD|APCH|ALS|PAPI)\b/.test(x.t));if(cl.length)add('warn',`${a}: ${cl.length} closure/outage NOTAM${cl.length>1?'s':''} (runway, ILS or approach aids).`)}
+  if(window.spaceItems)for(const x of window.spaceItems(B.sw))add(x.lvl,x.txt);
   return items.sort((a,b)=>(a.lvl==='bad'?0:1)-(b.lvl==='bad'?0:1))}
 function briefHTML(B){
   const{d,r,legs,met,taf,nts}=B,tz=DSET.homeTz,items=briefItems(B),now=Date.now();

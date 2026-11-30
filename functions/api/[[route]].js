@@ -94,7 +94,7 @@ async function pushAll(env) {
   return sent;
 }
 
-const WX_ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?)/;
+const WX_ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?|services\.swpc\.noaa\.gov\/products\/(noaa-scales|noaa-planetary-k-index-forecast)\.json$)/;
 const WX_POST = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
 /* ---------- FAA RVR table parser ---------- */
 const cellTxt = h => h.replace(/<[^>]*>/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();

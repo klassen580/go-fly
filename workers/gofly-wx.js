@@ -1,5 +1,5 @@
 // Go Fly Wx proxy: fetches aviation data that browsers can't get directly.
-const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?)/;
+const ALLOW = /^https:\/\/(aviationweather\.gov\/api\/data\/|plan\.navcanada\.ca\/weather\/api\/|notams\.aim\.faa\.gov\/notamSearch\/search$|api\.adsb\.lol\/v2\/|opensky-network\.org\/api\/states\/all\?|services\.swpc\.noaa\.gov\/products\/(noaa-scales|noaa-planetary-k-index-forecast)\.json$)/;
 const POST_OK = /^https:\/\/notams\.aim\.faa\.gov\/notamSearch\/search$/;
 
 export default {
