@@ -3780,6 +3780,10 @@ async function syncNow(manual){
   if(!ON_WEB||Y.busy)return;Y.busy=true;setDot('…');
   try{
     if(!Y.me){Y.me=await api('me');LS.set('isAdmin',!!Y.me.admin);window.heroApply&&heroApply();window.pilotsRender&&pilotsRender()}
+    /* whose data is on this device: never sync one pilot's local data into another pilot's account */
+    const cur=String(Y.me.email||'').trim().toLowerCase(),prev=String(LS.get('syncEmail','')||'').trim().toLowerCase();
+    if(!prev&&cur)LS.set('syncEmail',cur); // first sync since this check existed: the data here is taken to be this pilot's
+    else if(prev&&prev!==cur){Y.state='switch';Y.prev=prev;Y.err=`Signed in as ${cur}, but this device holds ${prev}'s data`;switchPrompt(false);return}
     let snap=snapGet();const first=!snap;
     if(first){const all=await api('sync?since=0');applyServer(all.records,true);LS.set('syncSince',all.now);snap=snapGet()||{}}
     const push=[],locals=localRecords(),seen={};
@@ -3819,6 +3823,7 @@ async function renderCard(){
   if(!ON_WEB){b.innerHTML='Sync and notifications work in the installed app at <b>go-fly.pages.dev</b>.';return}
   if(Y.state==='setup'){b.innerHTML='Sync is being set up (email sign-in not switched on yet).';return}
   if(Y.state==='signin'){b.innerHTML=`Your sign-in has expired. <button class="btn sm" onclick="location.reload()">Sign in again</button>`;return}
+  if(Y.state==='switch'){b.innerHTML=`<div style="color:var(--tx)">${esc(Y.err)}.</div><div class="small muted" style="margin-top:4px">Nothing syncs until you choose what to do with it.</div><button class="btn sm pri" style="margin-top:6px" onclick="GoSync.switchPrompt(true)">Choose…</button>`;return}
   if(Y.state==='pending'){b.innerHTML=`<div style="color:var(--tx)">${esc(Y.err)}</div><div class="small muted" style="margin-top:4px">Everything else works on this device in the meantime; your flights sync once you're approved.</div><button class="btn sm" style="margin-top:6px" onclick="GoSync.syncNow(true)">Check again</button>`;return}
   const ps=await pushState();let prefs=null,alerts=[];
   if(Y.state==='ok'){try{prefs=await api('alerts/prefs')}catch(e){}try{alerts=(await api('alerts?limit=5')).alerts||[]}catch(e){}}
@@ -3897,7 +3902,36 @@ if(ON_WEB){
   setInterval(()=>{if(!document.hidden&&LS.get('syncOn',true))syncNow(false)},180000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LS.get('syncOn',true))later()});
 }else{renderCard();famRender()}
-window.GoSync={syncNow,renderCard};
+/* ---------- another pilot signed in on this device ---------- */
+// per-pilot data and caches that are cleared when the device changes hands; device settings (theme, map style, layers, sound,
+// proxy, FLICA host and bookmark, the airport time-zone cache) are kept
+const PILOT_KEYS=['log','logbf','logset','logap','logbak','sched','checks','crew','favs','units','fcv','flicaMonths','isAdmin','heroOwn','faev','fabrief','brcache','xwlim','dutyset','rtroute','rtcruise','rtalt','syncSnap','syncSince','syncLastAt'];
+function deviceCopy(prev){const g=k=>LS.get(k,null);
+  const j={app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),pilot:prev,settings:g('logset')||{},bf:g('logbf')||[],airports:g('logap')||{},flights:g('log')||[],sched:g('sched')||[],checks:g('checks')||[],crew:g('crew')||[]};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:'application/json'}));a.download=`gofly-device-copy-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function switchClear(cur){for(const k of PILOT_KEYS){try{localStorage.removeItem('gfw_'+k)}catch(e){}}
+  if(LS.get('heroMode','')==='own'){try{localStorage.removeItem('gfw_heroMode')}catch(e){}}
+  LS.set('syncEmail',cur);location.reload()}
+function switchPrompt(force){
+  if(Y.state!=='switch'||$('#acctSwitch')||(Y.dismissed&&!force))return;
+  const cur=String(Y.me&&Y.me.email||'').toLowerCase(),prev=Y.prev||'';
+  const d=document.createElement('div');d.id='acctSwitch';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
+  d.style.cssText='position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  d.innerHTML=`<div class="card" style="max-width:480px;width:100%;margin:0;max-height:90vh;overflow:auto"><h3>Another pilot's data is on this device</h3>
+    <p style="margin-top:0">You're signed in as <b>${esc(cur)}</b>, but the logbook, schedule and checks on this device belong to <b>${esc(prev)}</b>. Nothing is synced until you choose.</p>
+    <p class="small">Clearing removes ${esc(prev)}'s data from this device only; what they already synced stays in their account. Changes they made here that haven't synced yet would be lost, so download a copy first if they might need it (it opens in Logbook → Import &amp; backup).</p>
+    <div class="btnrow" style="flex-wrap:wrap;gap:6px"><button class="btn sm" id="asCopy">Download ${esc(prev)}'s data first</button>
+      <button class="btn sm pri" id="asClear">Clear this device and load ${esc(cur)}'s data</button>
+      <button class="btn sm" id="asOut">Sign out</button><button class="btn sm" id="asLater">Not now</button></div>
+    <div class="small muted" style="margin-top:6px">"Not now" keeps sync paused on this device.</div></div>`;
+  document.body.appendChild(d);
+  let armed=false;
+  $('#asCopy').onclick=()=>deviceCopy(prev);
+  $('#asClear').onclick=e=>{if(!armed){armed=true;e.target.textContent=`Yes, clear ${prev}'s data from this device`;return}switchClear(cur)};
+  $('#asOut').onclick=()=>{location.href='/cdn-cgi/access/logout'};
+  $('#asLater').onclick=()=>{Y.dismissed=true;d.remove()};
+}
+window.GoSync={syncNow,renderCard,switchPrompt};
 })();
 </script>
 </body>
