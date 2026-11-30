@@ -1868,6 +1868,25 @@ function cleanFlight(f){
   return o;
 }
 const dupKey=f=>[f.date,nk(f.fno),f.from,f.to,f.out||''].join('|');
+/* the same flight even if its times were corrected: date, registration, type and flight number (or, with no flight number, the airports) */
+const sameKey=f=>[f.date,nk(f.reg),nk(f.type),nk(f.fno)||(nk(f.from)+'>'+nk(f.to))].join('|');
+/* a corrected file: what an update would change, for the preview */
+const LG_DIFF=['from','to','out','in','block','pic','sic','night','fno','reg','type'];
+function flightDiff(f,c){return LG_DIFF.filter(k=>c[k]!=null&&String(c[k])!==String(f[k]??'')).map(k=>`${k} ${f[k]??'–'} → ${c[k]}`).join(', ')}
+function flightUpdate(f,c){for(const k of Object.keys(c))if(k!=='id'&&c[k]!=null&&c[k]!=='')f[k]=c[k]}
+/* split imported rows into: already logged (identical), corrections of a logged flight, and new flights.
+   Each logged flight matches at most one row, so identical same-day circuits in one file are all kept. */
+function lgMatch(rows,exactKey){
+  const byExact=new Map(),bySame=new Map(),claimed=new Set(),add=(m,k,f)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(f)};
+  for(const f of LG.flights){add(byExact,exactKey(f),f);add(bySame,sameKey(f),f)}
+  const nearKey=f=>[f.date,nk(f.type),nk(f.reg),nk(f.fno),Math.round((+f.block||0)*100)].join('|'),byNear=new Map();for(const f of LG.flights)add(byNear,nearKey(f),f);
+  const free=(m,k,ok=()=>true)=>(m.get(k)||[]).find(x=>!claimed.has(x.id)&&ok(x));
+  const done=new Set(),recs=[],upd=[];let dup=0;
+  rows.forEach((c,i)=>{const m=free(byExact,exactKey(c));if(m){claimed.add(m.id);done.add(i);dup++}});
+  rows.forEach((c,i)=>{if(done.has(i))return;
+    const m=free(bySame,sameKey(c))||free(byNear,nearKey(c),x=>x.from!==c.from||x.to!==c.to);
+    if(m){claimed.add(m.id);upd.push([m,c])}else recs.push(c)});
+  return{recs,upd,dup}}
 
 /* ---- sun / night ---- */
 function sunElev(lat,lon,ms){
@@ -2409,7 +2428,7 @@ async function lgImportFcv(fv,name){
   const box=$('#lgImp');box.innerHTML=`<div class="card"><h3>Flight Crew View import · ${esc(name)}</h3><div class="small muted" id="lgFvProg">Looking up airport time zones…</div></div>`;
   const flights=fv.legs.filter(l=>!l.dh),dhN=fv.legs.length-flights.length;
   const{missing}=await fcvResolve(flights,(i,n)=>{const e=$('#lgFvProg');if(e)e.textContent=`Looking up airport time zones… ${i}/${n}`});
-  const have=new Set(LG.flights.map(dupKey)),recs=[];let dup=0,noTz=0;
+  const rows=[];let noTz=0;
   const selfC=fv.self?flights.map(l=>l.crew.find(c=>c.name===fv.self)).filter(Boolean):[];
   for(const l of flights){
     if(!l.outMs){noTz++;continue}
@@ -2418,47 +2437,49 @@ async function lgImportFcv(fv,name){
     const o={date:new Date(l.outMs).toISOString().slice(0,10),fno:l.fno,reg:l.tail,type:l.type||lgTypeForReg(l.tail)||'',from:l.from,to:l.to,
       out:zhmPlain(l.outMs),in:l.inMs?zhmPlain(l.inMs):'',block:l.block!=null?l.block/60:null,pos,other:pilots.join('; '),remarks:'Flight Crew View'};
     if(o.block!=null){if(pos==='CA')o.pic=o.block;else if(pos==='FO')o.sic=o.block}
-    const c=cleanFlight(o);if(have.has(dupKey(c))){dup++;continue}have.add(dupKey(c));
+    const c=cleanFlight(o);
     try{const nr=await calcNight(c);if(nr.night)c.night=nr.night}catch(e){}
-    recs.push(c)}
-  LG.imp={recs,name};
+    rows.push(c)}
+  /* an airline leg appears once: drop repeats inside the export (overlapping date ranges), then match against the logbook */
+  const seenL=new Set(),uniq=rows.filter(c=>{const k=dupKey(c);if(seenL.has(k))return false;seenL.add(k);return true});
+  const{recs,upd,dup:dup0}=lgMatch(uniq,dupKey),dup=dup0+rows.length-uniq.length;
+  LG.imp={recs,upd,name};
   box.innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Flight Crew View import · ${esc(name)}</h3>
     <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} already in your logbook`:''}${dhN?` · ${dhN} deadheads skipped`:''}${noTz?` · ${noTz} skipped (unknown airport time zone)`:''}</div>
     <div class="small muted" style="margin-top:6px">Times converted from each airport's local time to UTC. ${fv.self?`You are <b>${esc(fv.self)}</b>: CA legs logged as PIC, FO legs as SIC; other pilots go in Other Pilot.`:'Your name could not be detected, so PIC/SIC is left blank.'} Night time is calculated; takeoffs and landings aren't in the export, so add those yourself.</div>
     ${missing.length?`<div class="small" style="margin-top:4px;color:var(--warn)">No time zone for: ${esc(missing.join(', '))}. Add them under Logbook airports, then import again.</div>`:''}
     ${recs.length?`<div class="small" style="margin-top:6px">First: ${esc(recs[0].date)} ${esc(recs[0].fno||'')} ${esc(recs[0].from)}→${esc(recs[0].to)} out ${esc(recs[0].out||'')}Z ${fmtDur(recs[0].block)}${recs[0].night?' · night '+fmtDur(recs[0].night):''}</div>`:''}
-    <div class="btnrow" style="margin-top:10px">${recs.length?`<button class="btn pri" id="lgImpGo">Import ${recs.length.toLocaleString('en-CA')} flights</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
-  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{LG.flights.push(...LG.imp.recs);lgSort();if(lgPersist())toast(`Imported ${LG.imp.recs.length} flights`);LG.imp=null;box.innerHTML='';lgRender()};
+    ${lgUpdHTML(upd)}
+    <div class="btnrow" style="margin-top:10px">${recs.length||upd.length?`<button class="btn pri" id="lgImpGo">${recs.length?`Import ${recs.length.toLocaleString('en-CA')} flights`:'Update flights'}</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>lgImpApply();
   $('#lgImpX').onclick=()=>{LG.imp=null;box.innerHTML=''}}
 const zhmPlain=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())};
+function lgUpdHTML(upd){if(!upd||!upd.length)return'';const[f,c]=upd[0];
+  return`<div style="margin-top:6px"><b>${upd.length.toLocaleString('en-CA')}</b> flight${upd.length>1?'s':''} you already have ${upd.length>1?'are':'is'} different in this file, e.g. ${esc(f.date)} ${esc(f.fno||'')} ${esc(f.from||'?')}→${esc(f.to||'?')}: ${esc(flightDiff(f,c)||'remarks')}.</div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="lgImpUpd" checked> Update ${upd.length>1?'them':'it'} from this file (values in the file replace the logbook's; anything the file leaves empty stays as it is)</label>`}
+function lgImpApply(){const I=LG.imp;if(!I)return;const doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
+  if(doUpd)for(const[f,c]of I.upd||[]){flightUpdate(f,c);nu++}
+  LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;$('#lgImp').innerHTML='';lgRender()}
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
   {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
   const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
   if(hi<0){toast('No "Date" column found in that file');return}
   const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
-  const impKey=f=>dupKey(f)+'|'+Math.round((+f.block||0)*100);const haveN=new Map();for(const f of LG.flights){const k=impKey(f);haveN.set(k,(haveN.get(k)||0)+1)} // each logged flight matches one row of the file
-  const recs=[],upd=[],claimed=new Set();let bad=0,dup=0;
-  const nearKey=f=>[f.date,nk(f.type),nk(f.reg),nk(f.fno),Math.round((+f.block||0)*100)].join('|');
-  const near=new Map();for(const f of LG.flights){const k=nearKey(f);if(!near.has(k))near.set(k,[]);near.get(k).push(f)}
-
-  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}{const k=impKey(c),n=haveN.get(k)||0;if(n>0){haveN.set(k,n-1);dup++;continue}}
-    /* same flight already logged (date, type, reg, flight no., block) but with different airports: offer to update it rather than add it twice */
-    const nk2=nearKey(c),cand=near.get(nk2);
-    const m=cand&&cand.find(x=>!claimed.has(x.id)&&(x.from!==c.from||x.to!==c.to));if(m){claimed.add(m.id);upd.push([m,c]);continue}
-    recs.push(c)} // only skip flights already in the logbook: two same-day circuits in one file are both real
+  const impKey=f=>dupKey(f)+'|'+Math.round((+f.block||0)*100);
+  const rowsC=[];let bad=0;
+  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}rowsC.push(c)}
+  /* identical rows are skipped; the same flight with corrected times or airports is offered as an update, not added twice */
+  const{recs,upd,dup}=lgMatch(rowsC,impKey);
   LG.imp={recs,upd,name};
   $('#lgImp').innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Import preview · ${esc(name)}</h3>
     <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} duplicates skipped`:''}${bad?` · ${bad} rows without a valid date skipped`:''}</div>
-    ${upd.length?`<div style="margin-top:6px"><b>${upd.length.toLocaleString('en-CA')}</b> flights you already have with different airports in this file, e.g. ${esc(upd[0][0].date)} ${esc(upd[0][0].from||'?')}→${esc(upd[0][0].to||'?')} becomes ${esc(upd[0][1].from||'?')}→${esc(upd[0][1].to||'?')}.</div>
-      <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="lgImpUpd" checked> Update their airports and remarks from this file (times and everything else stay as they are)</label>`:''}
+    ${lgUpdHTML(upd)}
     <div class="small muted" style="margin-top:6px">Matched columns: ${esc(mapped.map(k=>LK[k][1]).join(', '))}</div>
     ${skipped.length?`<div class="small muted" style="margin-top:4px">Ignored columns: ${esc(skipped.join(', '))}</div>`:''}
     ${recs.length?`<div class="small" style="margin-top:6px">First: ${esc(recs[0].date)} ${esc(recs[0].from||'')}→${esc(recs[0].to||'')} ${fmtDur(recs[0].block)}</div>`:''}
     <div class="btnrow" style="margin-top:10px">${recs.length||upd.length?`<button class="btn pri" id="lgImpGo">${recs.length?`Import ${recs.length.toLocaleString('en-CA')} flights`:'Update flights'}</button>`:''}<button class="btn" id="lgImpX">Cancel</button></div></div>`;
-  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{const I=LG.imp,doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
-    if(doUpd)for(const[f,c]of I.upd){f.from=c.from;f.to=c.to;if(c.remarks!=null)f.remarks=c.remarks;else delete f.remarks;nu++}
-    LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;lgRender()};
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>lgImpApply();
   $('#lgImpX').onclick=()=>{LG.imp=null;$('#lgImp').innerHTML=''};
 }
 function lgRestore(text){
