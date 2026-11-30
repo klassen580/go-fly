@@ -194,3 +194,26 @@ test('cron: an Access login is not a substitute for the key', async () => {
   const r = await call('cron', { method: 'POST', token: await sign(claims()), env: ENV({ CRON_KEY: 'k', DB: kvDB() }) });
   assert.equal(r.status, 403);
 });
+
+/* ---------- flight route lookup ---------- */
+test('route lookup: callsign only, simplified answer, needs sign-in', async () => {
+  const real = globalThis.fetch; let sent = null;
+  globalThis.fetch = async (u, o) => {
+    if (String(u) === `${ISS}/cdn-cgi/access/certs`) return real(u, o);
+    sent = { u: String(u), body: o && o.body ? JSON.parse(o.body) : null };
+    return new Response(JSON.stringify([{ callsign: 'WJA210', airport_codes: 'CYYC-CYVR', plausible: 1,
+      _airports: [{ icao: 'CYYC', iata: 'YYC', name: 'Calgary International Airport', location: 'Calgary', lat: 51 }, { icao: 'CYVR', iata: 'YVR', name: 'Vancouver International Airport', location: 'Vancouver' }] }]), { headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const t = await sign(claims());
+    const r = await call('route?cs=wja%20210&lat=51.1&lon=-114', { token: t });
+    assert.equal(r.status, 200);
+    assert.equal(sent.u, 'https://api.adsb.lol/api/0/routeset');
+    assert.deepEqual(sent.body, { planes: [{ callsign: 'WJA210', lat: 51.1, lng: -114 }] });
+    assert.deepEqual(r.json.airports.map(a => a.icao), ['CYYC', 'CYVR']);
+    assert.equal(r.json.airports[0].city, 'Calgary');
+    assert.equal(r.json.plausible, true);
+    assert.equal((await call('route?cs=AB&lat=1&lon=1', { token: t })).status, 400);
+    assert.equal((await call('route?cs=WJA210&lat=1&lon=1')).status, 401, 'not signed in');
+  } finally { globalThis.fetch = real; }
+});

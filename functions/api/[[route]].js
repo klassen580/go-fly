@@ -174,6 +174,22 @@ export async function onRequest(ctx) {
     } catch (e) { return json({ error: 'Upstream unreachable' }, 502); }
   }
   // live runway visual range for US airports, from the FAA RVR site (HTML table, no CORS)
+  // where a flight is going: ADS-B carries only the callsign, so ask adsb.lol's route database (its "routeset" lookup).
+  // GET /api/route?cs=WJA210&lat=51.1&lon=-114.0 → { cs, airports: [{icao, iata, name, city}], plausible }
+  if (path === 'route') {
+    if (m !== 'GET') return json({ error: 'Not allowed' }, 405);
+    const cs = String(url.searchParams.get('cs') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
+    if (!/^[A-Z0-9]{3,8}$/.test(cs) || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return json({ error: 'Bad callsign or position' }, 400);
+    try {
+      const r = await fetch('https://api.adsb.lol/api/0/routeset', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'GoFly/1.0 (personal flight app)' }, body: JSON.stringify({ planes: [{ callsign: cs, lat, lng: lon }] }) });
+      if (!r.ok) return json({ cs, airports: [], error: 'Route lookup unavailable' }, 200);
+      const j = await r.json(), x = (Array.isArray(j) ? j : []).find(z => z && String(z.callsign || '').toUpperCase() === cs) || (Array.isArray(j) ? j[0] : null);
+      const list = x && Array.isArray(x._airports) && x._airports.length ? x._airports : String((x && (x.airport_codes || x._airport_codes_iata)) || '').split('-').filter(c => /^[A-Z0-9]{3,4}$/.test(c)).map(c => (c.length === 4 ? { icao: c } : { iata: c }));
+      const airports = list.slice(0, 6).map(a => ({ icao: String(a.icao || '').slice(0, 4), iata: String(a.iata || '').slice(0, 3), name: String(a.name || '').slice(0, 80), city: String(a.location || '').slice(0, 60) }));
+      return new Response(JSON.stringify({ cs, airports, plausible: x && x.plausible != null ? !!+x.plausible : null }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=600' } });
+    } catch (e) { return json({ cs, airports: [], error: 'Route lookup unavailable' }, 200); }
+  }
   if (path === 'rvr') {
     const id = (url.searchParams.get('id') || '').toUpperCase();
     if (!/^[A-Z0-9]{3}$/.test(id)) return json({ error: 'Bad airport id' }, 400);

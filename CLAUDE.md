@@ -5,7 +5,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 ## What deploys where
 - **Cloudflare Pages** project `go-fly` (https://go-fly.pages.dev) deploys **every push to `main`** automatically, with no build command. Other branches get preview deployments. Pages serves the static files and `functions/` as Pages Functions.
   - `index.html`: the whole front end in one file (4 inline `<script>` blocks: weather/maps/traffic, logbook, schedule/duty/checks, sync). Leaflet comes from unpkg.
-  - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/cron`). D1 binding `DB` (database `gofly`).
+  - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/route` (a flight's departure/destination by callsign from adsb.lol's routeset database, signed-in pilots only), `/api/cron`). D1 binding `DB` (database `gofly`).
   - `functions/_pilots.js`: per-pilot storage helpers, schema (`CREATE TABLE IF NOT EXISTS`), approval check.
   - `functions/_alerts.js`: alert checks called by `/api/cron`, run once per approved pilot.
   - `family.html` (served at `/family`) + `functions/_family.js`: the family page (see Auth model).
