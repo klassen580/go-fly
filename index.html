@@ -1272,7 +1272,7 @@ function routeSummary(B){const box=$('#rtSum');if(!box)return;const{ids,alt,crui
   const L=[met(ids[0],'Departure',dep),met(ids[ids.length-1],'Destination',arr)];if(alt)L.push(met(alt,'Alternate',arr));
   /* en route */
   {const by={};for(const {m}of enroute){const c=catM(m)||'?';(by[c]=by[c]||[]).push(m.icaoId)}
-    const bad=['LIFR','IFR','MVFR'].filter(c=>by[c]).map(c=>`${c} at ${by[c].slice(0,4).join(', ')}${by[c].length>4?' +'+(by[c].length-4):''}`);
+    const bad=['LIFR','IFR','MVFR'].filter(c=>by[c]).map(c=>`${c} at ${by[c].slice(0,4).map(esc).join(', ')}${by[c].length>4?' +'+(by[c].length-4):''}`);
     const hz=[...new Set(sig.map(x=>String(x.hazard||'SIGMET').toUpperCase()))];
     L.push(`<b>En route:</b> ${enroute.length?(bad.length?bad.join('; ')+'; the rest VFR.':`all ${enroute.length} reporting stations VFR.`):'no reporting stations in the corridor.'}${hz.length?` SIGMETs near the route: ${esc(hz.join(', '))}.`:' No SIGMETs near the route.'}`)}
   /* at cruise */
