@@ -197,9 +197,10 @@ test('cron: an Access login is not a substitute for the key', async () => {
 
 /* ---------- flight route lookup ---------- */
 test('route lookup: callsign only, simplified answer, needs sign-in', async () => {
-  const real = globalThis.fetch; let sent = null;
+  const real = globalThis.fetch; let sent = null, sent0 = null, adsbdb = '';
   globalThis.fetch = async (u, o) => {
     if (String(u) === `${ISS}/cdn-cgi/access/certs`) return real(u, o);
+    if (String(u).startsWith('https://api.adsbdb.com/')) { sent0 = String(u); return new Response(adsbdb, { status: adsbdb ? 200 : 404, headers: { 'Content-Type': 'application/json' } }); }
     sent = { u: String(u), body: o && o.body ? JSON.parse(o.body) : null };
     return new Response(JSON.stringify([{ callsign: 'WJA210', airport_codes: 'CYYC-CYVR', plausible: 1,
       _airports: [{ icao: 'CYYC', iata: 'YYC', name: 'Calgary International Airport', location: 'Calgary', lat: 51 }, { icao: 'CYVR', iata: 'YVR', name: 'Vancouver International Airport', location: 'Vancouver' }] }]), { headers: { 'Content-Type': 'application/json' } });
@@ -213,6 +214,11 @@ test('route lookup: callsign only, simplified answer, needs sign-in', async () =
     assert.deepEqual(r.json.airports.map(a => a.icao), ['CYYC', 'CYVR']);
     assert.equal(r.json.airports[0].city, 'Calgary');
     assert.equal(r.json.plausible, true);
+    assert.equal(sent0, 'https://api.adsbdb.com/v0/callsign/WJA210', 'adsbdb asked first');
+    adsbdb = JSON.stringify({ response: { flightroute: { callsign: 'WJA359', origin: { icao_code: 'CYXE', iata_code: 'YXE', municipality: 'Saskatoon', name: 'Saskatoon John G. Diefenbaker International Airport' }, destination: { icao_code: 'CYYC', iata_code: 'YYC', municipality: 'Calgary', name: 'Calgary International Airport' } } } });
+    sent = null; const r2 = await call('route?cs=WJA359&lat=51.3&lon=-114', { token: t });
+    assert.deepEqual(r2.json.airports.map(a => a.icao + ' ' + a.city), ['CYXE Saskatoon', 'CYYC Calgary']);
+    assert.equal(r2.json.source, 'adsbdb.com'); assert.equal(sent, null, 'no second lookup');
     assert.equal((await call('route?cs=AB&lat=1&lon=1', { token: t })).status, 400);
     assert.equal((await call('route?cs=WJA210&lat=1&lon=1')).status, 401, 'not signed in');
   } finally { globalThis.fetch = real; }
