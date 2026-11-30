@@ -501,7 +501,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
     <section id="tab-traffic" class="tab map">
       <div id="tmap" class="mapbox"></div>
       <div class="ctl top">
-        <input id="acFilter" placeholder="Filter: callsign / reg / type" style="max-width:230px">
+        <input id="acFilter" type="search" enterkeyhint="search" placeholder="Find: WS123, WJA123, C-GCKE, B738" style="max-width:230px" autocapitalize="characters" autocomplete="off" spellcheck="false">
         <button class="chipb on" id="hideGnd">Airborne only</button>
         <button class="chipb" id="trPause">Pause</button>
       </div>
@@ -776,7 +776,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.13';
+const APP_VER='2.14';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1402,7 +1402,9 @@ function initTraffic(){
   if(T.map)return;const map=T.map=mkMap('tmap');if(!map)return;drawMe();
   $('#trLegend').innerHTML=[['Ground','#8a94a6'],['<2k','#ffd34d'],['<5k','#9be15d'],['<10k','#35d6a1'],['<FL200','#3ec1ff'],['<FL300','#6a8bff'],['FL300+','#b36bff']].map(([n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('');
   $('#trLoc').onclick=()=>goMe(map);
-  $('#acFilter').oninput=e=>{T.filter=e.target.value.trim().toUpperCase();renderTraffic()};
+  $('#acFilter').oninput=e=>{T.filter=e.target.value;T.found=null;renderTraffic()};
+  $('#acFilter').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();acFind(e.target.value)}};
+  $('#acFilter').onsearch=e=>{if(!e.target.value){T.filter='';renderTraffic()}};
   $('#hideGnd').onclick=e=>{T.hideGnd=!T.hideGnd;e.target.classList.toggle('on',T.hideGnd);renderTraffic()};
   $('#trPause').onclick=e=>{T.paused=!T.paused;e.target.classList.toggle('on',T.paused);e.target.textContent=T.paused?'Resume':'Pause';if(!T.paused)pollTraffic()};
   map.on('click',()=>closeSheet());
@@ -1436,11 +1438,36 @@ async function pollTraffic(){
   T.busy=false;T.timer=setTimeout(pollTraffic,8000);
 }
 function acIcon(a){return L.divIcon({className:'ac',iconSize:[28,28],iconAnchor:[14,14],html:`<div style="transform:rotate(${Math.round(a.trk||0)}deg)">${PLANE.replace('COL',(a.em||['7500','7600','7700'].includes(a.sq))?'#ff3b3b':altColor(a.alt))}</div>`})}
+/* ---- traffic search: callsign (WJA123 or the airline code WS123), registration with or without the dash, type, or hex ---- */
+const AIRLINE_ICAO={WS:'WJA',WR:'WEN',AC:'ACA',QK:'JZA',RV:'ROU',PD:'POE',TS:'TSC',WG:'SWG',F8:'FLE',Y9:'LYN',MO:'CAV',NT:'NTR',
+  UA:'UAL',AA:'AAL',DL:'DAL',AS:'ASA',WN:'SWA',B6:'JBU',NK:'NKS',F9:'FFT',G4:'AAY',HA:'HAL',SY:'SCX',QX:'QXE',OO:'SKW',YX:'RPA',MQ:'ENY',
+  BA:'BAW',LH:'DLH',AF:'AFR',KL:'KLM',AM:'AMX',Y4:'VOI',VB:'VIV',CX:'CPA',JL:'JAL',NH:'ANA',KE:'KAL',EK:'UAE',QR:'QTR',FX:'FDX','5X':'UPS'};
+const acNorm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+/* the search as a list of strings to look for: as typed, plus the ICAO callsign when it starts with an airline code (WS 123 → WJA123) */
+function acQ(q){const n=acNorm(q);if(!n)return[];const out=[n],m=n.match(/^([A-Z][A-Z0-9]|[0-9][A-Z])(\d{1,4}[A-Z]?)$/);if(m&&AIRLINE_ICAO[m[1]])out.push(AIRLINE_ICAO[m[1]]+m[2]);return out}
+function acHit(a,qs){const c=acNorm(a.call),r=acNorm(a.reg),t=acNorm(a.type),h=acNorm(a.hex);
+  return qs.some(q=>c.includes(q)||r.includes(q)||h===q||t===q||(q.length>=3&&t.startsWith(q)))}
+/* Enter: if nothing on the map matches, ask adsb.lol for that callsign / registration anywhere, then fly there */
+async function acFind(q){const qs=acQ(q);T.filter=q;renderTraffic();if(!qs.length)return;
+  const here=Object.values(T.data).filter(a=>(!T.hideGnd||a.alt!=='ground')&&acHit(a,qs));
+  if(here.length){if(here.length===1){T.map.setView([here[0].lat,here[0].lon],Math.max(T.map.getZoom(),8));openSheet(here[0].hex)}
+    else T.map.fitBounds(L.latLngBounds(here.map(a=>[a.lat,a.lon])).pad(.3));$('#trStatus').textContent=`${here.length} match${here.length>1?'es':''} for ${q.trim().toUpperCase()}`;return}
+  $('#trStatus').textContent='Searching for '+q.trim().toUpperCase()+'…';
+  const rel=u=>'/api/wx?url='+encodeURIComponent(u),px=u=>(S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(u);
+  const urls=[];for(const x of qs){urls.push('https://api.adsb.lol/v2/callsign/'+x);if(/^C[A-Z]{4}$/.test(x))urls.push('https://api.adsb.lol/v2/reg/C-'+x.slice(1));else if(/^N\d{1,5}[A-Z]{0,2}$/.test(x))urls.push('https://api.adsb.lol/v2/reg/'+x)}
+  if(/^[0-9A-F]{6}$/.test(qs[0]))urls.push('https://api.adsb.lol/v2/hex/'+qs[0].toLowerCase());
+  let got=[];
+  for(const u of[...new Set(urls)]){for(const v of[...(APP_RELAY?[rel(u)]:[]),px(u),u]){try{const j=await fetchJSON(v,9000);if(j&&Array.isArray(j.ac)){got=got.concat(j.ac.map(norm).filter(a=>a.lat!=null&&a.lon!=null));break}}catch(e){}}if(got.length)break}
+  if(!got.length){$('#trStatus').textContent=`${q.trim().toUpperCase()} isn't showing on ADS-B right now (on the ground, not yet airborne, or out of coverage).`;return}
+  const a=got[0];for(const x of got)T.data[x.hex]=x;T.sel=a.hex;
+  if(a.alt==='ground'&&T.hideGnd){T.hideGnd=false;$('#hideGnd').classList.remove('on')}
+  T.map.setView([a.lat,a.lon],Math.max(T.map.getZoom(),8));renderTraffic();openSheet(a.hex);
+  $('#trStatus').textContent=`Found ${a.call||a.reg||a.hex}${a.reg&&a.call?' ('+a.reg+')':''}`}
 function renderTraffic(){
-  if(!T.map)return;const f=T.filter,keep=new Set();
+  if(!T.map)return;const f=acQ(T.filter),keep=new Set();
   for(const a of Object.values(T.data)){
     if(T.hideGnd&&a.alt==='ground')continue;
-    if(f&&!((a.call+a.reg+a.type+a.hex).toUpperCase().includes(f)))continue;
+    if(f.length&&!acHit(a,f))continue;
     keep.add(a.hex);let m=T.markers[a.hex];const key=Math.round((a.trk||0)/3)+'|'+altColor(a.alt)+(a.em||a.sq);
     if(!m){m=T.markers[a.hex]=L.marker([a.lat,a.lon],{icon:acIcon(a),keyboard:false}).addTo(T.map);m._key=key;m.on('click',e=>{L.DomEvent.stopPropagation(e);openSheet(a.hex)})}
     else{m.setLatLng([a.lat,a.lon]);if(m._key!==key){m.setIcon(acIcon(a));m._key=key}}
