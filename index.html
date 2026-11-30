@@ -3242,7 +3242,10 @@ function flicaGrab(GO){
     btn('Close',function(){box.remove()});
   })();
 }
-function flicaBookmark(){return'javascript:'+encodeURIComponent('('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+')')}
+/* The bookmark carries the code as base64 (letters, digits, + / = only): no % escapes and no spaces, so it runs the same whether or not
+   the browser percent-decodes javascript: bookmarks (Android Chrome run from the address bar does not). escape/decodeURIComponent undo UTF-8. */
+function flicaBookmark(){const src='('+flicaGrab.toString()+')('+JSON.stringify(location.origin)+')';
+  const b=btoa(unescape(encodeURIComponent(src)));return"javascript:Function(decodeURIComponent(escape(atob('"+b+"'))))()"}
 const flicaHost=()=>{const h=String(LS.get('flicaHost','wja.flica.net')).trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');return/^[a-z0-9-]+\.flica\.net$/.test(h)?h:'wja.flica.net'};
 /* months Go Fly doesn't have yet: this month and the next two */
 function flicaMissing(){const FM=LS.get('flicaMonths',{}),d=new Date();const out=[];for(let o=0;o<3;o++){const m=new Date(Date.UTC(d.getFullYear(),d.getMonth()+o,1)).toISOString().slice(0,7);if(!FM[m])out.push(m)}return out}
