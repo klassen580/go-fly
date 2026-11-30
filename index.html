@@ -614,6 +614,8 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 <input type="file" id="lgFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<!-- an older service worker can hand back a saved copy the browser won't accept with crossorigin, so Leaflet fails once after an update: ask for it again under a fresh address (same file, same hash) -->
+<script>if(typeof L==='undefined')document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js?r=2" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 'use strict';
 /* =====================================================================

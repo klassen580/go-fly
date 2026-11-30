@@ -40,6 +40,8 @@
   <div class="muted" id="foot"></div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<!-- an older service worker can hand back a saved copy the browser won't accept with crossorigin, so Leaflet fails once after an update: ask for it again under a fresh address (same file, same hash) -->
+<script>if(typeof L==='undefined')document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js?r=2" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
