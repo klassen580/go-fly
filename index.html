@@ -777,7 +777,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.22';
+const APP_VER='2.23';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3438,7 +3438,7 @@ function flicaFromPR(text){
   var OK=/schedule|calendar|export|download|outlook|ical|\bics\b|vcs|CalendarUpd|month/i;
   var NO=/sign.?out|log.?out|log.?off|bid|trade|submit|request|drop|pick.?up|swap|sick|opentime|open.?time|release|award|delete|cancel|alert|account|password|option|lookup|pairing|help|tutorial|contact|history|session|logbook|log.?book|flight.?log|purchase|order/i;
   var FILE=/export|download|outlook|ical|\bics\b|vcs|CalendarUpd|\.exe/i;
-  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],diag=[],fetches=0,MAX=40,ICS=null,ROBOT=false;
+  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],diag=[],months=[],fetches=0,MAX=40,ICS=null,ROBOT=false;
   function bad(u){try{return NO.test(new URL(u).pathname)}catch(e){return true}}
   function abs(u,base){try{var x=new URL(u,base);return x.origin===origin?x.href.split('#')[0]:null}catch(e){return null}}
   function linksIn(doc,base){var out=[];
@@ -3525,6 +3525,18 @@ function flicaFromPR(text){
         var b2=new Uint8Array(await r2.arrayBuffer());
         if(r2.ok&&isFile(b2,r2.headers.get('content-type')||''))addFile(b2,mo,'export form');
         else if(diag.length<16)diag.push({direct:mo,form:fm._a.replace(origin,''),sent:q.toString().slice(0,2000),status:r2.status,ct:r2.headers.get('content-type')||'',page:new TextDecoder().decode(b.subarray(0,8000)),reply:new TextDecoder().decode(b2.subarray(0,3000))})}catch(err){}}}
+  /* each month's schedule page: the link (with its token) from FLICA's own menu, then the GO=1 page it forwards to */
+  async function monthPages(){var links={},add=function(h){var m=String(h||'').replace(/&amp;/g,'&').match(/scheduledetail\.cgi\?BlockDate=(\d{4})&token=([0-9A-Fa-f]+)/);if(m&&!links[m[1]])links[m[1]]=origin+'/full/scheduledetail.cgi?BlockDate='+m[1]+'&token='+m[2]};
+    var walk=function(w){try{var d=w.document;d.querySelectorAll('a[href*="scheduledetail"]').forEach(function(a){add(a.getAttribute('href'))});(d.documentElement.innerHTML.match(/scheduledetail\.cgi\?BlockDate=\d{4}(?:&amp;|&)token=[0-9A-Fa-f]+/g)||[]).forEach(add);for(var i=0;i<w.frames.length;i++)walk(w.frames[i])}catch(e){}};walk(window.top);
+    if(!Object.keys(links).length){try{fetches++;var lr=await fetch(origin+'/online/leftmenu.cgi?whosepage=Crewmember',{credentials:'include'});var lt=await lr.text();(lt.match(/scheduledetail\.cgi\?BlockDate=\d{4}(?:&amp;|&)token=[0-9A-Fa-f]+/g)||[]).forEach(add)}catch(e){}}
+    var now=new Date(),want={};for(var o=-1;o<=2;o++){var d=new Date(now.getFullYear(),now.getMonth()+o,1);want[String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(2)]=1}
+    var keys=Object.keys(links).filter(function(k){return want[k]});tried.push('month pages '+keys.join(' '));
+    for(var i=0;i<keys.length&&!ROBOT&&fetches<MAX;i++){var bd=keys[i];say('reading crew for '+bd.slice(0,2)+'/'+bd.slice(2)+'…');
+      try{fetches++;var r=await fetch(links[bd],{credentials:'include'});var b=new Uint8Array(await r.arrayBuffer());if(isRobot(b)){ROBOT=true;break}
+        var h0=new TextDecoder().decode(b),gm=h0.match(/url\s*=\s*['"]([^'"]*scheduledetail\.cgi\?GO=1[^'"]*)['"]\s*;(?:\s*url\s*\+=\s*['"]([^'"]*)['"]\s*;)?/i);
+        if(gm){var gu=abs(gm[1]+(gm[2]||'')+'&JUNK='+Date.now(),links[bd]);if(gu){fetches++;var r2=await fetch(gu,{credentials:'include'});b=new Uint8Array(await r2.arrayBuffer());if(isRobot(b)){ROBOT=true;break}}}
+        var doc=new DOMParser().parseFromString(new TextDecoder().decode(b),'text/html');doc.querySelectorAll('script,style').forEach(function(x){x.remove()});
+        var t=(doc.body&&doc.body.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();if(/Crew:|BSE REPT|DPS-ARS/i.test(t)||/Activity/.test(t))months.push({bd:bd,t:t.slice(0,80000)})}catch(e){}}}
   function addFile(b,mo,via){var f=fp(b);if(!files.some(function(x){return x.fp===f}))files.push({name:'schedule_'+mo+'.ics',b64:b64(b),fp:f,via:via+' '+mo})}
   async function visit(u,depth,label){
     var r=await get(u);if(!r)return;
@@ -3552,9 +3564,11 @@ function flicaFromPR(text){
     /* the direct way first (a handful of requests): each month's .ICS straight from the exporter. The wider crawl below only runs
        if that found nothing, and stops if FLICA asks for its "I'm not a robot" check, which only the pilot can answer on FLICA. */
     await directExport();
+    /* the month pages carry each trip's legs and its crew (Crew: CA … FO …), which the calendar file doesn't */
+    if(!ROBOT)await monthPages();
     if(!files.length&&!ROBOT)for(var i=0;i<starts.length&&fetches<MAX&&!ROBOT;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
     var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
-    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),tried:tried.slice(0,80),diag:files.length?[]:diag};
+    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),months:months,tried:tried.slice(0,80),diag:files.length?[]:diag};
     var json=JSON.stringify(payload),enc='';
     try{var z=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());enc='z'+b64(z)}catch(e){enc='j'+b64(new TextEncoder().encode(json))}
     enc=enc.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -3612,17 +3626,47 @@ function flicaFromText(text){
     if(!cur)continue;const l=flicaLegLine(ln,cur);if(l&&l.dep){out.push({...l,date:l.date||cur,lt:true,trip:'',title:''})}}
   return out;
 }
+/* FLICA's month page (scheduledetail.cgi?GO=1), as text: each trip block is "C301Y : 05OCT", its legs as
+   DY DD FLTNO DEP-ARR DEPL ARRL …, then "Crew:" with position, employee number and "LAST, FIRST" for each.
+   Gives one item per leg with the crew (employee numbers dropped; your own line marked "(you)"). bd is MMYY. */
+function flicaFromDetail(text,bd){
+  const T=String(text||'').split(/\n/).map(x=>x.replace(/\u00a0/g,' ').trim()).filter(Boolean),out=[],mo=+String(bd).slice(0,2)-1,yr=2000+ +String(bd).slice(2,4);
+  if(!(mo>=0&&mo<12&&yr>2000))return out;
+  const selfNo=(T.slice(0,12).join(' ').match(/\((\d{3,7})\)/)||[])[1]||'';
+  const nm=s=>{const m=String(s).match(/^([^,]+),\s*(.+)$/);const t=m?m[2]+' '+m[1]:s;return t.toLowerCase().replace(/(^|[\s'-])([a-z])/g,(a,b,c)=>b+c.toUpperCase()).trim()};
+  const POS=/^(CA|FO|RP|SO|FB|FC|FD|IO|OB|CPT|FA|FF|PU)$/,DAY=/^(MO|TU|WE|TH|FR|SA|SU)$/;
+  let trip=null;
+  const flush=()=>{if(trip&&trip.legs.length){for(const l of trip.legs)out.push({...l,crew:trip.crew.slice()})}trip=null};
+  for(let i=0;i<T.length;i++){const t=T[i];
+    const h=t.match(/^([A-Z0-9]{3,6})\s*:\s*(\d{2})([A-Z]{3})\b/);
+    if(h){flush();trip={code:h[1],d0:+h[2],legs:[],crew:[]};continue}
+    if(!trip)continue;
+    const cp=t.match(/^([A-Z]{3})-([A-Z]{3})$/);
+    if(cp){let k=i-1,dh=false;const fno=T[k];if(!/^\d{1,4}[A-Z]?$/.test(fno||''))continue;k--;if(/^(DH|D|DHD)$/.test(T[k]||'')){dh=true;k--}
+      const dd=+T[k];if(!(dd>=1&&dd<=31)||!DAY.test(T[k-1]||''))continue;
+      const dep=T[i+1],arr=T[i+2];if(!/^\d{4}$/.test(dep||'')||!/^\d{4}$/.test(arr||''))continue;
+      const d=new Date(Date.UTC(yr,mo+(dd<trip.d0-7?1:0),dd));
+      trip.legs.push({date:d.toISOString().slice(0,10),from:normId(cp[1]),to:normId(cp[2]),dep,arr,fno,dh:dh||undefined,lt:true,src:'flica',trip:trip.code,title:trip.code});continue}
+    if(/^Crew:?$/i.test(t)){let k=i+1;while(k+2<T.length&&POS.test(T[k])&&/^\d{1,7}$/.test(T[k+1])){const me=selfNo&&T[k+1]===selfNo;trip.crew.push(T[k]+' '+nm(T[k+2])+(me?' (you)':''));k+=3}i=k-1;continue}}
+  flush();return out}
 const b64buf=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u};
 async function flicaReceive(p){
   if(!p||p.v!==1||!/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||'')))return;
   const items=[],notes=[];
   for(const f of(Array.isArray(p.files)?p.files:[]).slice(0,30)){try{const u=b64buf(String(f.b64||''));items.push(...await flicaParseBuf(u.buffer))}catch(e){notes.push(String(f.name||'file')+': '+e.message)}}
+  /* legs and crew from the month pages: they replace the calendar file's flights (and its whole-trip entries) for those dates */
+  const det=[];for(const mp of(Array.isArray(p.months)?p.months:[]).slice(0,6)){try{det.push(...flicaFromDetail(String(mp&&mp.t||''),String(mp&&mp.bd||'')))}catch(e){}}
+  if(det.length){const days=new Set(det.map(x=>x.date)),codes=new Set(det.map(x=>x.trip));
+    for(let i=items.length-1;i>=0;i--){const x=items[i];if((x.from&&x.to&&days.has(x.date))||codes.has(String(x.title||'').trim().toUpperCase())||codes.has(String(x.trip||'').toUpperCase()))items.splice(i,1)}
+    items.push(...det);notes.push(`${det.length} leg${det.length>1?'s':''} with crew from FLICA's month pages.`)}
   let fromText=false;
   if(!items.length&&Array.isArray(p.texts)){for(const t of p.texts.slice(0,12))items.push(...flicaFromText(String(t&&t.t||'')));fromText=items.length>0}
   /* one copy of each leg if several files overlapped */
   const seenK=new Set(),uniq=items.filter(x=>{const k=[x.date,x.from,x.to,x.dep,x.title].join('|');if(seenK.has(k))return false;seenK.add(k);return true});
   const FM=LS.get('flicaMonths',{}),months=[...new Set(uniq.map(x=>x.date.slice(0,7)))].sort();
   SCH.pending={items:uniq,months:months.map(m=>({m,have:!!FM[m],pick:!FM[m],legs:uniq.filter(x=>x.date.startsWith(m)&&x.from).length,n:uniq.filter(x=>x.date.startsWith(m)).length})),fromText,notes,raw:p};
+  /* months that now come with legs and crew are ticked even if Go Fly already has them, so the better copy replaces the old one */
+  if(det.length){const dm=new Set(det.map(x=>x.date.slice(0,7)));SCH.pending.months.forEach(x=>{if(dm.has(x.m))x.pick=true})}
   if(SCH.pending.months.length&&!SCH.pending.months.some(x=>x.pick))SCH.pending.months.forEach(x=>x.pick=true);
   SCH.view='roster';if(months.length){const miss=SCH.pending.months.find(x=>!x.have);SCH.rm=(miss||SCH.pending.months[0]).m}
   showSection('sched');schRender();
