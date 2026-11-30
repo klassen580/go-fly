@@ -564,7 +564,12 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
       <div class="card" id="pilotCard" style="display:none"><h3>Pilots</h3><div id="pilotBody" class="small muted">Loading…</div></div>
       <div class="card" id="heroCard"><h3>Header picture</h3><div id="heroBody"></div></div>
       <div class="card" id="famCard"><h3>Family link</h3><div id="famBody" class="small muted">Loading…</div></div>
-      <div class="card" id="sndCard"><h3>Sound</h3><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sndOn"> P-51 fly-by when you open Go Fly</label><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div></div>
+      <div class="card" id="sndCard"><h3>Sound</h3><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sndOn"> Fly-by when you open Go Fly</label>
+        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Aircraft</span><select id="sndPlane" style="flex:1"><option value="p51">P-51 Mustang</option><option value="dc3">DC-3</option><option value="b737">Boeing 737</option><option value="f18">F/A-18 Hornet</option><option value="mix">A different one each time</option></select></div><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div>
+        <h3 style="margin-top:14px">Briefing voice</h3>
+        <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
+        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
+        <div class="small muted" style="margin-top:4px">Voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android: Settings → Text-to-speech → Google, and install a high-quality voice. Then pick it here.</div></div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
@@ -705,37 +710,72 @@ function spaceCardHTML(w){
     <div class="small muted" style="margin-top:4px">Source: NOAA Space Weather Prediction Center. R = HF radio, S = radiation, G = geomagnetic (GPS, HF, aurora).</div>`}
 
 
-/* ---------- P-51 fly-by (synthesised: Merlin V-12 growl + 4-blade prop, Doppler, pan, swell) ---------- */
-function flybyGraph(ctx,out,vol=1,t0=0){
-  const D=5.2,N=260,c=343,v=125,d0=45,tc=2.6,sr=ctx.sampleRate;
+/* ---------- fly-bys, synthesised (no sound files): Doppler, stereo pan and swell for each aircraft ---------- */
+/* propeller aircraft: engine partials [wave, Hz, gain], prop wobble rate, air-noise centre */
+const FLYBY={
+  p51:{name:'P-51 Mustang',D:5.2,v:125,d0:45,parts:[['sawtooth',96,.55],['sawtooth',150,.35],['square',48,.30],['sawtooth',300,.18],['triangle',194,.15]],wob:24,wobG:.22,air:900,airG:.35,gain:.22},
+  /* two 14-cylinder radials ~2,050 rpm (firing ~240 Hz, uneven radial chug), 3-blade props ~62 Hz; slower and lower; the two engines beat */
+  dc3:{name:'DC-3',D:7.2,v:72,d0:60,parts:[['sawtooth',62,.5],['sawtooth',63.3,.45],['square',31,.32],['sawtooth',120,.3],['sawtooth',241,.14],['triangle',124,.18]],wob:17,wobG:.3,air:600,airG:.3,gain:.24}};
+function flybyGraph(ctx,out,vol=1,t0=0,cfg=FLYBY.p51){
+  const D=cfg.D,N=260,c=343,v=cfg.v,d0=cfg.d0,tc=D/2,sr=ctx.sampleRate;
   const at=i=>{const t=i/(N-1)*D,x=v*(t-tc),r=Math.hypot(x,d0);return{t,x,r,cos:-x/r}};
   const dop=new Float32Array(N),amp=new Float32Array(N),pan=new Float32Array(N),cut=new Float32Array(N);
   for(let i=0;i<N;i++){const p=at(i);dop[i]=c/(c-v*p.cos);const fade=Math.min(1,p.t/0.6,(D-p.t)/0.9);amp[i]=Math.max(0,fade)*Math.min(1,(d0*d0*1.4)/(p.r*p.r));pan[i]=Math.max(-.95,Math.min(.95,p.x/(p.r+20)));cut[i]=500+5200*(d0/p.r)**1.3}
   const curve=(param,base,arr)=>{const a=new Float32Array(arr.length);for(let i=0;i<a.length;i++)a[i]=base*arr[i];param.setValueCurveAtTime(a,t0,D)};
-  const master=ctx.createGain();master.gain.value=0.22*vol;
+  const master=ctx.createGain();master.gain.value=cfg.gain*vol;
   const pn=ctx.createStereoPanner?ctx.createStereoPanner():null;
   const env=ctx.createGain();env.gain.value=0;curve(env.gain,1,amp);
   const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.Q.value=0.7;curve(lp.frequency,1,cut);
   const sh=ctx.createWaveShaper();const k=new Float32Array(1024);for(let i=0;i<1024;i++){const x=i/511.5-1;k[i]=Math.tanh(2.6*x)}sh.curve=k;
   const mix=ctx.createGain();mix.gain.value=0.5;
   // engine: firing ~ 3000 rpm x 12 cyl / 2 = 300 Hz exhaust note with an uneven low thump; prop 4 blades x ~1450 rpm = ~97 Hz
-  const parts=[['sawtooth',96,.55],['sawtooth',150,.35],['square',48,.30],['sawtooth',300,.18],['triangle',194,.15]];
+  const parts=cfg.parts;
   const oscs=[];for(const[type,f,g]of parts){const o=ctx.createOscillator();o.type=type;curve(o.frequency,f,dop);o.detune.value=(Math.random()-.5)*14;const gg=ctx.createGain();gg.gain.value=g;o.connect(gg).connect(mix);oscs.push(o)}
   // roughness: amplitude wobble at the prop rate
-  const wob=ctx.createOscillator();wob.type='sine';curve(wob.frequency,24,dop);const wg=ctx.createGain();wg.gain.value=0.22;wob.connect(wg).connect(mix.gain);oscs.push(wob);
+  const wob=ctx.createOscillator();wob.type='sine';curve(wob.frequency,cfg.wob,dop);const wg=ctx.createGain();wg.gain.value=cfg.wobG;wob.connect(wg).connect(mix.gain);oscs.push(wob);
   // air: noise through a band-pass that swells at the pass
   const nb=ctx.createBuffer(1,Math.ceil(sr*D),sr),nd=nb.getChannelData(0);let b=0;for(let i=0;i<nd.length;i++){b=0.97*b+0.03*(Math.random()*2-1);nd[i]=(Math.random()*2-1)*0.5+b*3}
-  const ns=ctx.createBufferSource();ns.buffer=nb;const bp=ctx.createBiquadFilter();bp.type='bandpass';bp.Q.value=0.6;curve(bp.frequency,900,dop);const ng=ctx.createGain();ng.gain.value=0.35;ns.connect(bp).connect(ng);
+  const ns=ctx.createBufferSource();ns.buffer=nb;const bp=ctx.createBiquadFilter();bp.type='bandpass';bp.Q.value=0.6;curve(bp.frequency,cfg.air,dop);const ng=ctx.createGain();ng.gain.value=cfg.airG;ns.connect(bp).connect(ng);
   mix.connect(sh).connect(lp);ng.connect(lp);lp.connect(env);
   if(pn){curve(pn.pan,1,pan);env.connect(pn).connect(master)}else env.connect(master);
   master.connect(out);
   for(const o of oscs){o.start(t0);o.stop(t0+D)}ns.start(t0);ns.stop(t0+D);
   return D}
+/* jets: broadband roar (louder behind the aircraft, as jets are), fan whine (louder ahead), and for the Hornet afterburner crackle */
+const JETS={
+  b737:{name:'Boeing 737',D:9,v:85,d0:110,roar:[260,1800],roarG:.9,aft:1.3,tones:[[1850,.07],[3700,.03],[620,.05]],fwd:1.6,crackle:0,gain:.32,tail:1.6},
+  f18:{name:'F/A-18 Hornet',D:4.6,v:240,d0:70,roar:[160,3200],roarG:1.1,aft:2.2,tones:[[2900,.05],[1450,.04]],fwd:1.2,crackle:.5,gain:.36,tail:1.2}};
+function jetGraph(ctx,out,vol,t0,cfg){
+  const D=cfg.D,N=300,c=343,v=cfg.v,d0=cfg.d0,tc=D*.42,sr=ctx.sampleRate;
+  const at=i=>{const t=i/(N-1)*D,x=v*(t-tc),r=Math.hypot(x,d0);return{t,x,r,cos:-x/r}};
+  const dop=new Float32Array(N),aRoar=new Float32Array(N),aTone=new Float32Array(N),pan=new Float32Array(N),cut=new Float32Array(N);
+  for(let i=0;i<N;i++){const p=at(i);dop[i]=c/(c-v*p.cos);const fade=Math.max(0,Math.min(1,p.t/0.8,(D-p.t)/cfg.tail));const near=Math.min(1,(d0*d0*1.3)/(p.r*p.r));
+    aRoar[i]=fade*near*(1+cfg.aft*Math.max(0,-p.cos))/(1+cfg.aft*.5);aTone[i]=fade*near*(1+cfg.fwd*Math.max(0,p.cos))/(1+cfg.fwd*.5);
+    pan[i]=Math.max(-.95,Math.min(.95,p.x/(p.r+30)));cut[i]=cfg.roar[0]+cfg.roar[1]*(d0/p.r)**1.2}
+  const curve=(param,base,arr)=>{const a=new Float32Array(arr.length);for(let i=0;i<a.length;i++)a[i]=base*arr[i];param.setValueCurveAtTime(a,t0,D)};
+  const master=ctx.createGain();master.gain.value=cfg.gain*vol;const pn=ctx.createStereoPanner?ctx.createStereoPanner():null;
+  const bus=ctx.createGain();if(pn){curve(pn.pan,1,pan);bus.connect(pn).connect(master)}else bus.connect(master);master.connect(out);
+  /* roar: pink-ish noise, low-passed more with distance */
+  const n=Math.ceil(sr*D),nb=ctx.createBuffer(1,n,sr),nd=nb.getChannelData(0);let b0=0,b1=0,b2=0;
+  for(let i=0;i<n;i++){const w=Math.random()*2-1;b0=.997*b0+.03*w;b1=.985*b1+.06*w;b2=.9*b2+.2*w;nd[i]=(b0+b1+b2+w*.15)*.5}
+  const ns=ctx.createBufferSource();ns.buffer=nb;const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.Q.value=.5;curve(lp.frequency,1,cut);
+  const lp2=ctx.createBiquadFilter();lp2.type='lowpass';lp2.Q.value=.5;curve(lp2.frequency,1,cut);
+  const er=ctx.createGain();er.gain.value=0;curve(er.gain,cfg.roarG,aRoar);ns.connect(lp).connect(lp2).connect(er).connect(bus);ns.start(t0);ns.stop(t0+D);
+  /* fan / compressor tones with Doppler */
+  const et=ctx.createGain();et.gain.value=0;curve(et.gain,1,aTone);et.connect(bus);const os=[];
+  for(const[f,g]of cfg.tones){const o=ctx.createOscillator();o.type='sine';curve(o.frequency,f,dop);o.detune.value=(Math.random()-.5)*20;const gg=ctx.createGain();gg.gain.value=g;o.connect(gg).connect(et);o.start(t0);o.stop(t0+D);os.push(o)}
+  /* afterburner crackle: sparse clicks, mostly once it's past */
+  if(cfg.crackle){const cb=ctx.createBuffer(1,n,sr),cd=cb.getChannelData(0);for(let i=0;i<n;i++)if(Math.random()<.0016){const L=Math.floor(sr*.004),a=(Math.random()*.8+.2);for(let k=0;k<L&&i+k<n;k++)cd[i+k]+=(Math.random()*2-1)*a*(1-k/L)}
+    const cs=ctx.createBufferSource();cs.buffer=cb;const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=700;const cg=ctx.createGain();cg.gain.value=0;curve(cg.gain,cfg.crackle,aRoar);cs.connect(hp).connect(cg).connect(bus);cs.start(t0);cs.stop(t0+D)}
+  return D}
+const FLY_ALL=['p51','dc3','b737','f18'];
+function flybyPick(){const k=LS.get('sndPlane','p51');if(k!=='mix')return FLY_ALL.includes(k)?k:'p51';const last=LS.get('sndLast','');const opts=FLY_ALL.filter(x=>x!==last);const r=opts[Math.floor(Math.random()*opts.length)];LS.set('sndLast',r);return r}
+function flybyPlay(ctx,out,vol,t0,k){return JETS[k]?jetGraph(ctx,out,vol,t0,JETS[k]):flybyGraph(ctx,out,vol,t0,FLYBY[k]||FLYBY.p51)}
 let SND_CTX=null;
-function playFlyby(force){
+function playFlyby(force,which){
   const vol=+LS.get('sndVol',0.4);if(!force&&!LS.get('sndOn',true))return false;
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;
-  try{SND_CTX=SND_CTX||new AC();const go=()=>flybyGraph(SND_CTX,SND_CTX.destination,vol,SND_CTX.currentTime+0.05);
+  try{SND_CTX=SND_CTX||new AC();const k=which||flybyPick(),go=()=>flybyPlay(SND_CTX,SND_CTX.destination,vol,SND_CTX.currentTime+0.05,k);
     if(SND_CTX.state==='suspended')return SND_CTX.resume().then(()=>{if(SND_CTX.state==='running'){go();return true}return false}).catch(()=>false);
     go();return true}catch(e){return false}}
 window.playFlyby=playFlyby;window.flybyGraph=flybyGraph;
@@ -744,9 +784,24 @@ window.playFlyby=playFlyby;window.flybyGraph=flybyGraph;
   let done=false;const fire=e=>{if(done)return;done=true;if(e&&e.target&&e.target.closest&&e.target.closest('#sndTest'))return;removeEventListener('pointerdown',fire,true);removeEventListener('keydown',fire,true);playFlyby()};
   addEventListener('pointerdown',fire,true);addEventListener('keydown',fire,true);
 })();
-function sndWire(){const on=$('#sndOn'),vol=$('#sndVol'),t=$('#sndTest');if(!on)return;
-  on.checked=!!LS.get('sndOn',true);vol.value=LS.get('sndVol',0.4);
-  on.onchange=()=>LS.set('sndOn',on.checked);vol.oninput=()=>LS.set('sndVol',+vol.value);t.onclick=e=>{e.stopPropagation();playFlyby(true)}}
+function sndWire(){const on=$('#sndOn'),vol=$('#sndVol'),t=$('#sndTest'),pl=$('#sndPlane');if(!on)return;
+  on.checked=!!LS.get('sndOn',true);vol.value=LS.get('sndVol',0.4);pl.value=LS.get('sndPlane','p51');
+  on.onchange=()=>LS.set('sndOn',on.checked);vol.oninput=()=>LS.set('sndVol',+vol.value);pl.onchange=()=>LS.set('sndPlane',pl.value);
+  t.onclick=e=>{e.stopPropagation();const k=pl.value==='mix'?flybyPick():pl.value;playFlyby(true,k);if(pl.value==='mix')toast((FLYBY[k]||JETS[k]).name)};
+  sayWire()}
+/* ---------- briefing voice: the device's own voices; pick one, or let Go Fly pick the most natural-sounding English one ---------- */
+const SAYQ=v=>{const n=(v.name+' '+v.voiceURI).toLowerCase();let q=0;if(/natural|neural|premium|enhanced|wavenet|studio|journey/.test(n))q+=6;if(/siri/.test(n))q+=5;if(/google/.test(n))q+=3;if(/microsoft.*online/.test(n))q+=4;
+  if(/en[-_]ca/i.test(v.lang))q+=2;else if(/en[-_](us|gb|au)/i.test(v.lang))q+=1;if(/compact|eloquence|espeak|fred|albert|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|bahh/.test(n))q-=8;if(v.localService===false)q+=1;return q};
+function sayVoices(){const ss=window.speechSynthesis;if(!ss)return[];return ss.getVoices().filter(v=>/^en/i.test(v.lang)).sort((a,b)=>SAYQ(b)-SAYQ(a)||a.name.localeCompare(b.name))}
+function sayVoice(){const vs=sayVoices(),want=LS.get('sayVoice','');return(want&&vs.find(v=>v.voiceURI===want))||vs[0]||null}
+function sayUtter(t){const u=new SpeechSynthesisUtterance(t),v=sayVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-CA';u.rate=+LS.get('sayRate',1);u.pitch=1;return u}
+function sayWire(){const sel=$('#sayVoice'),rt=$('#sayRate'),rv=$('#sayRateV'),tb=$('#sayTest');if(!sel)return;const ss=window.speechSynthesis;
+  if(!ss){sel.disabled=tb.disabled=true;sel.innerHTML='<option>Not available on this device</option>';return}
+  const fill=()=>{const vs=sayVoices(),cur=LS.get('sayVoice',''),best=vs[0];sel.innerHTML=`<option value="">Best on this device${best?' ('+esc(best.name)+')':''}</option>`+vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?'selected':''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')};
+  fill();if(ss.onvoiceschanged!==undefined)ss.onvoiceschanged=fill;setTimeout(fill,800);
+  rt.value=LS.get('sayRate',1);rv.textContent=(+rt.value).toFixed(2)+'×';
+  sel.onchange=()=>LS.set('sayVoice',sel.value);rt.oninput=()=>{LS.set('sayRate',+rt.value);rv.textContent=(+rt.value).toFixed(2)+'×'};
+  tb.onclick=()=>{ss.cancel();ss.speak(sayUtter('Good morning. Calgary, wind two seven zero at twelve knots, visibility fifteen miles, ceiling five thousand broken. Have a good flight.'))}}
 setTimeout(sndWire,0);
 
 
@@ -784,7 +839,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.27';
+const APP_VER='2.28';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2707,7 +2762,7 @@ function sayToggle(btn){const ss=window.speechSynthesis;if(!ss){toast('Speech is
   if(SAY.on){ss.cancel();SAY.on=false;btn.textContent='▶ Listen';return}
   const B=BR.data;if(!B){toast('Briefing still loading');return}
   ss.cancel();const parts=briefSpeech(B);SAY.on=true;btn.textContent='■ Stop';
-  parts.forEach((t,i)=>{const u=new SpeechSynthesisUtterance(t);u.lang='en-CA';u.rate=1;if(i===parts.length-1)u.onend=()=>{SAY.on=false;if(btn.isConnected)btn.textContent='▶ Listen'};ss.speak(u)})}
+  parts.forEach((t,i)=>{const u=sayUtter(t);if(i===parts.length-1)u.onend=()=>{SAY.on=false;if(btn.isConnected)btn.textContent='▶ Listen'};ss.speak(u)})}
 /* ---- Offline copies of recent briefings ---- */
 function briefSave(key,B){try{const nt={},ntN={};for(const a in B.nts){const n=B.nts[a];if(!n){nt[a]=null;continue}ntN[a]=n.length;nt[a]=n.filter(z=>z.close||z.rsc).slice(0,25).map(z=>({...z,t:z.t.slice(0,600)}))}
   const lean={...B,nts:nt,ntN,legs:B.legs.map(l=>({...l,pireps:l.pireps?l.pireps.map(z=>({p:{fltLvl:z.p.fltLvl,tbInt1:z.p.tbInt1,icgInt1:z.p.icgInt1},r:{along:z.r.along}})):null,tb:(l.tb||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl},r:{along:z.r.along}})),ic:(l.ic||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl}}))}))};
