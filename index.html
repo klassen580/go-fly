@@ -771,7 +771,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.5';
+const APP_VER='2.6';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3372,6 +3372,8 @@ function flicaFromPR(text){
   }
   (async function(){
     var starts=[];var walk=function(w){try{var d=w.document;starts=starts.concat(linksIn(d,d.location.href));for(var i=0;i<w.frames.length;i++)walk(w.frames[i])}catch(e){}};walk(window.top);
+    /* FLICA's own export page (Schedules → export): asked first, so the .ICS comes even when the menu tree is folded shut */
+    starts.unshift({u:origin+'/full/export_schedule.cgi',t:'export'});
     starts.push({u:origin+'/online/mainmenu.cgi',t:'menu'});
     for(var i=0;i<starts.length&&fetches<MAX;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
     var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
