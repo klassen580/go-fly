@@ -396,6 +396,11 @@ body.noscroll{overflow:hidden}
 .tb-night{filter:brightness(1.8) contrast(1.15) sepia(.25) hue-rotate(180deg) saturate(1.5)}
 .tb-sat{filter:brightness(.8) saturate(.85)}
 select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
+.funt{text-align:center;padding:4px 2px}.funt .fi{font-size:26px;line-height:1}.funt .fb{font-size:26px;font-weight:800;color:var(--acc);margin-top:4px;word-break:break-word}.funt .fl{font-weight:600;margin-top:2px}.funt .fs{font-size:12px;color:var(--mut);margin-top:3px}
+.funban{cursor:pointer;margin-bottom:8px}.funban .fb{font-size:22px}.funban .fi{font-size:22px}.funban .funt{animation:funIn .35s ease}@keyframes funIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.funGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.funGrid .funt{background:var(--card2);border-radius:10px;padding:10px 6px}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.badge{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:3px 9px;font-size:12px;font-weight:600}.badge small{color:var(--mut);font-weight:400;margin-left:4px}
+@media (prefers-reduced-motion:reduce){.funban .funt{animation:none}}
 </style>
 </head>
 <body>
@@ -757,7 +762,7 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
     catch(err){toast(err.message)}};
   if($('#heroDel'))$('#heroDel').onclick=()=>{LS.set('heroOwn','');if(LS.get('heroMode','')==='own')LS.set('heroMode','');heroApply()}}
 /* ---------- what's new (shown once per update) ---------- */
-const WHATSNEW={v:'2026-11-30',items:['Pilots: Go Fly can now be shared. Each pilot gets their own private logbook, schedule, alerts and family link.','Header picture: choose the artwork or your own photo under More.','Crew: rate pilots you fly with (Awesome, Meh, Wiener) and add a note in Logbook → Crew; your briefing shows your history together. Private to you.','Logbook: quick + Add flight, a routes map that finds small strips, and corrected-file imports that update flights instead of duplicating them.']};
+const WHATSNEW={v:'2026-11-30b',items:['Fun stats: times around the Earth, days in the cockpit, milestones, firsts and “today in your logbook”, at the top of Logbook and under Logbook → Fun stats.','Version tag next to the clock flashes “Update ↻” when a newer Go Fly is out.','Pilots: Go Fly can now be shared. Each pilot gets their own private logbook, schedule, alerts and family link.','Header picture: choose the artwork or your own photo under More.','Crew: rate pilots you fly with (Awesome, Meh, Wiener) and add a note in Logbook → Crew; your briefing shows your history together. Private to you.','Logbook: quick + Add flight, a routes map that finds small strips, and corrected-file imports that update flights instead of duplicating them.']};
 function whatsNewRender(){const b=$('#whatsNew');if(!b)return;if(LS.get('whatsNew','')===WHATSNEW.v){b.innerHTML='';return}
   b.innerHTML=`<div class="card" style="border-color:var(--brass)"><div class="row"><h3 style="flex:1;margin:0">What's new</h3><button class="btn sm" id="wnX">Got it</button></div><ul class="small" style="margin:8px 0 0 18px;padding:0">${WHATSNEW.items.map(t=>`<li style="margin-bottom:4px">${esc(t)}</li>`).join('')}</ul></div>`;
   $('#wnX').onclick=()=>{LS.set('whatsNew',WHATSNEW.v);whatsNewRender()}}
@@ -766,7 +771,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.0';
+const APP_VER='2.1';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1789,13 +1794,14 @@ function sumF(list){const t={total:0,pic:0,sic:0,picus:0,dual:0,night:0,ifr:0,xc
 function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,dim));return d.getTime()}
 
 /* ---- UI: shell ---- */
-const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['map','Map'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
+const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['fun','Fun stats'],['map','Map'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
 window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
 function lgRender(){
   $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
   $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
   if(LG.view!=='map'&&LG.mapObj){LG.mapObj.remove();const i=maps.indexOf(LG.mapObj);if(i>=0)maps.splice(i,1);LG.mapObj=null}
-  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,map:lgMap,crew:lgCrew,currency:lgCurrency,data:lgData})[LG.view]();
+  clearInterval(LG.funT);
+  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,fun:lgFun,map:lgMap,crew:lgCrew,currency:lgCurrency,data:lgData})[LG.view]();
 }
 
 /* ---- stats, routes, people ---- */
@@ -1940,6 +1946,95 @@ function lgInsights(){
   const q=$('#pplQ');if(q)q.oninput=()=>{const v=q.value.trim().toLowerCase();$$('#pplT tr[data-n]').forEach(r=>r.style.display=!v||r.dataset.n.includes(v)?'':'none')};
 }
 
+/* ---- fun stats: playful numbers from your own logbook (nothing leaves the device) ---- */
+const FUN_FUEL=[[/^(DH8D|DH8-?4|Q400)/,1150],[/^(B73|B3[789]M|B38|B39|73[0-9M])/,2700],[/^(BE02|B190)/,420],[/^(BE10|BE9|BE20|BE30)/,340],[/^(C56|C55)/,800],[/^(C414|C421)/,150],[/^(C310|PA30|PA34|BE55|BE58)/,100],[/^(C206|C210|PA32)/,55],[/^(M20|C1[5-8]|PA28|RV|SR2|DA4)/,38]];
+const funFuelRate=t=>{t=String(t||'').toUpperCase().replace(/\s/g,'');for(const[re,l]of FUN_FUEL)if(re.test(t))return l;return 0};
+const FUN_MS={hours:[50,100,250,500,1000,1500,2000,2500,3000,4000,5000,6000,7500,10000,12500,15000,20000,25000],
+  flights:[10,50,100,250,500,1000,1500,2000,2500,3000,4000,5000,7500,10000],landings:[10,50,100,250,500,1000,2000,3000,4000,5000,7500,10000,15000],
+  airports:[5,10,25,50,75,100,125,150,200,250,300]};
+const funN=(n,d=0)=>(+n||0).toLocaleString('en-CA',{minimumFractionDigits:d,maximumFractionDigits:d});
+const funMo=k=>'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[+k.slice(5,7)-1]+' '+k.slice(0,4);
+function funPos(id){const k=lgApKey(id);if(!k)return null;const all={...LG_AP,...lgApUser()};return all[k]?{k,p:all[k]}:null}
+function funStats(){
+  const fl=LG.flights.filter(f=>f.date&&tTime(f)>0&&!(f.sim>0&&!f.from)).slice().sort((a,b)=>(a.date>b.date)-(a.date<b.date));
+  if(!fl.length)return null;
+  const S={fl,n:fl.length,hrs:0,night:0,ld:0,km:0,legs:0,distLegs:0,fuel:0,fuelH:0,miss:new Set(),aps:new Set(),tails:new Set(),
+    longest:null,shortest:null,ext:{N:null,S:null,E:null,W:null},routes:new Map(),types:new Map(),firstType:new Map(),years:new Map(),months:new Map(),ms:[]};
+  const acc={hours:0,flights:0,landings:0,airports:new Set()},next={hours:0,flights:0,landings:0,airports:0};
+  const hit=(kind,val,date)=>{const L=FUN_MS[kind];while(next[kind]<L.length&&val>=L[next[kind]]){S.ms.push({kind,v:L[next[kind]],date});next[kind]++}};
+  for(const f of fl){const h=tTime(f);S.hrs+=h;S.night+=+f.night||0;const ld=(+f.ldDay||0)+(+f.ldNight||0);S.ld+=ld;
+    if(f.reg)S.tails.add(String(f.reg).toUpperCase());
+    const ty=String(f.type||'').toUpperCase();if(ty){const t=S.types.get(ty)||{n:0,h:0};t.n++;t.h+=h;S.types.set(ty,t);if(!S.firstType.has(ty))S.firstType.set(ty,f)}
+    const r=funFuelRate(ty);if(r){S.fuel+=r*h;S.fuelH+=h}
+    const y=f.date.slice(0,4),m=f.date.slice(0,7);S.years.set(y,(S.years.get(y)||0)+h);S.months.set(m,(S.months.get(m)||0)+h);
+    const A=f.from&&funPos(f.from),B=f.to&&funPos(f.to);
+    for(const[id,P]of[[f.from,A],[f.to,B]]){if(!id)continue;const k=P?P.k:String(id).toUpperCase();S.aps.add(k);acc.airports.add(k);if(!P)S.miss.add(String(id).toUpperCase());
+      if(P){const[la,lo]=P.p;const e=S.ext;if(!e.N||la>e.N.p[0])e.N=P;if(!e.S||la<e.S.p[0])e.S=P;if(!e.E||lo>e.E.p[1])e.E=P;if(!e.W||lo<e.W.p[1])e.W=P}}
+    if(f.from&&f.to){S.legs++;if(A&&B&&A.k!==B.k){const km=nmBetween(A.p,B.p)*1.852;S.km+=km;S.distLegs++;
+        if(!S.longest||km>S.longest.km)S.longest={km,f,a:A.k,b:B.k};if(km>=5&&(!S.shortest||km<S.shortest.km))S.shortest={km,f,a:A.k,b:B.k};
+        const rk=[A.k,B.k].sort().join('–');S.routes.set(rk,(S.routes.get(rk)||0)+1)}}
+    acc.hours+=h;acc.flights++;acc.landings+=ld;hit('hours',acc.hours,f.date);hit('flights',acc.flights,f.date);hit('landings',acc.landings,f.date);hit('airports',acc.airports.size,f.date)}
+  S.next=Object.keys(FUN_MS).map(k=>{const L=FUN_MS[k],v={hours:acc.hours,flights:acc.flights,landings:acc.landings,airports:acc.airports.size}[k];return L[next[k]]?{kind:k,v:L[next[k]],left:L[next[k]]-v}:null}).filter(Boolean);
+  S.topRoute=[...S.routes].sort((a,b)=>b[1]-a[1])[0]||null;
+  S.busyYear=[...S.years].sort((a,b)=>b[1]-a[1])[0];S.busyMonth=[...S.months].sort((a,b)=>b[1]-a[1])[0];
+  S.firstPic=fl.find(f=>(+f.pic||0)>0)||null;
+  const md=new Date().toISOString().slice(5,10),yr=new Date().toISOString().slice(0,4);
+  S.onThisDay=fl.filter(f=>f.date.slice(5,10)===md&&f.date.slice(0,4)<yr).reverse();
+  return S}
+const FUN_MSN={hours:'hours',flights:'flights',landings:'landings',airports:'airports'};
+/* the facts, most fun first; each {ic, big, line, sub} */
+function funFacts(S){const F=[],days=S.hrs/24,earth=S.km/40075,cov=S.legs?S.distLegs/S.legs:0;
+  const dh=d=>{const D=Math.floor(d),H=Math.round((d-D)*24);return`${funN(D)} day${D===1?'':'s'}${H?` ${H} h`:''}`};
+  if(S.km>0)F.push({ic:'🌍',big:funN(earth,earth<10?1:0)+'×',line:`around the Earth`,sub:`${funN(S.km)} km flown${cov<.98?` (from ${Math.round(cov*100)}% of your legs with known airports)`:''}`});
+  F.push({ic:'⏱️',big:dh(days),line:'in the cockpit, back to back',sub:`${fmtTot(S.hrs)} h total · ${(days/30.44).toFixed(1)} months without leaving the seat`});
+  if(S.km>0)F.push({ic:'🌙',big:funN(S.km/384400,2),line:'trips to the Moon',sub:`${funN(S.km/768800,2)} there and back`});
+  if(S.night>0)F.push({ic:'🌌',big:dh(S.night/24),line:'of solid darkness',sub:`${fmtTot(S.night)} h of night flying`});
+  F.push({ic:'🛬',big:funN(S.ld),line:'landings',sub:S.ld?`one every ${(S.hrs/S.ld).toFixed(1)} h of flying`:''});
+  F.push({ic:'🍿',big:funN(S.hrs/2),line:'feature films',sub:'what your block time would fit, at 2 hours a movie'});
+  if(S.longest)F.push({ic:'📏',big:`${funN(S.longest.km)} km`,line:`longest leg · ${S.longest.a}–${S.longest.b}`,sub:`${fmtD(S.longest.f.date)}${S.longest.f.type?' · '+S.longest.f.type:''}`});
+  if(S.topRoute)F.push({ic:'🔁',big:S.topRoute[0],line:'most-flown route',sub:`${funN(S.topRoute[1])} times`});
+  F.push({ic:'📍',big:funN(S.aps.size),line:'airports visited',sub:S.ext.N?`farthest north ${S.ext.N.k}, south ${S.ext.S.k}, east ${S.ext.E.k}, west ${S.ext.W.k}`:''});
+  F.push({ic:'✈️',big:funN(S.tails.size),line:'different aircraft (tails)',sub:`${S.types.size} type${S.types.size===1?'':'s'}`});
+  if(S.km>0)F.push({ic:'💥',big:dh(S.km/1225/24),line:'at the speed of sound',sub:'to cover all your distance at Mach 1 (sea level)'});
+  if(S.fuel>0){const cars=S.fuel/55;F.push({ic:'⛽',big:funN(Math.round(S.fuel/1000)*1000),line:'litres of fuel, roughly',sub:`about ${funN(cars)} car tanks${S.fuelH<S.hrs*.95?` · rough rates for ${Math.round(S.fuelH/S.hrs*100)}% of your hours`:''}`})}
+  if(S.busyYear)F.push({ic:'📅',big:S.busyYear[0],line:'your busiest year',sub:`${fmtTot(S.busyYear[1])} h · best month ${funMo(S.busyMonth[0])} with ${fmtTot(S.busyMonth[1])} h`});
+  if(S.onThisDay.length){const f=S.onThisDay[0],ago=new Date().getUTCFullYear()-+f.date.slice(0,4);F.unshift({ic:'🕰️',big:`${ago} year${ago>1?'s':''} ago`,line:'today in your logbook',sub:`${f.from||'?'} → ${f.to||'?'}${f.type?' in the '+f.type:''}${f.reg?' '+f.reg:''}${S.onThisDay.length>1?` (+${S.onThisDay.length-1} more on this date)`:''}`})}
+  const nx=S.next.slice().sort((a,b)=>a.left/a.v-b.left/b.v)[0];
+  if(nx)F.push({ic:'🏁',big:`${funN(Math.ceil(nx.left))} to go`,line:`to ${funN(nx.v)} ${FUN_MSN[nx.kind]}`,sub:nx.kind==='hours'?`about ${Math.max(1,Math.round(nx.left/Math.max(1,(S.hrs/S.n))))} more flights at your average sector`:''});
+  return F}
+const funTile=x=>`<div class="funt"><div class="fi">${x.ic}</div><div class="fb">${esc(x.big)}</div><div class="fl">${esc(x.line)}</div>${x.sub?`<div class="fs">${esc(x.sub)}</div>`:''}</div>`;
+function funLookupMissing(S){if(!S||!S.miss.size||LG.funLook)return;LG.funLook=1;
+  lgApLookupAW([...S.miss]).then(f=>{if(Object.keys(f).length){if(LG.view==='fun')lgFun();else if(LG.view==='flights')funBanner()}}).catch(()=>{})}
+/* small rotating card at the top of the Flights list */
+function funBanner(){const box=$('#funBan');if(!box)return;clearInterval(LG.funT);
+  if(LG.set.funOff){box.innerHTML='';return}
+  const S=funStats();if(!S||S.n<5){box.innerHTML='';return}
+  const F=funFacts(S);LG.funI=(LG.funI||0)%F.length;
+  const paint=()=>{const x=F[LG.funI];box.innerHTML=`<div class="card funban" role="button" tabindex="0" aria-label="Fun stats: tap for the next one">${funTile(x)}
+    <div class="row small" style="margin-top:6px"><span class="muted" style="flex:1">${LG.funI+1} / ${F.length} · tap for next</span><button class="btn sm" id="funAll">See all</button></div></div>`;
+    box.querySelector('.funban').onclick=e=>{if(e.target.id==='funAll'){LG.view='fun';lgRender();return}LG.funI=(LG.funI+1)%F.length;paint()};
+    box.querySelector('.funban').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.target.click()}}};
+  paint();
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)LG.funT=setInterval(()=>{if(!document.body.contains(box)||!$('#funBan')){clearInterval(LG.funT);return}if(!document.hidden){LG.funI=(LG.funI+1)%F.length;paint()}},9000);
+  funLookupMissing(S)}
+function lgFun(){clearInterval(LG.funT);const S=funStats();
+  if(!S){$('#lgView').innerHTML='<div class="card muted">Fun stats appear once you log or import flights.</div>';return}
+  const F=funFacts(S);
+  const types=[...S.types].sort((a,b)=>b[1].n-a[1].n);
+  const msByKind=k=>S.ms.filter(m=>m.kind===k);
+  let h=`<div class="card"><h3>Fun stats</h3><div class="funGrid">${F.map(funTile).join('')}</div>
+    <div class="small muted" style="margin-top:8px">From your own logbook. Distances are great-circle between airports; fuel uses rough typical burn rates per type, so treat it as a ballpark.</div></div>
+  <div class="card"><h3>Firsts</h3><table><tr><td>First flight</td><td>${esc(fmtD(S.fl[0].date))}</td><td class="small">${esc([S.fl[0].type,S.fl[0].reg,(S.fl[0].from||'')+(S.fl[0].to&&S.fl[0].to!==S.fl[0].from?' → '+S.fl[0].to:'')].filter(Boolean).join(' · '))}</td></tr>
+    ${S.firstPic?`<tr><td>First PIC time</td><td>${esc(fmtD(S.firstPic.date))}</td><td class="small">${esc([S.firstPic.type,S.firstPic.reg].filter(Boolean).join(' · '))}</td></tr>`:''}
+    ${types.map(([t,o])=>{const f=S.firstType.get(t);return`<tr><td>First ${esc(t)}</td><td>${esc(fmtD(f.date))}</td><td class="small">${funN(o.n)} flights · ${fmtTot(o.h)} h</td></tr>`}).join('')}</table></div>
+  <div class="card"><h3>Milestones</h3>${['hours','flights','landings','airports'].map(k=>{const L=msByKind(k),nx=S.next.find(x=>x.kind===k);
+      return`<div style="margin:8px 0"><div class="small"><b>${FUN_MSN[k][0].toUpperCase()+FUN_MSN[k].slice(1)}</b>${nx?` <span class="muted">· next ${funN(nx.v)} in ${funN(Math.ceil(nx.left))}</span>`:''}</div><div class="badges">${L.map(m=>`<span class="badge" title="${esc(fmtD(m.date))}">🏅 ${funN(m.v)}<small>${esc(m.date.slice(0,4))}</small></span>`).join('')||'<span class="muted small">First one coming up.</span>'}</div></div>`}).join('')}</div>
+  ${S.onThisDay.length?`<div class="card"><h3>On this day</h3>${S.onThisDay.slice(0,10).map(f=>`<div class="small" style="margin:4px 0"><b>${esc(f.date.slice(0,4))}</b> · ${esc(f.from||'?')} → ${esc(f.to||'?')}${f.type?' · '+esc(f.type):''}${f.reg?' '+esc(f.reg):''}${f.other?' · with '+esc(f.other):''}</div>`).join('')}</div>`:''}
+  <div class="card"><div class="row"><span class="small" style="flex:1">Show a fun stat at the top of your flights</span><input type="checkbox" id="funOn" ${LG.set.funOff?'':'checked'} style="width:auto"></div></div><div style="height:70px"></div>`;
+  $('#lgView').innerHTML=h;
+  $('#funOn').onchange=e=>{LG.set.funOff=!e.target.checked;LS.set('logset',LG.set)};
+  funLookupMissing(S)}
+
 /* ---- flights list ---- */
 function lgFlights(){
   const v=$('#lgView');
@@ -1948,7 +2043,7 @@ function lgFlights(){
   const q=LG.q.toUpperCase();
   const list=LG.flights.filter(f=>(LG.year==='all'||(f.date||'').startsWith(LG.year))&&(!q||[f.fno,f.from,f.to,f.type,f.reg,f.other,f.remarks,f.pos].join(' ').toUpperCase().includes(q)));
   const t=sumF(list);
-  let h=`<div class="btnrow" style="margin-bottom:8px"><button class="btn pri" id="lgAddBtn" style="flex:1">+ Add flight</button></div>`;
+  let h=`<div id="funBan"></div><div class="btnrow" style="margin-bottom:8px"><button class="btn pri" id="lgAddBtn" style="flex:1">+ Add flight</button></div>`;
   h+=`<div class="row" style="margin-bottom:6px"><input id="lgQ" type="search" placeholder="Search flight, airport, type, reg, name…" value="${esc(LG.q)}"><select id="lgYear" style="width:auto">${['all',...years].map(y=>`<option value="${esc(y)}" ${LG.year===y?'selected':''}>${y==='all'?'All years':esc(y)}</option>`).join('')}</select></div>`;
   h+=`<div class="small muted" style="margin:0 2px 4px">${list.length.toLocaleString('en-CA')} flights · ${fmtTot(t.total)} h${LG.q||LG.year!=='all'?' (filtered)':''}</div>`;
   let mon='',shown=0;
@@ -1966,6 +2061,7 @@ function lgFlights(){
   if($('#lgMore'))$('#lgMore').onclick=()=>{LG.limit+=300;lgFlights()};
   $$('#lgView .lgr').forEach(r=>r.onclick=()=>lgOpen(r.dataset.id));
   if($('#lgAddBtn'))$('#lgAddBtn').onclick=()=>lgQuick();
+  funBanner();
 }
 
 /* ---- entry form ---- */
