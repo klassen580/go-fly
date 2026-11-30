@@ -776,7 +776,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.16';
+const APP_VER='2.17';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3345,7 +3345,7 @@ function flicaFromPR(text){
   var OK=/schedule|calendar|export|download|outlook|ical|\bics\b|vcs|CalendarUpd|month/i;
   var NO=/sign.?out|log.?out|log.?off|bid|trade|submit|request|drop|pick.?up|swap|sick|opentime|open.?time|release|award|delete|cancel|alert|account|password|option|lookup|pairing|help|tutorial|contact|history|session|logbook|log.?book|flight.?log|purchase|order/i;
   var FILE=/export|download|outlook|ical|\bics\b|vcs|CalendarUpd|\.exe/i;
-  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],diag=[],fetches=0,MAX=40,ICS=null;
+  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],diag=[],fetches=0,MAX=40,ICS=null,ROBOT=false;
   function bad(u){try{return NO.test(new URL(u).pathname)}catch(e){return true}}
   function abs(u,base){try{var x=new URL(u,base);return x.origin===origin?x.href.split('#')[0]:null}catch(e){return null}}
   function linksIn(doc,base){var out=[];
@@ -3370,7 +3370,7 @@ function flicaFromPR(text){
       if(nv&&nv!==v){y.searchParams.set(k,nv);out.push(y.href)}})})}catch(e){}
     return out.filter(function(v,i,a){return a.indexOf(v)===i})}
   async function get(u){if(seen[u]||fetches>=MAX)return null;seen[u]=1;fetches++;tried.push(u.replace(origin,''));
-    try{var r=await fetch(u,{credentials:'include'});if(!r.ok)return null;var b=new Uint8Array(await r.arrayBuffer());return{b:b,ct:r.headers.get('content-type')||'',cd:r.headers.get('content-disposition')||''}}catch(e){return null}}
+    try{var r=await fetch(u,{credentials:'include'});if(!r.ok)return null;var b=new Uint8Array(await r.arrayBuffer());if(isRobot(b)){ROBOT=true;tried.push('robot check at '+u.replace(origin,''));return null}return{b:b,ct:r.headers.get('content-type')||'',cd:r.headers.get('content-disposition')||''}}catch(e){return null}}
   /* FLICA's export page is a form ("Choose Format" + Continue). Ask it for vCalendar v2.0 (.ICS), or v1.0 (.VCS) if that's all
      there is. Only on export pages, only forms with a calendar-format list; it fills in nothing else and never sends other forms. */
   async function exportForms(doc,u){
@@ -3406,6 +3406,33 @@ function flicaFromPR(text){
     try{var r=await fetch(eu,{credentials:'include'});var b=new Uint8Array(await r.arrayBuffer());
       if(r.ok&&isFile(b,r.headers.get('content-type')||'')){var f=fp(b);if(!files.some(function(x){return x.fp===f}))files.push({name:'schedule'+(mo?'_'+mo:'')+'.ics',b64:b64(b),fp:f,via:'export after '+mo})}
       else if(diag.length<16)diag.push({after:u.replace(origin,''),status:r.status,ct:r.headers.get('content-type')||'',head:new TextDecoder().decode(b.subarray(0,1500))})}catch(e){}}
+  function isRobot(b){try{return/g-recaptcha|not a robot/i.test(new TextDecoder().decode(b.subarray(0,20000)))}catch(e){return false}}
+  /* FLICA's exporter, month by month: export_schedule.cgi?ICSFormat=T&Schedule=MMYY answers with "Select the activities … to add
+     to your calendar" (a checkbox list posting to export_schedule.cgi?formpost…). Ticking them all (its own Select All) and sending
+     that form returns the .ICS. Only that export form is ever sent. Last month, this month and the next two. */
+  async function directExport(){var now=new Date();
+    for(var o=-1;o<=2&&!ROBOT&&fetches<MAX;o++){var d=new Date(now.getFullYear(),now.getMonth()+o,1),mo=String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(2);
+      var base=ICS||abs('/full/export_schedule.cgi?ICSFormat=T&Schedule=',origin+'/'),x=new URL(base);x.searchParams.set('Schedule',mo);
+      say('getting '+mo.slice(0,2)+'/'+mo.slice(2)+'…');fetches++;tried.push('direct '+mo);
+      try{var r=await fetch(x.href,{credentials:'include'});var b=new Uint8Array(await r.arrayBuffer());if(isRobot(b)){ROBOT=true;tried.push('robot check');break}
+        if(r.ok&&isFile(b,r.headers.get('content-type')||'')){addFile(b,mo,'direct');continue}
+        var doc=new DOMParser().parseFromString(new TextDecoder().decode(b),'text/html'),fm=null,fms=doc.querySelectorAll('form');
+        for(var i=0;i<fms.length;i++){var a=abs(fms[i].getAttribute('action')||x.href,x.href);if(a&&/export_schedule/i.test(a)&&!bad(a)){fm=fms[i];fm._a=a;break}}
+        if(!fm){if(diag.length<16)diag.push({direct:mo,status:r.status,head:new TextDecoder().decode(b.subarray(0,3000))});continue}
+        var q=new URLSearchParams(),els=fm.querySelectorAll('input,select,textarea'),sub=false,boxes=0;
+        for(var e=0;e<els.length;e++){var el=els[e],ty=(el.getAttribute('type')||'').toLowerCase(),nm=el.getAttribute('name');if(!nm||el.disabled)continue;
+          if(ty==='submit'||ty==='image'){if(!sub){sub=true;q.append(nm,el.getAttribute('value')||'')}continue}
+          if(ty==='button'||ty==='reset'||ty==='file')continue;
+          if(ty==='checkbox'){boxes++;q.append(nm,el.getAttribute('value')||'on');continue}
+          if(ty==='radio'&&!el.hasAttribute('checked'))continue;
+          if(el.tagName==='SELECT'){var so=el.options[el.selectedIndex];if(so)q.append(nm,so.value)}else q.append(nm,el.getAttribute('value')||el.value||'')}
+        if(!boxes){if(diag.length<16)diag.push({direct:mo,form:fm._a.replace(origin,''),note:'no activities',head:new TextDecoder().decode(b.subarray(0,6000))});continue}
+        fetches++;tried.push('export form '+mo+' ('+boxes+' activities)');
+        var r2=await fetch(fm._a,{method:(fm.getAttribute('method')||'post').toUpperCase()==='GET'?'GET':'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q.toString()});
+        var b2=new Uint8Array(await r2.arrayBuffer());
+        if(r2.ok&&isFile(b2,r2.headers.get('content-type')||''))addFile(b2,mo,'export form');
+        else if(diag.length<16)diag.push({direct:mo,form:fm._a.replace(origin,''),sent:q.toString().slice(0,2000),status:r2.status,ct:r2.headers.get('content-type')||'',page:new TextDecoder().decode(b.subarray(0,8000)),reply:new TextDecoder().decode(b2.subarray(0,3000))})}catch(err){}}}
+  function addFile(b,mo,via){var f=fp(b);if(!files.some(function(x){return x.fp===f}))files.push({name:'schedule_'+mo+'.ics',b64:b64(b),fp:f,via:via+' '+mo})}
   async function visit(u,depth,label){
     var r=await get(u);if(!r)return;
     if(/scheduledetail/i.test(u)&&!isFile(r.b,r.ct)){
@@ -3429,13 +3456,16 @@ function flicaFromPR(text){
     /* FLICA's own export page (Schedules → export): asked first, so the .ICS comes even when the menu tree is folded shut */
     starts.unshift({u:origin+'/full/export_schedule.cgi',t:'export'});
     starts.push({u:origin+'/online/mainmenu.cgi',t:'menu'});
-    for(var i=0;i<starts.length&&fetches<MAX;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
+    /* the direct way first (a handful of requests): each month's .ICS straight from the exporter. The wider crawl below only runs
+       if that found nothing, and stops if FLICA asks for its "I'm not a robot" check, which only the pilot can answer on FLICA. */
+    await directExport();
+    if(!files.length&&!ROBOT)for(var i=0;i<starts.length&&fetches<MAX&&!ROBOT;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
     var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
     var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),tried:tried.slice(0,80),diag:files.length?[]:diag};
     var json=JSON.stringify(payload),enc='';
     try{var z=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());enc='z'+b64(z)}catch(e){enc='j'+b64(new TextEncoder().encode(json))}
     enc=enc.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-    say(files.length?'found '+files.length+' schedule file'+(files.length>1?'s':'')+'. Tap Send to import.':'no export file found, but Go Fly can try reading the schedule pages. Open Schedules → a month first if it fails.');
+    say(files.length?'found '+files.length+' schedule file'+(files.length>1?'s':'')+'. Tap Send to import.':ROBOT?'FLICA wants its "I\'m not a robot" check. Open Schedules → a month here on FLICA, tick the box, then tap the bookmark again.':'no export file found, but Go Fly can try reading the schedule pages. Open Schedules → a month first if it fails.');
     btn('Send to Go Fly ›',function(){
       if(enc.length<1800000){window.open(GO+'/#flicadata='+enc,'_blank');return}
       var w=window.open(GO+'/#flicarecv','_blank');window.addEventListener('message',function h(e){if(e.origin===GO&&e.data==='gofly-ready'&&e.source===w){w.postMessage(payload,GO);window.removeEventListener('message',h)}});
