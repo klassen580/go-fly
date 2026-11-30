@@ -565,7 +565,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
       <div class="card" id="heroCard"><h3>Header picture</h3><div id="heroBody"></div></div>
       <div class="card" id="famCard"><h3>Family link</h3><div id="famBody" class="small muted">Loading…</div></div>
       <div class="card" id="sndCard"><h3>Sound</h3><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sndOn"> Fly-by when you open Go Fly</label>
-        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Aircraft</span><select id="sndPlane" style="flex:1"><option value="p51">P-51 Mustang</option><option value="dc3">DC-3</option><option value="b737">Boeing 737</option><option value="f18">F/A-18 Hornet</option><option value="mix">A different one each time</option></select></div><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div>
+        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Aircraft</span><select id="sndPlane" style="flex:1"><option value="p51">P-51 Mustang</option><option value="m20">Mooney M20C</option><option value="dc3">DC-3</option><option value="b737">Boeing 737</option><option value="f18">F/A-18 Hornet</option><option value="mix">A different one each time</option></select></div><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div>
         <h3 style="margin-top:14px">Briefing voice</h3>
         <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
         <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
@@ -715,6 +715,8 @@ function spaceCardHTML(w){
 const FLYBY={
   p51:{name:'P-51 Mustang',D:5.2,v:125,d0:45,parts:[['sawtooth',96,.55],['sawtooth',150,.35],['square',48,.30],['sawtooth',300,.18],['triangle',194,.15]],wob:24,wobG:.22,air:900,airG:.35,gain:.22},
   /* two 14-cylinder radials ~2,050 rpm (firing ~240 Hz, uneven radial chug), 3-blade props ~62 Hz; slower and lower; the two engines beat */
+  /* Mooney M20C: Lycoming O-360 flat-four ~2,700 rpm (firing and 2-blade prop both ~90 Hz, a buzzier, lighter note), ~145 kt, low pass */
+  m20:{name:'Mooney M20C',D:5.6,v:75,d0:38,parts:[['sawtooth',90,.55],['square',45,.26],['sawtooth',180,.32],['sawtooth',270,.16],['triangle',362,.1]],wob:11,wobG:.16,air:1300,airG:.32,gain:.23},
   dc3:{name:'DC-3',D:7.2,v:72,d0:60,parts:[['sawtooth',62,.5],['sawtooth',63.3,.45],['square',31,.32],['sawtooth',120,.3],['sawtooth',241,.14],['triangle',124,.18]],wob:17,wobG:.3,air:600,airG:.3,gain:.24}};
 function flybyGraph(ctx,out,vol=1,t0=0,cfg=FLYBY.p51){
   const D=cfg.D,N=260,c=343,v=cfg.v,d0=cfg.d0,tc=D/2,sr=ctx.sampleRate;
@@ -768,7 +770,7 @@ function jetGraph(ctx,out,vol,t0,cfg){
   if(cfg.crackle){const cb=ctx.createBuffer(1,n,sr),cd=cb.getChannelData(0);for(let i=0;i<n;i++)if(Math.random()<.0016){const L=Math.floor(sr*.004),a=(Math.random()*.8+.2);for(let k=0;k<L&&i+k<n;k++)cd[i+k]+=(Math.random()*2-1)*a*(1-k/L)}
     const cs=ctx.createBufferSource();cs.buffer=cb;const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=700;const cg=ctx.createGain();cg.gain.value=0;curve(cg.gain,cfg.crackle,aRoar);cs.connect(hp).connect(cg).connect(bus);cs.start(t0);cs.stop(t0+D)}
   return D}
-const FLY_ALL=['p51','dc3','b737','f18'];
+const FLY_ALL=['p51','m20','dc3','b737','f18'];
 function flybyPick(){const k=LS.get('sndPlane','p51');if(k!=='mix')return FLY_ALL.includes(k)?k:'p51';const last=LS.get('sndLast','');const opts=FLY_ALL.filter(x=>x!==last);const r=opts[Math.floor(Math.random()*opts.length)];LS.set('sndLast',r);return r}
 function flybyPlay(ctx,out,vol,t0,k){return JETS[k]?jetGraph(ctx,out,vol,t0,JETS[k]):flybyGraph(ctx,out,vol,t0,FLYBY[k]||FLYBY.p51)}
 let SND_CTX=null;
