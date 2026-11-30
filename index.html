@@ -777,7 +777,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.24';
+const APP_VER='2.25';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1512,7 +1512,9 @@ async function pollTraffic(){
       if(!tiles){T.data={};renderTraffic();$('#trStatus').textContent='Zoom in to see traffic (this view is wider than the feed can cover)';T.busy=false;T.timer=setTimeout(pollTraffic,8000);return}
       const got=[];for(let i=0;i<tiles.length;i+=4){const part=await Promise.allSettled(tiles.slice(i,i+4).map(t=>fetchTraffic(t[0],t[1],250,tileBox(t))));for(const p of part)if(p.status==='fulfilled')got.push(...p.value)}
       if(!got.length)throw new Error('no traffic data');list=got;T.nTiles=tiles.length;note=` · whole view, updates every ${tiles.length>12?30:20} s`}
-    const inView=b.pad(.05);T.data={};list.forEach(a=>{if(a.lat!=null&&a.lon!=null&&inView.contains([a.lat,a.lon]))T.data[a.hex]=a});
+    /* only trim to the view when the grid of areas was used (it overlaps the edges); a map that hasn't been sized yet has no real bounds */
+    const trim=r>250&&b.getNorth()-b.getSouth()>0.5,inView=trim?b.pad(.1):null;
+    T.data={};list.forEach(a=>{if(a.lat!=null&&a.lon!=null&&(!trim||inView.contains([a.lat,a.lon])))T.data[a.hex]=a});
     renderTraffic();$('#trStatus').textContent=`${Object.keys(T.data).length.toLocaleString('en-CA')} aircraft · ${T.src}${note}`;T.wide=r>250;
   }catch(e){$('#trStatus').textContent='Traffic feed unreachable ('+(e.message||'error')+')'}
   T.busy=false;if(T.again){T.again=false;T.timer=setTimeout(pollTraffic,50)}else T.timer=setTimeout(pollTraffic,T.wide?(T.nTiles>12?30000:20000):8000);
