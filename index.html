@@ -2025,7 +2025,7 @@ function lgImportPreview(text,name){
   if(hi<0){toast('No "Date" column found in that file');return}
   const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
   const have=new Set(LG.flights.map(dupKey));const recs=[];let bad=0,dup=0;
-  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}if(have.has(dupKey(c))){dup++;continue}have.add(dupKey(c));recs.push(c)}
+  for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}if(have.has(dupKey(c))){dup++;continue}recs.push(c)} // only skip flights already in the logbook: two same-day circuits in one file are both real
   LG.imp={recs,name};
   $('#lgImp').innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Import preview · ${esc(name)}</h3>
     <div><b>${recs.length.toLocaleString('en-CA')}</b> new flights${dup?` · ${dup} duplicates skipped`:''}${bad?` · ${bad} rows without a valid date skipped`:''}</div>
