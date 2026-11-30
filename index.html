@@ -630,7 +630,7 @@ const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:LS.get
   cur:LS.get('cur','CYYC'),loc:LS.get('loc',null),auto:LS.get('auto',true),layers:LS.get('layers',{rv:true,eccc:false,metar:true,sigmet:false,pirep:false}),base:LS.get('base','dark')};
 
 /* ---------- toast / clock ---------- */
-let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',3500)}
+let toastT;function toast(m,ms=3500){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',ms)}
 function tick(){const d=new Date();$('#clock').textContent=two(d.getUTCHours())+two(d.getUTCMinutes())+'Z'}
 setInterval(tick,15000);tick();
 
@@ -3568,14 +3568,26 @@ function flicaFromPR(text){
     if(!ROBOT)await monthPages();
     if(!files.length&&!ROBOT)for(var i=0;i<starts.length&&fetches<MAX&&!ROBOT;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
     var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
-    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),months:months,tried:tried.slice(0,80),diag:files.length?[]:diag};
-    var json=JSON.stringify(payload),enc='';
-    try{var z=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());enc='z'+b64(z)}catch(e){enc='j'+b64(new TextEncoder().encode(json))}
-    enc=enc.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    /* troubleshooting parts (tried, diag) never carry FLICA's tokens, form field values, crew names or employee numbers:
+       addresses lose their token=/session values, every <input> value becomes its length, "LAST, FIRST" names and staff numbers are masked.
+       texts and months are the schedule itself (Go Fly reads legs and crew from them); Go Fly masks them too before saving a troubleshooting file. */
+    var SAFE=/^(ICSFormat|Schedule|BlockDate|formpost|GO|whosepage)$/i;
+    var red=function(t){return String(t==null?'':t)
+      .replace(/([?&;](?:token|session|sess|sid|key|auth|hash|sig)[^=&;\s]*=)[^&#'"\s<;]*/gi,'$1…')
+      .replace(/<input\b[^>]*>/gi,function(tag){return tag.replace(/\bvalue\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,function(m0,v){return'value="['+v.replace(/^["']|["']$/g,'').length+' chars]"'})})
+      .replace(/\b(CA|FO|RP|SO|FB|FC|FD|IO|OB|CPT|FA|FF|PU)((?:\s|&nbsp;|<[^>]*>)+)\d{1,7}\b/g,'$1$2####')
+      .replace(/\(\d{3,7}\)/g,'(####)').replace(/\d{5,}/g,function(n){return n.length===8&&/^20\d\d/.test(n)?n:'#####'})
+      .replace(/\b[A-Z][A-Za-z'\u2019-]+(?:[ -][A-Z][A-Za-z'\u2019-]+)*,(?:\s|&nbsp;)*[A-Z][A-Za-z'\u2019-]+(?:[ .][A-Z][A-Za-z'\u2019.-]*)?/g,'LAST, FIRST')};
+    var shape=function(q){var a=[];try{new URLSearchParams(String(q||'')).forEach(function(v,k){a.push(k+'='+(SAFE.test(k)?v:'['+v.length+']'))})}catch(e){}return a.join('&')};
+    var clean=function(o){var x={};Object.keys(o).forEach(function(k){var v=o[k];x[k]=k==='sent'?shape(v):typeof v==='string'?red(v):v});return x};
+    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12).map(function(x){return{u:red(x.u),t:x.t}}),months:months,tried:tried.slice(0,80).map(red),diag:files.length?[]:diag.map(clean)};
     say(files.length?'found '+files.length+' schedule file'+(files.length>1?'s':'')+'. Tap Send to import.':ROBOT?'FLICA wants its "I\'m not a robot" check. Open Schedules → a month here on FLICA, tick the box, then tap the bookmark again.':'no export file found, but Go Fly can try reading the schedule pages. Open Schedules → a month first if it fails.');
+    /* always the handshake: Go Fly opens, says it's ready, and gets the data by postMessage, which it accepts only from *.flica.net
+       (a link carrying the data could be made by any website, so Go Fly no longer reads one) */
     btn('Send to Go Fly ›',function(){
-      if(enc.length<1800000){window.open(GO+'/#flicadata='+enc,'_blank');return}
-      var w=window.open(GO+'/#flicarecv','_blank');window.addEventListener('message',function h(e){if(e.origin===GO&&e.data==='gofly-ready'&&e.source===w){w.postMessage(payload,GO);window.removeEventListener('message',h)}});
+      var w=window.open(GO+'/#flicarecv','_blank');if(!w){say('allow pop-ups for FLICA, then tap Send to Go Fly again.');return}
+      var sent=false,h=function(e){if(!sent&&e.source===w&&e.origin===GO&&e.data==='gofly-ready'){sent=true;w.postMessage(payload,GO);window.removeEventListener('message',h);say('sent to Go Fly. Check the Go Fly tab.')}};
+      window.addEventListener('message',h);
     },true);
     btn('Close',function(){box.remove()});
   })();
@@ -3649,6 +3661,14 @@ function flicaFromDetail(text,bd){
       trip.legs.push({date:d.toISOString().slice(0,10),from:normId(cp[1]),to:normId(cp[2]),dep,arr,fno,dh:dh||undefined,lt:true,src:'flica',trip:trip.code,title:trip.code});continue}
     if(/^Crew:?$/i.test(t)){let k=i+1;while(k+2<T.length&&POS.test(T[k])&&/^\d{1,7}$/.test(T[k+1])){const me=selfNo&&T[k+1]===selfNo;trip.crew.push(T[k]+' '+nm(T[k+2])+(me?' (you)':''));k+=3}i=k-1;continue}}
   flush();return out}
+/* troubleshooting file: the same masking as the bookmark (tokens, input values, staff numbers, "LAST, FIRST" names) */
+const flicaRedact=t=>String(t==null?'':t)
+  .replace(/([?&;](?:token|session|sess|sid|key|auth|hash|sig)[^=&;\s]*=)[^&#'"\s<;]*/gi,'$1…')
+  .replace(/<input\b[^>]*>/gi,tag=>tag.replace(/\bvalue\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,(m0,v)=>'value="['+v.replace(/^["']|["']$/g,'').length+' chars]"'))
+  .replace(/\b(CA|FO|RP|SO|FB|FC|FD|IO|OB|CPT|FA|FF|PU)((?:\s|&nbsp;|<[^>]*>)+)\d{1,7}\b/g,'$1$2####')
+  .replace(/\(\d{3,7}\)/g,'(####)').replace(/\d{5,}/g,n=>n.length===8&&/^20\d\d/.test(n)?n:'#####')
+  .replace(/\b[A-Z][A-Za-z'\u2019-]+(?:[ -][A-Z][A-Za-z'\u2019-]+)*,(?:\s|&nbsp;)*[A-Z][A-Za-z'\u2019-]+(?:[ .][A-Z][A-Za-z'\u2019.-]*)?/g,'LAST, FIRST');
+window.flicaRedact=flicaRedact;
 const b64buf=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u};
 async function flicaReceive(p){
   if(!p||p.v!==1||!/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||'')))return;
@@ -3673,7 +3693,7 @@ async function flicaReceive(p){
 }
 function flicaPendingHTML(){
   const P=SCH.pending;if(!P)return'';
-  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA pages it checked and their text, including FLICA's export page (your schedule, no password). Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
+  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA addresses the bookmark tried (tokens removed), the layout of FLICA's export and schedule pages (form field names and lengths, never their values) and the pages' text with crew names and employee numbers masked. It has no password, cookies or login tokens, but it does show your trips, dates and times. Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
   return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
     ${P.fromText?'<div class="small" style="color:var(--warn);margin-bottom:6px">Read from FLICA\'s page text rather than an export file. Check the legs before relying on them.</div>':''}
     ${P.months.map((x,i)=>`<label class="row" style="padding:6px 0;border-top:1px solid var(--line);gap:8px"><input type="checkbox" data-flm="${i}" ${x.pick?'checked':''} style="width:auto"><b style="min-width:92px">${esc(monName(x.m))}</b><span class="small muted">${x.legs} legs · ${x.n-x.legs} other</span><span class="small" style="margin-left:auto;color:${x.have?'var(--mut)':'var(--VFR)'}">${x.have?'update':'new'}</span></label>`).join('')}
@@ -3685,20 +3705,26 @@ function flicaPendingWire(){
   const P=SCH.pending;if(!P)return;
   $$('[data-flm]').forEach(c=>c.onchange=()=>{P.months[+c.dataset.flm].pick=c.checked});
   if($('#flDismiss'))$('#flDismiss').onclick=()=>{SCH.pending=null;schRender()};
-  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:P.raw.tried,diag:P.raw.diag||[],texts:P.raw.texts,files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');const R=flicaRedact,rt=x=>Array.isArray(x)?x.map(o=>o&&typeof o==='object'?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==='string'?R(v):v])):R(o)):[];
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:rt(P.raw.tried),diag:rt(P.raw.diag),texts:rt(P.raw.texts),files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
     let n=0;for(const m of pick){const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
     SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs`)};
 }
 /* receive from the bookmark: small schedules come in the link itself, big ones by message after Go Fly says it's ready */
+/* receive from the bookmark, only by postMessage from the FLICA tab that opened Go Fly (origin *.flica.net, source = opener).
+   Old bookmarks sent small schedules in the link itself (#flicadata=); any website could make such a link, so it is ignored now. */
 async function flicaInbound(){
   const h=location.hash;
   if(h.startsWith('#flicadata=')){history.replaceState(null,'',location.pathname+location.search);
-    try{const s=h.slice(11),kind=s[0],u=b64buf(s.slice(1));let json;
-      if(kind==='z'){json=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}else json=new TextDecoder().decode(u);
-      await flicaReceive(JSON.parse(json))}catch(e){toast('Could not read the FLICA data: '+e.message)}}
+    toast('Go Fly no longer reads FLICA data from a link. On FLICA, tap the Send to Go Fly bookmark again (if you use the long bookmark, copy it again from Schedule → FLICA → Bookmark setup).',9000)}
   else if(h==='#flicarecv'){history.replaceState(null,'',location.pathname+location.search);
-    if(window.opener){window.addEventListener('message',function on(e){if(!/^https:\/\/[a-z0-9-]+\.flica\.net$/.test(e.origin))return;window.removeEventListener('message',on);flicaReceive(e.data)});try{window.opener.postMessage('gofly-ready','*')}catch(e){}}
+    const op=window.opener;
+    if(op){let got=false,n=0,t=null;
+      const on=e=>{if(got||e.source!==op||!/^https:\/\/[a-z0-9-]+\.flica\.net$/.test(e.origin))return;got=true;clearInterval(t);window.removeEventListener('message',on);flicaReceive(e.data)};
+      window.addEventListener('message',on);
+      const ready=()=>{if(got||++n>15){clearInterval(t);if(!got)toast('No answer from FLICA. Tap the bookmark on FLICA again.');return}try{op.postMessage('gofly-ready','*')}catch(e){}};
+      ready();t=setInterval(ready,1000)}
     else toast('Lost the connection to FLICA. Tap the bookmark again.')}
 }
 function flicaWire(){
