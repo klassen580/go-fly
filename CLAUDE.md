@@ -32,7 +32,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 - gofly-wx Worker: none.
 
 ## Data
-- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`. The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
+- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`, `crew` (crew ratings: `p:<name key>` {name, rating awesome|meh|wiener, note} and per-duty picks `d:<dutyKey>` {names}; private, never in the family page, briefing Share or Listen). The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
 - The browser keeps everything in `localStorage` under `gfw_*` keys and syncs to D1.
 
 ## Rules

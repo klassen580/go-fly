@@ -137,3 +137,13 @@ test('scheduled check runs for every pilot and keeps each pilot\'s alerts separa
   await runCheck(w.env, Date.UTC(2026, 5, 15, 18, 15));
   assert.deepEqual(titles(A), ['Medical expires today'], 'no repeat');
 });
+
+test('crew ratings are private to the pilot who made them', async () => {
+  const w = world(); await approve(w, A, B);
+  await w.call(A, 'sync', { method: 'POST', body: { records: [{ store: 'crew', id: 'p:gardiner timothy', data: { id: 'p:gardiner timothy', kind: 'p', name: 'Timothy Gardiner', rating: 'wiener', note: 'A only' } }] } });
+  assert.equal((await w.call(A, 'sync?since=0')).json.records.filter(r => r.store === 'crew').length, 1);
+  assert.equal((await w.call(B, 'sync?since=0')).json.records.filter(r => r.store === 'crew').length, 0);
+  assert.equal((await w.call(ADMIN, 'sync?since=0')).json.records.length, 0);
+  const fam = (await w.call(A, 'owner/family/preview')).json;
+  assert.ok(!JSON.stringify(fam).includes('wiener') && !JSON.stringify(fam).includes('A only'));
+});

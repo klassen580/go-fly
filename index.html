@@ -750,7 +750,7 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
     catch(err){toast(err.message)}};
   if($('#heroDel'))$('#heroDel').onclick=()=>{LS.set('heroOwn','');if(LS.get('heroMode','')==='own')LS.set('heroMode','');heroApply()}}
 /* ---------- what's new (shown once per update) ---------- */
-const WHATSNEW={v:'2026-11-30',items:['Pilots: Go Fly can now be shared. Each pilot gets their own private logbook, schedule, alerts and family link.','Header picture: choose the artwork or your own photo under More.','Logbook: quick + Add flight, a routes map that finds small strips, and corrected-file imports that update flights instead of duplicating them.']};
+const WHATSNEW={v:'2026-11-30',items:['Pilots: Go Fly can now be shared. Each pilot gets their own private logbook, schedule, alerts and family link.','Header picture: choose the artwork or your own photo under More.','Crew: rate pilots you fly with (Awesome, Meh, Wiener) and add a note in Logbook → Crew; your briefing shows your history together. Private to you.','Logbook: quick + Add flight, a routes map that finds small strips, and corrected-file imports that update flights instead of duplicating them.']};
 function whatsNewRender(){const b=$('#whatsNew');if(!b)return;if(LS.get('whatsNew','')===WHATSNEW.v){b.innerHTML='';return}
   b.innerHTML=`<div class="card" style="border-color:var(--brass)"><div class="row"><h3 style="flex:1;margin:0">What's new</h3><button class="btn sm" id="wnX">Got it</button></div><ul class="small" style="margin:8px 0 0 18px;padding:0">${WHATSNEW.items.map(t=>`<li style="margin-bottom:4px">${esc(t)}</li>`).join('')}</ul></div>`;
   $('#wnX').onclick=()=>{LS.set('whatsNew',WHATSNEW.v);whatsNewRender()}}
@@ -1763,13 +1763,13 @@ function sumF(list){const t={total:0,pic:0,sic:0,picus:0,dual:0,night:0,ifr:0,xc
 function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,dim));return d.getTime()}
 
 /* ---- UI: shell ---- */
-const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['map','Map'],['currency','Currency & checks'],['data','Import & backup']];
+const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['map','Map'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
 window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
 function lgRender(){
   $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
   $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
   if(LG.view!=='map'&&LG.mapObj){LG.mapObj.remove();const i=maps.indexOf(LG.mapObj);if(i>=0)maps.splice(i,1);LG.mapObj=null}
-  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,map:lgMap,currency:lgCurrency,data:lgData})[LG.view]();
+  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,map:lgMap,crew:lgCrew,currency:lgCurrency,data:lgData})[LG.view]();
 }
 
 /* ---- stats, routes, people ---- */
@@ -1777,6 +1777,56 @@ const crewOf=f=>String(f.other||'').split(/[;/]|\s&\s/).map(s=>s.trim()).filter(
 function lgBars(items,fmt=v=>v){const max=Math.max(1,...items.map(x=>x[1]));return items.length?items.map(([k,v])=>`<div style="margin:8px 0"><div class="row small"><span style="flex:1">${esc(k)}</span><b>${fmt(v)}</b></div><div style="height:8px;background:var(--card2);border-radius:5px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${v>0?Math.max(2,v/max*100):0}%;background:var(--acc)"></div></div></div>`).join(''):'<span class="muted small">No data yet.</span>'}
 function countBy(list,fn,val=()=>1){const m=new Map();for(const f of list){for(const k of[].concat(fn(f)||[])){if(k)m.set(k,(m.get(k)||0)+val(f))}}return[...m].sort((a,b)=>b[1]-a[1])}
 
+
+
+/* ---- crew ratings: your private rating and note for pilots you fly with (synced store 'crew', your account only) ---- */
+const CREW_R={awesome:['👍','Awesome'],meh:['😐','Meh'],wiener:['🌭','Wiener']};
+const crewKey=n=>String(n||'').replace(/["“”][^"“”]*["“”]/g,' ').replace(/'[^']*'/g,' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z\s,.-]/g,' ').split(/[\s,.]+/).filter(w=>w.length>0).sort().join(' ');
+const crewList=()=>LS.get('crew',[]);
+function crewGet(name){const k=crewKey(name);return k?crewList().find(x=>x.id==='p:'+k)||null:null}
+function crewPut(name,patch){const k=crewKey(name);if(!k)return null;const L=crewList(),i=L.findIndex(x=>x.id==='p:'+k);
+  const o={...(i>=0?L[i]:{id:'p:'+k,kind:'p',name:String(name).trim()}),...patch,updated:new Date().toISOString()};
+  if(!o.rating&&!o.note&&i>=0)L.splice(i,1);else if(i>=0)L[i]=o;else if(o.rating||o.note)L.push(o);LS.set('crew',L);return o}
+/* flights you logged with this person (Other Pilot field) */
+function crewHistory(name){const k=crewKey(name);if(!k)return{flights:[],days:[],to:[],hours:0};
+  const fl=LG.flights.filter(f=>crewOf(f).some(p=>crewKey(p)===k));
+  const days=[...new Set(fl.map(f=>f.date).filter(Boolean))].sort().reverse();
+  return{flights:fl,days,to:countBy(fl,f=>f.to).slice(0,4).map(x=>x[0]),hours:fl.reduce((a,f)=>a+(+f.block||0),0)}}
+function crewPeople(){const m=new Map();
+  for(const f of LG.flights)for(const p of crewOf(f)){const k=crewKey(p);if(!k)continue;const o=m.get(k)||{name:p,n:0,last:''};o.n++;if((f.date||'')>o.last)o.last=f.date;m.set(k,o)}
+  for(const c of crewList())if(c.kind==='p'){const k=c.id.slice(2);if(!m.has(k))m.set(k,{name:c.name,n:0,last:''})}
+  return[...m.entries()].map(([k,o])=>({key:k,...o,r:crewList().find(x=>x.id==='p:'+k)}))}
+function crewEditor(name,prefix){const c=crewGet(name)||{};
+  return`<div class="seg" style="flex-wrap:wrap;margin-top:6px">${Object.entries(CREW_R).map(([k,[e,n]])=>`<button class="chipb ${c.rating===k?'on':''}" data-${prefix}rate="${k}">${e} ${n}</button>`).join('')}</div>
+    <input data-${prefix}note maxlength="200" placeholder="Short note (only you see this)" value="${esc(c.note||'')}" style="margin-top:6px;width:100%">`}
+function crewWireEditor(root,name,prefix,after){
+  root.querySelectorAll(`[data-${prefix}rate]`).forEach(b=>b.onclick=()=>{const c=crewGet(name)||{},v=b.dataset[prefix+'rate'];crewPut(name,{rating:c.rating===v?'':v});after()});
+  const n=root.querySelector(`[data-${prefix}note]`);if(n)n.onchange=()=>{crewPut(name,{note:n.value.trim().slice(0,200)});toast('Note saved')}}
+const crewSentence=(name,h,c)=>{const fd=d=>fmtD(d);
+  let t=h.flights.length?`You've flown together ${h.flights.length} time${h.flights.length>1?'s':''}${h.days.length?` (last ${fd(h.days[0])}${h.days.length>1?`; also ${h.days.slice(1,4).map(fd).join(', ')}${h.days.length>4?'…':''}`:''})`:''}${h.to.length?`, to ${h.to.join(', ')}`:''}.`:'First time together in your logbook.';
+  if(c&&c.rating)t+=` You rated them ${CREW_R[c.rating][0]} ${CREW_R[c.rating][1]}.`;return t};
+window.crewApi={key:crewKey,get:crewGet,put:crewPut,history:crewHistory,people:crewPeople,editor:crewEditor,wire:crewWireEditor,sentence:crewSentence,R:CREW_R};
+function lgCrew(){
+  const q=crewKey(LG.crewQ||''),all=crewPeople().filter(p=>!q||p.key.includes(q)||crewKey(p.name).split(' ').some(w=>q.split(' ').every(x=>p.key.includes(x))));
+  all.sort((a,b)=>(!!b.r-!!a.r)||(b.n-a.n)||a.name.localeCompare(b.name));
+  const rated=crewList().filter(x=>x.kind==='p'&&x.rating),cnt=k=>rated.filter(x=>x.rating===k).length;
+  let h=`<div class="card"><h3>Crew</h3><div class="small">Pilots from your logbook's Other Pilot column. Rate them and add a note; your briefing shows it when you fly together. Ratings are private to you.</div>
+    <div class="small muted" style="margin-top:4px">${Object.entries(CREW_R).map(([k,[e,n]])=>`${e} ${n} ${cnt(k)}`).join(' · ')}</div>
+    <input id="crQ" type="search" placeholder="Search a name…" value="${esc(LG.crewQ||'')}" style="width:100%;margin-top:8px"></div><div class="card" id="crList">`;
+  if(!all.length)h+=LG.crewQ?`<div class="small">No one called “${esc(LG.crewQ)}” in your logbook yet.</div><button class="btn sm pri" id="crAdd" style="margin-top:6px">Add ${esc(LG.crewQ)}</button>`:`<div class="small muted">Names appear here once your flights have an Other Pilot.</div>`;
+  for(const p of all.slice(0,LG.crewLimit||80)){const open=LG.crewOpen===p.key,rt=p.r&&p.r.rating;
+    h+=`<div class="lgr" data-crew="${esc(p.key)}" style="cursor:pointer;padding:8px 0;border-top:1px solid var(--line)"><div class="row"><b style="flex:1">${esc(p.name)}</b>${rt?`<span title="${esc(CREW_R[rt][1])}">${CREW_R[rt][0]}</span>`:''}</div>
+      <div class="small muted">${p.n?`${p.n} flight${p.n>1?'s':''} together · last ${esc(fmtD(p.last))}`:'not in your logbook yet'}${p.r&&p.r.note&&!open?` · “${esc(p.r.note)}”`:''}</div></div>
+      ${open?`<div class="crEd" data-for="${esc(p.key)}" style="padding:0 0 10px">${crewEditor(p.name,'cr')}<div class="small muted" style="margin-top:6px">${esc(crewSentence(p.name,crewHistory(p.name),null))}</div></div>`:''}`}
+  if(all.length>(LG.crewLimit||80))h+=`<button class="btn sm" id="crMore" style="margin-top:8px">Show more</button>`;
+  h+='</div>';$('#lgView').innerHTML=h;
+  const qi=$('#crQ');qi.oninput=()=>{LG.crewQ=qi.value;const pos=qi.selectionStart;lgCrew();const n=$('#crQ');n.focus();n.setSelectionRange(pos,pos)};
+  if($('#crAdd'))$('#crAdd').onclick=()=>{const n=LG.crewQ.trim();crewPut(n,{note:'',rating:'meh'});LG.crewOpen=crewKey(n);LG.crewQ='';lgCrew()};
+  if($('#crMore'))$('#crMore').onclick=()=>{LG.crewLimit=(LG.crewLimit||80)+200;lgCrew()};
+  $$('#lgView [data-crew]').forEach(r=>r.onclick=()=>{LG.crewOpen=LG.crewOpen===r.dataset.crew?null:r.dataset.crew;lgCrew()});
+  const ed=$('#lgView .crEd');if(ed){const p=all.find(x=>x.key===ed.dataset.for);crewWireEditor(ed,p.name,'cr',lgCrew)}
+}
+window.crewReload=()=>{if(LG.view==='crew'&&$('#lgView'))lgCrew()};
 
 /* ---- positions for airports the built-in list doesn't have: aviationweather.gov first (automatic), then the
    OurAirports list (one ~12 MB download, only when asked). Results are saved with your own airport positions. ---- */
@@ -2438,6 +2488,7 @@ function briefHTML(B){
     <div class="${r.margin<0?'bad':r.margin<60?'warn':''}"><span class="lab">Latest on-block</span><b>${lhm(r.limitEnd,tz)}</b><span class="small">${fHM(Math.abs(r.margin))} ${r.margin>=0?'spare':'over'}</span></div>
     <div><span class="lab">Earliest next report</span><b>${lhm(r.nextReport,tz)}</b><span class="small">${r.restH} h rest</span></div></div></div>`;
   if(crew.length||tails.length)h+=`<div class="card"><h3>Crew</h3>${crew.length?`<div class="crewl small">${crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${tails.length?`<div class="small muted" style="margin-top:4px">Tail ${esc(tails.join(', '))}</div>`:''}</div>`;
+  h+=`<div id="crewBrief">${crewBriefHTML(B)}</div>`;
   h+=faHTML(B);
   for(const l of legs){const x=l.x,tzA=APTZ[x.from]||tz,tzB=APTZ[x.to]||tz;
     const dep=briefTaf(taf[x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[x.to],l.on-3600e3,l.on+3600e3):{cat:null};
@@ -2539,7 +2590,32 @@ function faHTML(B){
     <a class="small" href="${esc(ev.src)}" target="_blank" rel="noopener">${esc(ev.srcName)} ↗</a></div>
     <div class="small muted" style="margin-top:6px">Auto items (in gold) come from this briefing's data. Your company procedures take precedence.</div></div>`;
   return h}
-function faWire(){
+
+/* ---- briefing: who you're flying with today, your history together and your rating (never in Share or Listen) ---- */
+function crewBriefNames(B){const fromSched=[...new Set(B.legs.flatMap(l=>Array.isArray(l.x.crew)?l.x.crew:[]))]
+    .map(c=>String(c).trim()).filter(c=>/^(CA|FO|RP|SO|FB|CPT|FA?O)\b/i.test(c)&&!/\(you\)/i.test(c)).map(c=>c.replace(/^\S+\s+/,''));
+  const pick=(LS.get('crew',[]).find(x=>x.id==='d:'+faDutyKey(B))||{}).names||[];
+  const seen=new Set(),out=[];for(const n of[...fromSched,...pick]){const k=window.crewApi?crewApi.key(n):n;if(k&&!seen.has(k)){seen.add(k);out.push({name:n,mine:pick.includes(n)})}}return out}
+function crewBriefHTML(B){if(!window.crewApi)return'';const C=crewApi,names=crewBriefNames(B);
+  const known=C.people().sort((a,b)=>b.n-a.n).slice(0,400).map(p=>p.name);
+  return`<div class="card"><h3>Flying with</h3>
+    ${names.length?names.map((p,i)=>{const h=C.history(p.name),c=C.get(p.name);return`<div class="crB" data-i="${i}" style="padding:6px 0;border-top:${i?'1px solid var(--line)':'0'}">
+      <div class="row"><b style="flex:1">${esc(p.name)}</b>${c&&c.rating?`<span>${C.R[c.rating][0]}</span>`:''}${p.mine?`<button class="btn sm" data-crx="${i}" aria-label="Remove">✕</button>`:''}</div>
+      <div class="small" style="margin-top:2px">You're flying with ${esc(p.name)} today. ${esc(C.sentence(p.name,h,c))}${c&&c.note?` <i>“${esc(c.note)}”</i>`:''}</div>
+      ${C.editor(p.name,'cb'+i)}</div>`}).join(''):'<div class="small muted">Add who you\'re flying with to see your history together and your rating.</div>'}
+    <div class="row" style="gap:6px;margin-top:8px"><input id="crwIn" list="crwDl" placeholder="Add a pilot…" autocomplete="off" style="flex:1"><button class="btn sm" id="crwAdd">Add</button></div>
+    <datalist id="crwDl">${known.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+    <div class="small muted" style="margin-top:4px">Private to you: not included when you share or listen to the briefing.</div></div>`}
+function crewBriefWire(){const B=BR.data,box=$('#crewBrief');if(!B||!box||!window.crewApi)return;const names=crewBriefNames(B),dk=faDutyKey(B);
+  const refresh=()=>{box.innerHTML=crewBriefHTML(B);crewBriefWire()};
+  const setPick=fn=>{const L=LS.get('crew',[]),i=L.findIndex(x=>x.id==='d:'+dk),cur=i>=0?L[i].names||[]:[],nx=fn(cur);
+    if(i>=0){if(nx.length)L[i]={...L[i],names:nx,updated:new Date().toISOString()};else L.splice(i,1)}else if(nx.length)L.push({id:'d:'+dk,kind:'d',names:nx,updated:new Date().toISOString()});LS.set('crew',L)};
+  names.forEach((p,i)=>{const el=box.querySelector(`.crB[data-i="${i}"]`);if(el)crewApi.wire(el,p.name,'cb'+i,refresh)});
+  box.querySelectorAll('[data-crx]').forEach(b=>b.onclick=()=>{const n=names[+b.dataset.crx].name;setPick(c=>c.filter(x=>x!==n));refresh()});
+  const add=()=>{let v=$('#crwIn').value.trim().replace(/\s+/g,' ');if(!v)return;const m=v.match(/^([^,]+),\s*(.+)$/);if(m)v=m[2]+' '+m[1];if(v===v.toUpperCase())v=v.toLowerCase().replace(/(^|[\s'-])([a-z])/g,(x,a,b)=>a+b.toUpperCase());setPick(c=>c.some(x=>crewApi.key(x)===crewApi.key(v))?c:[...c,v]);refresh()};
+  $('#crwAdd').onclick=add;$('#crwIn').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}}}
+window.crewBriefRefresh=()=>{const box=$('#crewBrief');if(box&&BR.data){box.innerHTML=crewBriefHTML(BR.data);crewBriefWire()}};
+function faWire(){crewBriefWire();
   const c=$('#faCard');if(!c)return;const re=()=>{c.outerHTML=faHTML(BR.data);faWire()};
   $('#faEdit').onclick=()=>{if(FA.edit){c.querySelectorAll('[data-fastd]').forEach(t=>{FA.std[t.dataset.fastd]=t.value.split('\n').map(s=>s.trim()).filter(Boolean)});LS.set('fabrief',FA.std)}FA.edit=!FA.edit;re()};
   if($('#faReset'))$('#faReset').onclick=()=>{FA.std=Object.assign({},FA_DEF);LS.set('fabrief',{});FA.edit=false;re()};
@@ -3276,9 +3352,9 @@ flicaInbound();
    ===================================================================== */
 (function(){
 const ON_WEB=location.protocol==='https:';
-const ARR={log:'log',logbf:'logbf',sched:'sched',checks:'checks'};            // stores that are lists of {id}
+const ARR={log:'log',logbf:'logbf',sched:'sched',checks:'checks',crew:'crew'};            // stores that are lists of {id}
 const ONE={logmeta:()=>({set:LS.get('logset',{}),ap:LS.get('logap',{})}),prefs:()=>({favs:LS.get('favs',[]),units:LS.get('units',{})})};
-const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_checks','gfw_logset','gfw_logap','gfw_favs','gfw_units']);
+const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_checks','gfw_crew','gfw_logset','gfw_logap','gfw_favs','gfw_units']);
 const Y={busy:false,me:null,state:'',last:LS.get('syncLastAt',''),timer:null,applying:false};
 const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h.toString(36)+':'+s.length};
 const snapGet=()=>LS.get('syncSnap',null),snapSet=v=>LS.set('syncSnap',v);
@@ -3312,6 +3388,7 @@ function applyServer(records,firstTime){
   if(changed.has('log')||changed.has('logbf')||changed.has('logmeta'))window.lgReload&&window.lgReload();
   if(changed.has('sched'))window.schReloadData&&window.schReloadData();
   if(changed.has('checks'))window.chkReload&&window.chkReload();
+  if(changed.has('crew')){window.crewReload&&window.crewReload();window.crewBriefRefresh&&window.crewBriefRefresh()}
   if(changed.has('prefs')){S.favs=LS.get('favs',S.favs);S.units=LS.get('units',S.units);if(S.tab==='fav')loadFavs()}
   return changed.size}
 async function syncNow(manual){
