@@ -82,19 +82,21 @@ export async function runCheckFor(env, owner, nowMs = Date.now()) {
   const prefs = { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: true, ...saved };
   if (!prefs.enabled) return { skipped: 'disabled' };
   const out = [];
-  // 0) licence and check expiries: one push when it enters its reminder window, at 7 days, on the day, and once expired
+  // 0) licence and check expiries: one push at 6 months, 3 months and 1 month before the expiry date (calendar months),
+  //    then at 7 days, on the day, and once expired. remind 0 turns an item's alerts off.
+  const monthsBefore = (exp, n) => { const [y, m, d] = exp.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 - n, d)); if (t.getUTCDate() !== d) t.setUTCDate(0); return t.getTime(); };
   {
     const lp0 = tzParts(nowMs, prefs.tz), today = Date.UTC(lp0.y, lp0.mo - 1, lp0.d);
     if (lp0.h >= 7 && lp0.h < 21) {
       for (const c of await storeData(env, owner, 'checks')) {
         if (!c || !c.expires || !/^\d{4}-\d{2}-\d{2}$/.test(c.expires) || c.remind === 0) continue;
         const days = Math.round((Date.UTC(+c.expires.slice(0, 4), +c.expires.slice(5, 7) - 1, +c.expires.slice(8, 10)) - today) / 864e5);
-        const win = c.remind || 60;
-        const stage = days < 0 ? 'expired' : days === 0 ? 'today' : days <= 7 ? '7' : days <= win ? 'due' : null;
+        const stage = days < 0 ? 'expired' : days === 0 ? 'today' : days <= 7 ? '7'
+          : today >= monthsBefore(c.expires, 1) ? '1m' : today >= monthsBefore(c.expires, 3) ? '3m' : today >= monthsBefore(c.expires, 6) ? '6m' : null;
         if (!stage || days < -30) continue;
         const key = `chk:${c.id}:${c.expires}:${stage}`;
         if (await kvGet(env, key)) continue;
-        const when = days < 0 ? `expired ${-days} day${days < -1 ? 's' : ''} ago` : days === 0 ? 'expires today' : `expires in ${days} day${days > 1 ? 's' : ''}`;
+        const when = days < 0 ? `expired ${-days} day${days < -1 ? 's' : ''} ago` : days === 0 ? 'expires today' : stage === '6m' ? 'expires in 6 months' : stage === '3m' ? 'expires in 3 months' : stage === '1m' ? 'expires in 1 month' : `expires in ${days} day${days > 1 ? 's' : ''}`;
         out.push({ id: key, title: `${c.name || 'Check'} ${when}`, body: `Expiry ${c.expires}.${c.notes ? ' ' + String(c.notes).slice(0, 120) : ''}`, url: '/' });
         await kvSet(env, key, nowMs);
       }

@@ -138,6 +138,22 @@ test('scheduled check runs for every pilot and keeps each pilot\'s alerts separa
   assert.deepEqual(titles(A), ['Medical expires today'], 'no repeat');
 });
 
+test('expiry alerts at 6, 3 and 1 month, once each, and off when remind is 0', async () => {
+  const w = world(); await approve(w, A);
+  await w.call(A, 'sync', { method: 'POST', body: { records: [
+    { store: 'checks', id: 'med', data: { id: 'med', name: 'Medical', expires: '2027-06-15', remind: 180 } },
+    { store: 'checks', id: 'off', data: { id: 'off', name: 'Passport', expires: '2027-06-15', remind: 0 } }] } });
+  const titles = () => w.sql('SELECT title FROM p_alerts WHERE owner=? ORDER BY created', A).map(x => x.title);
+  const at = (y, m, d) => runCheck(w.env, Date.UTC(y, m - 1, d, 18, 0));
+  await at(2026, 12, 14); assert.deepEqual(titles(), [], 'more than 6 months out');
+  await at(2026, 12, 15); await at(2026, 12, 16); assert.deepEqual(titles(), ['Medical expires in 6 months']);
+  await at(2027, 2, 1); assert.equal(titles().length, 1, 'nothing between 6 and 3 months');
+  await at(2027, 3, 15); assert.equal(titles().at(-1), 'Medical expires in 3 months');
+  await at(2027, 5, 15); assert.equal(titles().at(-1), 'Medical expires in 1 month');
+  await at(2027, 6, 9); assert.equal(titles().at(-1), 'Medical expires in 6 days');
+  assert.ok(!titles().some(t => /Passport/.test(t)), 'alerts off');
+});
+
 test('crew ratings are private to the pilot who made them', async () => {
   const w = world(); await approve(w, A, B);
   await w.call(A, 'sync', { method: 'POST', body: { records: [{ store: 'crew', id: 'p:gardiner timothy', data: { id: 'p:gardiner timothy', kind: 'p', name: 'Timothy Gardiner', rating: 'wiener', note: 'A only' } }] } });

@@ -777,7 +777,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.18';
+const APP_VER='2.19';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3176,16 +3176,16 @@ window.checksMount=el=>{CK.host=el;el.innerHTML='';checksRender(el)};
 const ckSave=()=>{try{localStorage.setItem('gfw_checks',JSON.stringify(CK.items));return true}catch(e){toast('Storage full');return false}};
 window.chkReload=()=>{CK.items=LS.get('checks',[]);ckRefresh()};
 const ckDays=c=>{if(!c.expires)return null;const t=new Date();return Math.round((Date.UTC(+c.expires.slice(0,4),+c.expires.slice(5,7)-1,+c.expires.slice(8,10))-Date.UTC(t.getFullYear(),t.getMonth(),t.getDate()))/864e5)};
-const ckState=c=>{const d=ckDays(c);if(d==null)return'';if(d<0)return'bad';if(d<=(c.remind||60))return d<=7?'bad':'warn';return'ok'};
+const ckState=c=>{const d=ckDays(c);if(d==null)return'';if(d<0)return'bad';if(d<=31)return'bad';if(d<=92)return'warn';return'ok'};
 const ckWhen=d=>d==null?'No date':d<0?`Expired ${-d} d ago`:d===0?'Expires today':d<=90?`${d} days left`:`${Math.round(d/30.4)} months left`;
 const ckSorted=()=>[...CK.items].sort((a,b)=>(ckDays(a)??1e9)-(ckDays(b)??1e9));
 function addMonths(date,m,eom){const[y,mo,d]=date.split('-').map(Number);const t=new Date(Date.UTC(y,mo-1+m,eom?1:d));if(eom)t.setUTCMonth(t.getUTCMonth()+1,0);else if(t.getUTCDate()!==d)t.setUTCDate(0);return t.toISOString().slice(0,10)}
 function checksRender(v){
   const items=ckSorted(),due=items.filter(c=>['bad','warn'].includes(ckState(c)));
-  let h=`<div class="card"><h3>Licences, medical &amp; checks</h3>${items.length?`<div class="small muted" style="margin-bottom:6px">${due.length?`${due.length} need attention`:'All current'} · reminders ${ON_WEB_CK?'sent to your phone and shown on the Dashboard':'shown on the Dashboard (phone alerts work in the installed app)'}.</div>`:`<p style="margin-top:0">Track expiry dates for your medical, PPC, recurrent training, dangerous goods, passport, airside pass and anything else. Go Fly reminds you before each one runs out.</p>`}`;
+  let h=`<div class="card"><h3>Licences, medical &amp; checks</h3>${items.length?`<div class="small muted" style="margin-bottom:6px">${due.length?`${due.length} need attention`:'All current'} · alerts 6, 3 and 1 month before, 1 week before and on the day, ${ON_WEB_CK?'sent to your phone and shown on the Dashboard':'shown on the Dashboard (phone alerts work in the installed app)'}.</div>`:`<p style="margin-top:0">Track expiry dates for your medical, PPC, recurrent training, dangerous goods, passport, airside pass and anything else. Go Fly reminds you before each one runs out.</p>`}`;
   h+=items.map(c=>{const d=ckDays(c),st=ckState(c);return`<div class="ck ${st}"><div class="ck-main"><b>${esc(c.name)}</b><span class="small muted">${c.expires?'Expires '+esc(c.expires):'No expiry set'}${c.notes?' · '+esc(c.notes):''}</span></div><div class="ck-left">${ckWhen(d)}</div><button class="btn sm" data-ckedit="${esc(c.id)}">Edit</button></div>`}).join('');
   h+=`<div class="btnrow" style="margin-top:10px"><button class="btn pri" id="ckAdd">+ Add item</button></div></div>`;
-  if(CK.edit)h+=ckFormHTML(CK.edit==='new'?{name:'',expires:'',remind:60,notes:''}:CK.items.find(c=>c.id===CK.edit)||{});
+  if(CK.edit)h+=ckFormHTML(CK.edit==='new'?{name:'',expires:'',remind:180,notes:''}:CK.items.find(c=>c.id===CK.edit)||{});
   h+='<div style="height:40px"></div>';
   v.insertAdjacentHTML('beforeend',h);
   $('#ckAdd').onclick=()=>{CK.edit='new';ckRefresh();setTimeout(()=>$('#ck_name')&&$('#ck_name').focus(),30)};
@@ -3194,7 +3194,7 @@ function checksRender(v){
 const ON_WEB_CK=location.protocol==='https:';
 function ckFormHTML(c){return`<div class="card" id="ckForm" style="border-color:var(--brass)"><h3>${CK.edit==='new'?'Add item':'Edit item'}</h3><div class="fg">
   <div class="full"><label>Item</label><input id="ck_name" list="ckList" value="${esc(c.name||'')}" placeholder="e.g. PPC"><datalist id="ckList">${CHK_PRESETS.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
-  <div><label>Expiry date</label><input type="date" id="ck_exp" value="${esc(c.expires||'')}"></div><div><label>Remind me (days before)</label><input id="ck_rem" inputmode="numeric" value="${c.remind===0?0:(c.remind||60)}"></div>
+  <div><label>Expiry date</label><input type="date" id="ck_exp" value="${esc(c.expires||'')}"></div><div><label>Alerts</label><label class="row small" style="padding-top:8px;gap:6px"><input type="checkbox" id="ck_rem" style="width:auto" ${c.remind===0?'':'checked'}> 6, 3 and 1 month before</label></div>
   </div><details style="margin-top:8px"><summary class="small">Work out the expiry from the completion date</summary><div class="fg c3" style="margin-top:6px"><div><label>Completed</label><input type="date" id="ck_done"></div><div><label>Valid (months)</label><input id="ck_mo" inputmode="numeric" placeholder="12"></div><div><label>&nbsp;</label><label class="row small" style="padding-top:8px"><input type="checkbox" id="ck_eom" style="width:auto"> to end of month</label></div></div><div class="small muted">Check your operator's rules for how validity is counted.</div></details>
   <div class="fg" style="margin-top:8px"><div class="full"><label>Notes</label><input id="ck_notes" value="${esc(c.notes||'')}" placeholder="Booking, examiner, document number…"></div></div>
   <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="ckSave">Save</button><button class="btn" id="ckCancel">Cancel</button>${CK.edit!=='new'?'<button class="btn danger" id="ckDel" style="margin-left:auto">Delete</button>':''}</div></div>`}
@@ -3203,7 +3203,7 @@ function ckFormWire(){
   ['#ck_done','#ck_mo','#ck_eom'].forEach(s=>$(s).onchange=calc);
   $('#ckCancel').onclick=()=>{CK.edit=null;ckRefresh()};
   $('#ckSave').onclick=()=>{const name=$('#ck_name').value.trim();if(!name){toast('Give it a name');return}
-    const rem=parseInt($('#ck_rem').value);const x={name,expires:$('#ck_exp').value||'',remind:isNaN(rem)?60:Math.max(0,rem),notes:$('#ck_notes').value.trim()};
+    const x={name,expires:$('#ck_exp').value||'',remind:$('#ck_rem').checked?180:0,notes:$('#ck_notes').value.trim()};
     if(CK.edit==='new')CK.items.push({id:'k'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),...x});else{const i=CK.items.findIndex(c=>c.id===CK.edit);if(i>=0)CK.items[i]={...CK.items[i],...x}}
     ckSave();CK.edit=null;ckRefresh();toast('Saved')};
   if($('#ckDel'))$('#ckDel').onclick=e=>{if(CK.armed!=='del'){CK.armed='del';e.target.textContent='Tap again to delete';setTimeout(()=>{CK.armed=null;if(e.target.isConnected)e.target.textContent='Delete'},3500);return}
