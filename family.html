@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#172B3A">
 <title>Go Fly · Family</title>
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
   :root{--bg:#0f1d28;--card:#172b3a;--ink:#eef3f6;--mut:#9fb2c0;--brass:#d8bd7a;--ok:#5fd38d;--line:rgba(255,255,255,.08)}
   *{box-sizing:border-box}
@@ -39,7 +39,7 @@
   <div class="card" id="list" style="display:none"></div>
   <div class="muted" id="foot"></div>
 </main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

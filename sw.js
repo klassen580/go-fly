@@ -1,7 +1,9 @@
 // Go Fly service worker: weather alerts, plus an offline copy of the app.
 // Pages are network-first (updates always load when online); the saved copy is used only when the network fails.
 // API calls and live data are never cached here.
-const SHELL = 'gofly-shell-v4';
+// SHELL is the cache name. Bump it when the cached file list (STATIC, LIB) or how files are cached changes; a version bump
+// (tools/bump_version.py) alone doesn't need it, because pages and files are network-first and refresh themselves.
+const SHELL = 'gofly-shell-v5';
 const STATIC = ['/', '/index.html', '/hero.svg', '/hero-900.jpg', '/hero-1600.jpg', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 const LIB = /^https:\/\/unpkg\.com\/leaflet@[\d.]+\/dist\//;
 self.addEventListener('install', e => {
@@ -41,7 +43,8 @@ self.addEventListener('fetch', event => {
       const hit = await caches.match(req);
       if (hit) return hit;
       const r = await fetch(req);
-      if (r.ok || r.type === 'opaque') { const c = await caches.open(SHELL); c.put(req, r.clone()); }
+      // only a real copy: Leaflet loads with crossorigin + integrity, so a good answer is a readable 200 (never an opaque or error response)
+      if (r.ok && r.type !== 'opaque') { const c = await caches.open(SHELL); c.put(req, r.clone()); }
       return r;
     })());
   }

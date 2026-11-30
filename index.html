@@ -11,8 +11,8 @@
 <script>if(/^https?:$/.test(location.protocol)){[['manifest','/manifest.webmanifest'],['apple-touch-icon','/apple-touch-icon.png'],['icon','/favicon.svg','image/svg+xml'],['icon','/icon-192.png','image/png']].forEach(function(a){var l=document.createElement('link');l.rel=a[0];l.href=a[1];if(a[2])l.type=a[2];document.head.appendChild(l)})}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('gfw_theme'))||'day'}catch(e){document.documentElement.dataset.theme='day'}</script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('gfw_theme'))||(matchMedia('(prefers-color-scheme: dark)').matches?'night':'day')}catch(e){document.documentElement.dataset.theme='day'}</script>
 <style>
 /* =====================================================================
    GO FLY · HERITAGE DESIGN SYSTEM
@@ -613,7 +613,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 <input type="file" id="flicaFile" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 <input type="file" id="lgFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -1033,14 +1033,21 @@ function instRow(c){
 }
 function declOf(ap){if(!ap)return null;const k=Object.keys(ap).find(x=>/dec/i.test(x));if(!k||ap[k]==null)return null;const m=String(ap[k]).match(/(\d+(?:\.\d+)?)\s*([EW])?/i);if(!m)return null;const v=parseFloat(m[1]);return(m[2]||'E').toUpperCase()==='W'?-v:v}
 function rwyIds(ap){if(!ap)return[];const r=ap.runways||ap.rwys||[];if(!Array.isArray(r))return[];return r.map(x=>typeof x==='string'?x:(x.id||x.runway||x.rwyId||x.name)).filter(Boolean)}
+/* each runway end with its TRUE heading. The airport feed's "alignment" (true heading of the first end, as in the FAA data) is used
+   when it agrees with the runway numbers plus magnetic variation within 8 degrees; otherwise number x 10 + variation (up to about 5 degrees off) */
+function apEnds(ap){if(!ap)return[];const r=ap.runways||ap.rwys||[],dec=declOf(ap)||0;if(!Array.isArray(r))return[];
+  return r.flatMap(x=>{const id=typeof x==='string'?x:(x.id||x.runway||x.rwyId||x.name);if(!id)return[];const ends=runwayEnds(id);if(!ends.length)return[];
+    const a=typeof x==='object'&&x.alignment!=null&&String(x.alignment).trim()!==''?Number(x.alignment):NaN;
+    const ok=isFinite(a)&&a>=0&&a<=360&&Math.abs(((a-(ends[0].hdg+dec))%360+540)%360-180)<=8;
+    return ends.map((e,i)=>({name:e.name,hdg:e.hdg,hdgTrue:((ok?a+i*180:e.hdg+dec)%360+360)%360,src:ok?'alignment':'number'}))})}
 function xwindHtml(c,ap){
-  const ids=rwyIds(ap);if(!ids.length||c.wspd==null||c.wdir==null||c.wdir==='VRB'||c.wspd===0)return'';
-  const varE=declOf(ap);const rows=[];
-  for(const id of ids)for(const e of runwayEnds(id)){const x=crosswind(c.wdir,c.wspd,c.wgst,e.hdg,varE||0);rows.push({n:e.name,x})}
+  const ends=apEnds(ap);if(!ends.length||c.wspd==null||c.wdir==null||c.wdir==='VRB'||c.wspd===0)return'';
+  const rows=[];
+  for(const e of ends){const x=crosswind(c.wdir,c.wspd,c.wgst,e.hdgTrue,0);rows.push({n:e.name,x})}
   if(!rows.length)return'';
   rows.sort((a,b)=>b.x.n.hw-a.x.n.hw);
   const top=rows.slice(0,4).map(r=>{const side=r.x.n.xw>0?'R':'L',g=r.x.g?` <span class="muted">(G: HW ${r.x.g.hw}, XW ${Math.abs(r.x.g.xw)})</span>`:'';return`<tr><td><b>RWY ${esc(r.n)}</b></td><td>${r.x.n.hw>=0?'HW '+r.x.n.hw:'TW '+Math.abs(r.x.n.hw)}</td><td>XW ${Math.abs(r.x.n.xw)} kt${r.x.n.xw===0?'':' from '+(side==='R'?'right':'left')}${g}</td></tr>`}).join('');
-  return`<table style="margin-top:10px"><tr><th colspan="3">Best runways for this wind${varE==null?' (no variation data, approx.)':''}</th></tr>${top}</table>`;
+  return`<table style="margin-top:10px"><tr><th colspan="3">Best runways for this wind${declOf(ap)==null?' (no variation data, approx.)':''}</th></tr>${top}</table>`;
 }
 function histCard(ms){
   const rows=ms.slice(1,12).map(m=>{const cat=m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis));const ceil=ceilingOf(m.clouds,m.vertVis);return`<div class="muted">${hz(m.obsTime)}</div><div><span class="dot ${esc(cat)}"></span>${esc(windStr(m.wdir,m.wspd,m.wgst).replace(' @ ','/').replace(' kt',''))} · ${esc(visFmt(m.visib)??'–')} SM · ${ceil!=null?ceil.toLocaleString('en-CA')+' ft':'no ceiling'} · ${fmtTemp(m.temp)}</div>`}).join('');
@@ -1641,11 +1648,14 @@ function initMore(){
 /* =====================================================================
    THEME + DASHBOARD
    ===================================================================== */
-function setTheme(t){t=t==='night'?'night':'day';document.documentElement.dataset.theme=t;LS.set('theme',t);
+/* the theme follows the device (prefers-color-scheme) until the pilot picks one with the button; that choice is remembered */
+const sysTheme=()=>{try{return matchMedia('(prefers-color-scheme: dark)').matches?'night':'day'}catch(e){return'day'}};
+function setTheme(t,save=true){t=t==='night'?'night':'day';document.documentElement.dataset.theme=t;if(save)LS.set('theme',t);
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='night'?'#101213':'#172B3A';
   const u=$('#themeBtn use');if(u)u.setAttribute('href',t==='night'?'#i-sun':'#i-moon');
   $$('[data-theme-pick]').forEach(b=>b.classList.toggle('on',b.dataset.themePick===t))}
-setTheme(LS.get('theme','day'));
+setTheme(LS.get('theme',null)||sysTheme(),false);
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(!LS.get('theme',null))setTheme(sysTheme(),false)})}catch(e){}
 $('#themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='night'?'day':'night');
 $$('[data-theme-pick]').forEach(b=>b.onclick=()=>setTheme(b.dataset.themePick));
 $('#brandHome').onclick=e=>{e.preventDefault();showSection('home')};
@@ -2120,7 +2130,7 @@ function funStats(){
 const FUN_MSN={hours:'hours',flights:'flights',landings:'landings',airports:'airports'};
 /* the facts, most fun first; each {ic, big, line, sub} */
 function funFacts(S){const F=[],days=S.hrs/24,earth=S.km/40075,cov=S.legs?S.distLegs/S.legs:0;
-  const dh=d=>{const D=Math.floor(d),H=Math.round((d-D)*24);return`${funN(D)} day${D===1?'':'s'}${H?` ${H} h`:''}`};
+  const dh=d=>{let D=Math.floor(d),H=Math.round((d-D)*24);if(H>=24){D++;H=0}return`${funN(D)}\u00a0day${D===1?'':'s'}${H?` ${H}\u00a0h`:''}`};
   if(S.km>0)F.push({ic:'🌍',big:funN(earth,earth<10?1:0)+'×',line:`around the Earth`,sub:`${funN(S.km)} km flown${cov<.98?` (from ${Math.round(cov*100)}% of your legs with known airports)`:''}`});
   F.push({ic:'⏱️',big:dh(days),line:'in the cockpit, back to back',sub:`${fmtTot(S.hrs)} h total · ${(days/30.44).toFixed(1)} months without leaving the seat`});
   if(S.km>0)F.push({ic:'🌙',big:funN(S.km/384400,2),line:'trips to the Moon',sub:`${funN(S.km/768800,2)} there and back`});
@@ -2652,10 +2662,10 @@ function windsAt(t,m,from,to){const out=[];
   if(m&&from-Date.now()<3*3600e3&&m.wdir!=null&&m.wdir!=='VRB'&&m.wspd!=null)out.push({wdir:+m.wdir,wspd:+m.wspd,wgst:m.wgst!=null?+m.wgst:null,lab:'METAR now'});
   return out}
 function rwyCheck(ap,winds,lim){
-  const ends=rwyIds(ap).flatMap(runwayEnds);if(!ends.length||!winds.length)return null;const varE=declOf(ap)||0,L=lim||{},lx=+L.xw||0,lt=L.tw===''||L.tw==null?null:+L.tw;
+  const ends=apEnds(ap);if(!ends.length||!winds.length)return null;const L=lim||{},lx=+L.xw||0,lt=L.tw===''||L.tw==null?null:+L.tw;
   let worst=null;
   for(const w of winds){let best=null;
-    for(const e of ends){const c=crosswind(w.wdir,w.wspd,w.wgst,e.hdg,varE),xw=Math.max(Math.abs(c.n.xw),c.g?Math.abs(c.g.xw):0),tw=Math.max(0,-c.n.hw,c.g?-c.g.hw:0);
+    for(const e of ends){const c=crosswind(w.wdir,w.wspd,w.wgst,e.hdgTrue,0),xw=Math.max(Math.abs(c.n.xw),c.g?Math.abs(c.g.xw):0),tw=Math.max(0,-c.n.hw,c.g?-c.g.hw:0);
       const score=(lx?Math.max(0,xw-lx):0)*100+(lt!=null?Math.max(0,tw-lt)*100:0)+tw*3+xw;if(!best||score<best.score)best={rwy:e.name,c,xw,tw,score,w}}
     if(!worst||best.score>worst.score)worst=best}
   worst.overXw=!!lx&&worst.xw>lx;worst.overTw=lt!=null&&worst.tw>lt;worst.lim={xw:lx||null,tw:lt};return worst}
