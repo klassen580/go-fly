@@ -1,0 +1,30 @@
+name: Worker live check
+
+# The gofly-wx Worker is deployed by hand, so pushing workers/gofly-wx.js doesn't update it.
+# This calls the live Worker and fails if it allows or refuses different URLs than the code on main,
+# which means it needs a redeploy. The weekly checkup reads this workflow's latest result.
+on:
+  schedule:
+    - cron: "41 17 * * 0"   # Sundays, before the weekly checkup
+  push:
+    branches: [main]
+    paths:
+      - "workers/gofly-wx.js"
+      - "tests/worker-live.mjs"
+      - ".github/workflows/worker-live.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live gofly-wx matches main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node tests/worker-live.mjs

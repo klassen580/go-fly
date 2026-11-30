@@ -48,3 +48,4 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 ## Checks
 - `node --test tests/*.test.mjs`: API auth, family-page and multi-pilot isolation tests (no deps; `tests/d1.mjs` runs D1 on Node's built-in SQLite).
 - `node tests/smoke.mjs`: headless Chromium smoke test (needs Playwright; in CI it's installed outside the checkout). Both run in `.github/workflows/check.yml`.
+- `node tests/worker-live.mjs`: calls the live gofly-wx Worker (needs internet) and fails if it allows or refuses different URLs than `workers/gofly-wx.js`, which means the Worker needs a manual redeploy. Runs in `.github/workflows/worker-live.yml` on Sundays and when the Worker file changes on `main`; the weekly checkup reads its result. Add a probe URL to it when you add a source to `ALLOW`.
