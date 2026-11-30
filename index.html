@@ -771,7 +771,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.6';
+const APP_VER='2.7';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3313,7 +3313,7 @@ function flicaFromPR(text){
   var OK=/schedule|calendar|export|download|outlook|ical|\bics\b|vcs|CalendarUpd|month/i;
   var NO=/sign.?out|log.?out|log.?off|bid|trade|submit|request|drop|pick.?up|swap|sick|opentime|open.?time|release|award|delete|cancel|alert|account|password|option|lookup|pairing|help|tutorial|contact|history|session|logbook|log.?book|flight.?log|purchase|order/i;
   var FILE=/export|download|outlook|ical|\bics\b|vcs|CalendarUpd|\.exe/i;
-  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],fetches=0,MAX=40;
+  var origin=location.origin,seen={},pages=[],files=[],texts=[],tried=[],diag=[],fetches=0,MAX=40;
   function bad(u){try{return NO.test(new URL(u).pathname)}catch(e){return true}}
   function abs(u,base){try{var x=new URL(u,base);return x.origin===origin?x.href.split('#')[0]:null}catch(e){return null}}
   function linksIn(doc,base){var out=[];
@@ -3343,6 +3343,8 @@ function flicaFromPR(text){
      there is. Only on export pages, only forms with a calendar-format list; it fills in nothing else and never sends other forms. */
   async function exportForms(doc,u){
     if(!/export/i.test(u))return;var fms=doc.querySelectorAll('form');
+    /* troubleshooting only: the export page's own HTML (forms, buttons, scripts), kept in the payload's diag */
+    if(diag.length<6)diag.push({page:u.replace(origin,''),forms:fms.length,html:(doc.documentElement?doc.documentElement.outerHTML:'').slice(0,12000)});
     for(var i=0;i<fms.length&&fetches<MAX;i++){var fm=fms[i],sel=null,opt=null,rank=9;
       var sels=fm.querySelectorAll('select');
       for(var j=0;j<sels.length;j++)for(var k=0;k<sels[j].options.length;k++){var o=sels[j].options[k],t=o.textContent+' '+o.value,r=/v2\.0|\.ics\b|\bics\b/i.test(t)?0:/v1\.0|\.vcs\b|\bvcs\b/i.test(t)?1:9;if(r<rank){rank=r;sel=sels[j];opt=o}}
@@ -3356,7 +3358,7 @@ function flicaFromPR(text){
       var post=/post/i.test(fm.getAttribute('method')||''),key=act+'#'+q.toString();if(seen[key])continue;seen[key]=1;fetches++;tried.push('form '+act.replace(origin,'')+' '+(opt.textContent||'').trim());
       say('asking FLICA for the '+(rank?'.VCS':'.ICS')+' file…');
       try{var r=await fetch(post?act:act+(act.indexOf('?')<0?'?':'&')+q.toString(),post?{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q.toString()}:{credentials:'include'});
-        if(!r.ok)continue;var b=new Uint8Array(await r.arrayBuffer());
+        var b=new Uint8Array(await r.arrayBuffer());if(diag.length<12)diag.push({form:act.replace(origin,''),post:post,sent:q.toString(),status:r.status,ct:r.headers.get('content-type')||'',cd:r.headers.get('content-disposition')||'',url:(r.url||'').replace(origin,''),head:new TextDecoder().decode(b.subarray(0,8000))});if(!r.ok)continue;
         if(isFile(b,r.headers.get('content-type')||'')){var f=fp(b);if(!files.some(function(x){return x.fp===f}))files.push({name:((r.headers.get('content-disposition')||'').match(/filename\*?=["']?([^"';]+)/i)||[])[1]||'schedule.ics',b64:b64(b),fp:f,via:'export form'})}
         else{var d2=new DOMParser().parseFromString(new TextDecoder().decode(b),'text/html');var ls2=linksIn(d2,act);for(var m=0;m<ls2.length&&fetches<MAX;m++)await visit(ls2[m].u,3,ls2[m].t)}}catch(x){}}
   }
@@ -3377,7 +3379,7 @@ function flicaFromPR(text){
     starts.push({u:origin+'/online/mainmenu.cgi',t:'menu'});
     for(var i=0;i<starts.length&&fetches<MAX;i++){var s=starts[i],vs=FILE.test(s.u+' '+s.t)?monthVariants(s.u):[s.u];for(var j=0;j<vs.length;j++)await visit(vs[j],0,s.t)}
     var tm=function(x){return(x.t.match(/\b([01]\d|2[0-3]):?[0-5]\d\b/g)||[]).length};texts.sort(function(a,b){return tm(b)-tm(a)});
-    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),tried:tried.slice(0,80)};
+    var payload={v:1,host:location.hostname,at:new Date().toISOString(),files:files.map(function(f){return{name:f.name,b64:f.b64,via:f.via}}),texts:files.length?[]:texts.slice(0,12),tried:tried.slice(0,80),diag:files.length?[]:diag};
     var json=JSON.stringify(payload),enc='';
     try{var z=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());enc='z'+b64(z)}catch(e){enc='j'+b64(new TextEncoder().encode(json))}
     enc=enc.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -3448,7 +3450,7 @@ async function flicaReceive(p){
 }
 function flicaPendingHTML(){
   const P=SCH.pending;if(!P)return'';
-  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA pages it checked and their text (your schedule, no password). Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
+  if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA pages it checked and their text, including FLICA's export page (your schedule, no password). Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
   return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
     ${P.fromText?'<div class="small" style="color:var(--warn);margin-bottom:6px">Read from FLICA\'s page text rather than an export file. Check the legs before relying on them.</div>':''}
     ${P.months.map((x,i)=>`<label class="row" style="padding:6px 0;border-top:1px solid var(--line);gap:8px"><input type="checkbox" data-flm="${i}" ${x.pick?'checked':''} style="width:auto"><b style="min-width:92px">${esc(monName(x.m))}</b><span class="small muted">${x.legs} legs · ${x.n-x.legs} other</span><span class="small" style="margin-left:auto;color:${x.have?'var(--mut)':'var(--VFR)'}">${x.have?'update':'new'}</span></label>`).join('')}
@@ -3460,7 +3462,7 @@ function flicaPendingWire(){
   const P=SCH.pending;if(!P)return;
   $$('[data-flm]').forEach(c=>c.onchange=()=>{P.months[+c.dataset.flm].pick=c.checked});
   if($('#flDismiss'))$('#flDismiss').onclick=()=>{SCH.pending=null;schRender()};
-  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:P.raw.tried,texts:P.raw.texts,files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+  if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:P.raw.tried,diag:P.raw.diag||[],texts:P.raw.texts,files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
     let n=0;for(const m of pick){const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
     SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs`)};
