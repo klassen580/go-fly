@@ -149,7 +149,7 @@ export async function familyView(env, owner, nowMs = Date.now(), { live = true }
   const cal = calendar(items, calF, ap, home, tz, nowMs);
   // at work on the ground now (training, office, reserve with times): say so instead of "home"
   if (!air) { const w = (cal.days[cal.today] || []).find(e => e.s && e.e && e.k !== 'off' && e.k !== 'vac' && nowMs >= e.s && nowMs < e.e);
-    if (w) status = { kind: 'work', text: w.k === 'trn' ? 'At training' : w.k === 'ins' ? 'Instructing' : w.k === 'ofc' ? 'At the office' : w.k === 'rsv' ? 'On call' : 'At work', until: w.e }; }
+    if (w) status = { kind: 'work', text: w.k === 'trn' ? 'At training' : w.k === 'ins' ? 'Instructing' : w.k === 'ofc' ? 'At the office' : w.k === 'rsv' ? 'On call' : 'At SIM/GS', until: w.e }; }
   const pos = air && live ? await livePos(air._fno) : null;
   return {
     status, home, homeCity: home ? city(home) : null, live: pos, updated: nowMs, cal,

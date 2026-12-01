@@ -108,7 +108,7 @@
     C = d.cal && d.cal.days ? d.cal : null; calRender();
   }
   /* calendar: this month and next, what kind of day each is (from the pilot's schedule; cities and times only) */
-  const KL = { ins: ['Instructing', '🎓', 'Instr'], ofc: ['Office', '🏢', 'Office'], fly: ['Flying', '✈', 'Fly'], away: ['Away', '🏨', 'Away'], trn: ['Training', '📘', 'Train'], rsv: ['On call', '📞', 'Call'], off: ['Day off', '', 'Off'], vac: ['Leave', '🌴', 'Leave'], oth: ['Working', '💼', 'Work'] };
+  const KL = { ins: ['Instructing', '🎓', 'Instr'], ofc: ['Office', '🏢', 'Office'], fly: ['Flying', '✈', 'Fly'], away: ['Away', '🏨', 'Away'], trn: ['Training', '📘', 'Train'], rsv: ['On call', '📞', 'Call'], off: ['Day off', '', 'Off'], vac: ['Leave', '🌴', 'Leave'], oth: ['SIM/GS', '💼', 'SIM/GS'] };
   const RANK = ['fly', 'ins', 'trn', 'ofc', 'oth', 'rsv', 'away', 'vac', 'off'];
   let C = null, cm = null, sel = null;
     function calRender() {
