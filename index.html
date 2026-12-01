@@ -590,7 +590,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <h3 style="margin-top:14px">Briefing voice</h3>
         <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
         <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
-        <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; Speed applies to device voices only). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android: Settings → Text-to-speech → Google, and install a high-quality voice. Then pick it here.</div></div>
+        <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android: Settings → Text-to-speech → Google, and install a high-quality voice. Then pick it here.</div></div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
@@ -822,10 +822,17 @@ function sayUtter(t){const u=new SpeechSynthesisUtterance(t),v=sayVoice();if(v){
    Played with Web Audio (resumed inside the tap, so iPhone and iPad allow it after the network wait). Falls back to the device voice. */
 const SAY_CLOUD={'cf:thalia':'Thalia (female)','cf:orion':'Orion (male)'};
 function sayCloudVoice(){const v=LS.get('sayVoice',APP_RELAY?'cf:thalia':'');return APP_RELAY&&navigator.onLine!==false&&SAY_CLOUD[v]?v.slice(3):null}
-const SAYC={run:0,src:null};
-function sayCtx(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
-  try{SND_CTX=SND_CTX||new AC();if(navigator.audioSession)try{navigator.audioSession.type='playback'}catch(e){}if(SND_CTX.state!=='running')SND_CTX.resume().catch(()=>{});return SND_CTX}catch(e){return null}}
-function sayCloudStop(){SAYC.run++;try{SAYC.src&&SAYC.src.stop()}catch(e){}SAYC.src=null}
+/* one <audio> element, started inside the tap with a short silent clip so the phone lets it play the voice afterwards.
+   An <audio> element is media, like a video: it plays with the iPhone's ringer switch off (Web Audio would be silenced). */
+const SAYC={run:0,el:null,url:null};
+function sayEl(){if(!SAYC.el){const a=new Audio();a.preload='auto';a.setAttribute('playsinline','');SAYC.el=a}return SAYC.el}
+function silentWav(){const n=1600,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  return new Blob([b],{type:'audio/wav'})}
+/* call inside the tap, before any waiting */
+function sayUnlock(){const a=sayEl();if(navigator.audioSession)try{navigator.audioSession.type='playback'}catch(e){}
+  try{if(SAYC.url)URL.revokeObjectURL(SAYC.url);SAYC.url=URL.createObjectURL(silentWav());a.src=SAYC.url;const p=a.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+function sayCloudStop(){SAYC.run++;const a=SAYC.el;if(a)try{a.pause()}catch(e){}}
 /* join sentences into pieces: a short first one so speech starts quickly (the voice service takes longer the longer the text),
    then up to 450 characters, several made at once so each is ready before the one playing ends */
 function sayPieces(parts){const out=[];let cur='';const cap=()=>out.length?450:180;
@@ -835,13 +842,17 @@ async function sayCloudClip(text,voice){const r=await fetch('/api/tts',{method:'
   if(!r.ok){let e='Voice unavailable';try{const j=await r.json();if(j&&j.error)e=j.error}catch(x){}throw new Error(e)}
   return r.arrayBuffer()}
 /* speaks the parts; resolves true when finished, false when stopped; throws if the voice can't be reached before anything played */
-function sayCloud(parts,voice,onDone){const ctx=sayCtx();if(!ctx)return Promise.reject(new Error('No audio'));sayCloudStop();const run=SAYC.run,pieces=sayPieces(parts);
-  const one=i=>sayCloudClip(pieces[i],voice).then(b=>new Promise((ok,no)=>ctx.decodeAudioData(b,ok,()=>no(new Error('Audio could not be decoded')))));
+function sayCloud(parts,voice,onDone){sayCloudStop();sayUnlock();const a=sayEl(),run=SAYC.run,pieces=sayPieces(parts);
+  const one=i=>sayCloudClip(pieces[i],voice).then(b=>URL.createObjectURL(new Blob([b],{type:'audio/mpeg'})));
   const get=i=>i<pieces.length?one(i).catch(e=>/limit/i.test(e.message)?Promise.reject(e):new Promise(r=>setTimeout(r,600)).then(()=>one(i))):null;
   /* up to three pieces being made at once, always the next ones in order */
   const q=[],ask=i=>{if(i<pieces.length&&!q[i]){q[i]=get(i);q[i].catch(()=>{})}};
-  return(async()=>{for(let i=0;i<3;i++)ask(i);for(let i=0;i<pieces.length;i++){const buf=await q[i];if(run!==SAYC.run)return false;ask(i+3);
-      await new Promise(done=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.onended=done;SAYC.src=s;s.start()});if(run!==SAYC.run)return false}
+  const playUrl=url=>new Promise((done,fail)=>{const end=()=>{a.onended=a.onerror=a.onpause=null;URL.revokeObjectURL(url);done()};
+    a.onended=end;a.onpause=()=>{if(run!==SAYC.run)end()};a.onerror=()=>{a.onended=a.onerror=a.onpause=null;fail(new Error('Audio could not be played'))};
+    a.src=url;a.playbackRate=+LS.get('sayRate',1)||1;try{a.preservesPitch=true}catch(e){}
+    const p=a.play();if(p&&p.catch)p.catch(e=>{a.onended=a.onerror=a.onpause=null;fail(new Error(e&&e.name==='NotAllowedError'?'The phone blocked the sound':'Audio could not be played'))})});
+  return(async()=>{for(let i=0;i<3;i++)ask(i);for(let i=0;i<pieces.length;i++){const url=await q[i];if(run!==SAYC.run)return false;ask(i+3);
+      await playUrl(url);if(run!==SAYC.run)return false}
     onDone&&onDone();return true})()}
 function sayWire(){const sel=$('#sayVoice'),rt=$('#sayRate'),rv=$('#sayRateV'),tb=$('#sayTest');if(!sel)return;const ss=window.speechSynthesis;
   if(!ss&&!APP_RELAY){sel.disabled=tb.disabled=true;sel.innerHTML='<option>Not available on this device</option>';return}
@@ -890,7 +901,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.41';
+const APP_VER='2.42';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
