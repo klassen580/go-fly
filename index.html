@@ -307,11 +307,16 @@ pre.code{background:var(--tty-bg);border:1px solid var(--line);border-radius:var
 .rday .rt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;opacity:.85}
 .rday .lo{font-size:10px;font-weight:700;margin-top:auto}
 .rday.trip{border-top:4px solid var(--tc,var(--MVFR))}
-.rday.k-off{background:rgba(39,196,107,.10)}
-.rday.k-rsv{background:rgba(199,119,0,.14)}
-.rday.k-trn{background:rgba(217,70,239,.10)}
-.rday.k-vac{background:rgba(59,130,246,.12)}
-.rday.k-oth{background:rgba(127,127,127,.12)}
+/* day colours: flying blue, days off green, office red, training and instructing light yellow */
+.rday.k-fly{background:rgba(59,130,246,.30)}
+.rday.k-away{background:rgba(59,130,246,.13)}
+.rday.k-off{background:rgba(34,197,94,.26)}
+.rday.k-ofc{background:rgba(239,68,68,.26)}
+.rday.k-trn,.rday.k-ins{background:rgba(253,224,71,.32)}
+:root[data-theme=night] .rday.k-trn,:root[data-theme=night] .rday.k-ins{background:rgba(253,224,71,.38)}
+.rday.k-rsv{background:rgba(234,138,0,.22)}
+.rday.k-vac{background:rgba(20,184,166,.22)}
+.rday.k-oth{background:rgba(127,127,127,.16)}
 @media(max-width:420px){.rday{min-height:54px;padding:2px 3px}.rday .rt{display:none}}
 .rtrip{border-left:4px solid var(--tc,var(--MVFR));padding:8px 10px;margin:8px 0;background:var(--card2);border-radius:0 var(--r-sm) var(--r-sm) 0}
 .rtrip .hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
@@ -3262,7 +3267,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'){const el=e.target.cl
    ===================================================================== */
 const TRIPC=['#3b82f6','#B99A58','#0f9d8a','#c2410c','#7c3aed','#be185d','#4d7c0f','#0369a1'];
 const tripColor=k=>{let h=0;for(const c of String(k))h=(h*31+c.charCodeAt(0))|0;return TRIPC[Math.abs(h)%TRIPC.length]};
-const KINDS={ins:['Instructing','rgba(234,179,8,.5)'],ofc:['Office','rgba(148,163,184,.55)'],off:['Off','rgba(39,196,107,.45)'],rsv:['Reserve','rgba(199,119,0,.55)'],trn:['Training','rgba(217,70,239,.45)'],vac:['Leave','rgba(59,130,246,.45)'],oth:['Other','rgba(127,127,127,.45)']};
+const KINDS={ins:['Instructing','rgba(253,224,71,.55)'],ofc:['Office','rgba(239,68,68,.5)'],off:['Off','rgba(34,197,94,.5)'],rsv:['Reserve','rgba(234,138,0,.5)'],trn:['Training','rgba(253,224,71,.55)'],vac:['Leave','rgba(20,184,166,.45)'],oth:['Other','rgba(127,127,127,.45)']};
 function evKind(x){const t=' '+((x.title||'')+' '+(x.kind||'')+' '+(x.notes||'')).toUpperCase()+' ';
   if(/^H$/i.test(String(x.title||x.kind||'').trim()))return'off'; /* "H" days aren't days worked */
   if(/\b(SOF|OC[123])\b/.test(t))return'ofc';
@@ -3327,14 +3332,14 @@ function rosterRender(v,seg){
   h+='<div class="rcal">'+'Sun Mon Tue Wed Thu Fri Sat'.split(' ').map(d=>`<div class="dw">${d}</div>`).join('');
   const lead=new Date(Date.UTC(y,mo-1,1)).getUTCDay();for(let i=0;i<lead;i++)h+='<div class="rday empty"></div>';
   for(let i=1;i<=nDays;i++){const d=m+'-'+two(i),c=cell[d];let cls='rday',st='',body='';
-    if(c.trip){cls+=' trip';st=` style="--tc:${c.trip.color}"`;
+    if(c.trip){cls+=' trip '+(c.legs.some(l=>!l.x.dh)?'k-fly':'k-away');st=` style="--tc:${c.trip.color}"`;
       if(c.legs.length){const route=[c.legs[0].x.from,...c.legs.map(l=>l.x.to)].map(shortAp);body+=`<span class="tc" style="color:${c.trip.color}">${esc(c.trip.label)}</span><span class="rt">${esc(route.join(' '))}</span>`}
       else body+=`<span class="rt">${c.lay?'':'↔ '+esc(shortAp((cell[addDay(d,-1)]||{}).lay||''))}</span>`;
       if(c.lay)body+=`<span class="lo">⌂ ${esc(shortAp(c.lay))}</span>`}
     else if(c.evs.length){const k=evKind(c.evs[0]);cls+=' k-'+k;body+=`<span class="tc">${esc(String(c.evs[0].title||KINDS[k][0]).slice(0,10))}</span>`}
     if(d===today)cls+=' today';if(d===SCH.rsel)cls+=' sel';
     h+=`<button class="${cls}"${st} data-rd="${d}"><span class="n">${i}</span>${body}</button>`}
-  h+='</div><div class="rkey"><span><i style="background:var(--MVFR)"></i>Trip (top bar)</span><span>⌂ overnight</span>'+Object.entries(KINDS).filter(([k])=>k!=='oth').map(([,v])=>`<span><i style="background:${v[1]}"></i>${v[0]}</span>`).join('')+'</div></div>';
+  h+='</div><div class="rkey"><span><i style="background:rgba(59,130,246,.55)"></i>Flying</span><span><i style="background:rgba(59,130,246,.25)"></i>Away / deadhead</span><span>⌂ overnight</span>'+Object.entries(KINDS).filter(([k])=>k!=='oth'&&k!=='ins').map(([k,v])=>`<span><i style="background:${v[1]}"></i>${k==='trn'?'Training / instructing':v[0]}</span>`).join('')+'<span>Top bar: trip colour</span></div></div>';
   /* selected day */
   const sc=cell[SCH.rsel];
   if(sc){h+=`<div class="card"><h3>${esc(dayName(SCH.rsel))}</h3>`;
