@@ -841,7 +841,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.31';
+const APP_VER='2.32';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1649,6 +1649,7 @@ function openSheet(hex,refresh){
   <div id="acRoute" class="small" style="margin-top:8px">${acRouteHTML(a)}</div>
   <div class="btnrow" style="margin-top:8px"><a class="btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://globe.adsb.lol/?icao=${encodeURIComponent(a.hex)}">Open on globe.adsb.lol ↗</a></div>`;
   acRouteLoad(a);
+  if(!refresh)navPush();
 }
 /* departure and destination: looked up by callsign (ADS-B itself doesn't carry them), once per callsign per session */
 T.routes={};
@@ -1659,7 +1660,7 @@ function acRouteHTML(a){const cs=String(a.call||'').trim().toUpperCase();if(!cs|
 async function acRouteLoad(a){const cs=String(a.call||'').trim().toUpperCase();if(!cs||!/^[A-Z]{3}\d/.test(cs)||T.routes[cs])return;T.routes[cs]={pending:1};
   let r=null;try{r=await fetchJSON(`/api/route?cs=${encodeURIComponent(cs)}&lat=${(+a.lat).toFixed(3)}&lon=${(+a.lon).toFixed(3)}`,9000)}catch(e){r=null}
   T.routes[cs]=r&&Array.isArray(r.airports)?r:{airports:[]};const box=$('#acRoute');if(box&&T.sel&&T.data[T.sel]&&String(T.data[T.sel].call||'').trim().toUpperCase()===cs)box.innerHTML=acRouteHTML(T.data[T.sel])}
-function closeSheet(){T.sel=null;$('#acSheet').classList.add('hidden')}
+function closeSheet(){const had=!!T.sel;T.sel=null;$('#acSheet').classList.add('hidden');if(had&&!NAV.pop&&history.state&&history.state.sheet){NAV.pop=true;try{history.back()}finally{setTimeout(()=>{NAV.pop=false},0)}}}
 
 /* =====================================================================
    MORE / SETTINGS
@@ -1862,6 +1863,20 @@ const WX_SUBS=['wx','route','map','charts','fav','tools'];
 S.wxSub=LS.get('wxsub','wx');
 function sectionOf(t){return WX_SUBS.includes(t)?'wx':t}
 function showSection(s){if(s==='wx')showTab(S.wxSub||'wx');else showTab(s)}
+/* ---------- back gesture / back button: each tab and sub-view is a history step, so "back" goes to the previous page
+   instead of closing the app (from the Dashboard with nothing behind it, back leaves as usual) ---------- */
+const NAV={pop:false};
+function navState(){return{gf:S.tab||'home',lg:typeof LG!=='undefined'?LG.view:null,sch:typeof SCH!=='undefined'?SCH.view:null,sheet:!!(T&&T.sel&&S.tab==='traffic')}}
+const navSame=(a,b)=>a&&b&&a.gf===b.gf&&(a.gf!=='log'||a.lg===b.lg)&&(a.gf!=='sched'||a.sch===b.sch)&&!!a.sheet===!!b.sheet;
+function navPush(){if(NAV.pop||!NAV.ready)return;const st=navState(),cur=history.state;if(cur&&cur.gf&&navSame(cur,st))return;
+  try{if(!cur||!cur.gf)history.replaceState(st,'');else history.pushState(st,'')}catch(e){}}
+window.navPush=navPush;
+addEventListener('popstate',e=>{const st=e.state;if(!st||!st.gf)return;NAV.pop=true;
+  try{if(!st.sheet&&T&&T.sel)closeSheet();
+    if(st.gf==='log'&&typeof LG!=='undefined'&&st.lg&&LG.view!==st.lg){LG.view=st.lg}
+    if(st.gf==='sched'&&typeof SCH!=='undefined'&&st.sch&&SCH.view!==st.sch){SCH.view=st.sch}
+    if(S.tab!==st.gf)showTab(st.gf);else if(st.gf==='log'&&typeof lgRender==='function')lgRender();else if(st.gf==='sched'&&typeof schRender==='function')schRender()}
+  finally{NAV.pop=false}});
 function showTab(t){
   S.tab=t;const sec=sectionOf(t);if(sec==='wx'){S.wxSub=t;LS.set('wxsub',t)}LS.set('sec',sec==='wx'?'wx':t);
   $$('.tab').forEach(e=>e.classList.toggle('active',e.id==='tab-'+t));
@@ -1879,6 +1894,7 @@ function showTab(t){
   if(t==='charts'&&!chartsInit){chartsInit=true;initCharts()}
   if(t==='log')lgRender();
   if(t==='fav')loadFavs();
+  navPush();
 }
 function applyLayersLight(){if(S.layers.rv&&M.frames.length)radarLoop();else if(S.layers.rv)loadRadar();loadMapMetars()}
 $$('#topnav button').forEach(b=>b.onclick=()=>showSection(b.dataset.s));
@@ -2024,6 +2040,7 @@ function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUT
 const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['fun','Fun stats'],['map','Map'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
 window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
 function lgRender(){
+  if(window.navPush)setTimeout(navPush,0);
   $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
   $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
   if(LG.view!=='map'&&LG.mapObj){LG.mapObj.remove();const i=maps.indexOf(LG.mapObj);if(i>=0)maps.splice(i,1);LG.mapObj=null}
@@ -2669,6 +2686,7 @@ function schRow(x){
   ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" data-leg="${esc(x.id)}">Details</button><button class="btn sm" data-swx="${esc(x.from)}">${esc(x.from)} weather</button><button class="btn sm" data-swx="${esc(x.to)}">${esc(x.to)} weather</button></div>`:''}</div>`;
 }
 function schRender(){
+  if(window.navPush)setTimeout(navPush,0);
   const v=$('#schView');if(!v)return;
   const now=Date.now(),dayStart=dms(todayUTC());
   const up=SCH.items.filter(x=>schStart(x)>=dayStart),past=SCH.items.filter(x=>schStart(x)<dayStart).reverse();
@@ -3862,6 +3880,8 @@ $('#flicaFile').onchange=async e=>{
 $('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>icsImport(String(r.result));r.readAsText(f)};
 /* always open on the Dashboard (the owner's choice); a FLICA hand-off or a link below can still switch to its own tab */
 showSection('home');
+/* the Dashboard is the first history step; every tab or view after it is one step further (see NAV) */
+NAV.ready=true;try{history.replaceState(navState(),'')}catch(e){}
 flicaInbound();
 
 })();
