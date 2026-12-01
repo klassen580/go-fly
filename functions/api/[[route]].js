@@ -118,6 +118,7 @@ export function parseRvr(html, id) {
   return { id, time, rwys, source: 'FAA RVR' };
 }
 
+const TTS_VOICES = ['thalia', 'orion'], TTS_MAX = 1800, TTS_DAY = 40000;
 /* ---------- routes ---------- */
 export async function onRequest(ctx) {
   const { request, env } = ctx;
@@ -211,6 +212,32 @@ export async function onRequest(ctx) {
   if (!env.DB) return json({ error: 'Database not connected' }, 503);
   await ensureSchema(env);
   if (path === 'me') return json({ email: owner, admin, push: !!env.VAPID_PUBLIC });
+
+  // briefing voice: Cloudflare Workers AI (Deepgram Aura-2) turns briefing text into speech. Two voices only.
+  // POST /api/tts {text, voice: 'thalia'|'orion'} → audio/mpeg. Capped per pilot per day to keep the cost bounded.
+  if (path === 'tts') {
+    if (m !== 'POST') return json({ error: 'Not allowed' }, 405);
+    if (!env.AI) return json({ error: 'Voice not set up' }, 503);
+    let b; try { b = await request.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
+    const voice = TTS_VOICES.includes(b && b.voice) ? b.voice : TTS_VOICES[0];
+    const text = String((b && b.text) || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > TTS_MAX) return json({ error: 'Text must be 1 to ' + TTS_MAX + ' characters' }, 400);
+    const day = new Date().toISOString().slice(0, 10);
+    let use = {}; try { use = JSON.parse((await pGet(env, owner, 'ttsUse')) || '{}') || {}; } catch (e) { use = {}; }
+    const n = use.d === day ? +use.n || 0 : 0;
+    if (n + text.length > TTS_DAY) return json({ error: 'Daily voice limit reached', limit: true }, 429);
+    await pSet(env, owner, 'ttsUse', JSON.stringify({ d: day, n: n + text.length }));
+    try {
+      const r = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker: voice, encoding: 'mp3' });
+      let body = r;
+      if (r && typeof r === 'object' && !(r instanceof ReadableStream) && !(r instanceof ArrayBuffer) && !ArrayBuffer.isView(r)) {
+        const a = r.audio || (r.result && r.result.audio);
+        if (typeof a !== 'string') return json({ error: 'No audio returned' }, 502);
+        body = Uint8Array.from(atob(a), c => c.charCodeAt(0));
+      }
+      return new Response(body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    } catch (e) { return json({ error: 'Voice service unavailable' }, 502); }
+  }
 
   // admin: approve or remove pilots (the site owner can't be removed; removing keeps data unless purge is set)
   if (path === 'pilots') {

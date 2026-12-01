@@ -590,7 +590,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <h3 style="margin-top:14px">Briefing voice</h3>
         <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
         <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
-        <div class="small muted" style="margin-top:4px">Voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android: Settings → Text-to-speech → Google, and install a high-quality voice. Then pick it here.</div></div>
+        <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; Speed applies to device voices only). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android: Settings → Text-to-speech → Google, and install a high-quality voice. Then pick it here.</div></div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
@@ -818,13 +818,35 @@ const SAYQ=v=>{const n=(v.name+' '+v.voiceURI).toLowerCase();let q=0;if(/natural
 function sayVoices(){const ss=window.speechSynthesis;if(!ss)return[];return ss.getVoices().filter(v=>/^en/i.test(v.lang)).sort((a,b)=>SAYQ(b)-SAYQ(a)||a.name.localeCompare(b.name))}
 function sayVoice(){const vs=sayVoices(),want=LS.get('sayVoice','');return(want&&vs.find(v=>v.voiceURI===want))||vs[0]||null}
 function sayUtter(t){const u=new SpeechSynthesisUtterance(t),v=sayVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-CA';u.rate=+LS.get('sayRate',1);u.pitch=1;return u}
+/* Go Fly voices: natural speech made by Cloudflare Workers AI (Deepgram Aura-2) through /api/tts, signed-in pilots on the hosted app only.
+   Played with Web Audio (resumed inside the tap, so iPhone and iPad allow it after the network wait). Falls back to the device voice. */
+const SAY_CLOUD={'cf:thalia':'Thalia (female)','cf:orion':'Orion (male)'};
+function sayCloudVoice(){const v=LS.get('sayVoice',APP_RELAY?'cf:thalia':'');return APP_RELAY&&navigator.onLine!==false&&SAY_CLOUD[v]?v.slice(3):null}
+const SAYC={run:0,src:null};
+function sayCtx(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+  try{SND_CTX=SND_CTX||new AC();if(navigator.audioSession)try{navigator.audioSession.type='playback'}catch(e){}if(SND_CTX.state!=='running')SND_CTX.resume().catch(()=>{});return SND_CTX}catch(e){return null}}
+function sayCloudStop(){SAYC.run++;try{SAYC.src&&SAYC.src.stop()}catch(e){}SAYC.src=null}
+/* join sentences into pieces the server accepts (at most 1,700 characters each) */
+function sayPieces(parts){const out=[];let cur='';for(const p of parts.flatMap(t=>String(t).length>1700?String(t).match(/[^.!?]+[.!?]*\s*/g)||[String(t).slice(0,1700)]:[String(t)])){const t=p.trim();if(!t)continue;if(cur&&cur.length+1+t.length>1700){out.push(cur);cur=t}else cur=cur?cur+' '+t:t}if(cur)out.push(cur);return out}
+async function sayCloudClip(text,voice){const r=await fetch('/api/tts',{method:'POST',credentials:'same-origin',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice})});
+  if(!r.ok){let e='Voice unavailable';try{const j=await r.json();if(j&&j.error)e=j.error}catch(x){}throw new Error(e)}
+  return r.arrayBuffer()}
+/* speaks the parts; resolves true when finished, false when stopped; throws if the voice can't be reached before anything played */
+function sayCloud(parts,voice,onDone){const ctx=sayCtx();if(!ctx)return Promise.reject(new Error('No audio'));sayCloudStop();const run=SAYC.run,pieces=sayPieces(parts);
+  const get=i=>i<pieces.length?sayCloudClip(pieces[i],voice).then(b=>new Promise((ok,no)=>ctx.decodeAudioData(b,ok,no))):null;
+  return(async()=>{let next=get(0);for(let i=0;i<pieces.length;i++){const buf=await next;if(run!==SAYC.run)return false;next=get(i+1);if(next)next.catch(()=>{});
+      await new Promise(done=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.onended=done;SAYC.src=s;s.start()});if(run!==SAYC.run)return false}
+    onDone&&onDone();return true})()}
 function sayWire(){const sel=$('#sayVoice'),rt=$('#sayRate'),rv=$('#sayRateV'),tb=$('#sayTest');if(!sel)return;const ss=window.speechSynthesis;
-  if(!ss){sel.disabled=tb.disabled=true;sel.innerHTML='<option>Not available on this device</option>';return}
-  const fill=()=>{const vs=sayVoices(),cur=LS.get('sayVoice',''),best=vs[0];sel.innerHTML=`<option value="">Best on this device${best?' ('+esc(best.name)+')':''}</option>`+vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?'selected':''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')};
-  fill();if(ss.onvoiceschanged!==undefined)ss.onvoiceschanged=fill;setTimeout(fill,800);
+  if(!ss&&!APP_RELAY){sel.disabled=tb.disabled=true;sel.innerHTML='<option>Not available on this device</option>';return}
+  const fill=()=>{const vs=sayVoices(),cur=LS.get('sayVoice',APP_RELAY?'cf:thalia':''),best=vs[0];sel.innerHTML=(APP_RELAY?`<optgroup label="Go Fly voices (natural, needs internet)">${Object.entries(SAY_CLOUD).map(([k,n])=>`<option value="${k}" ${k===cur?'selected':''}>${n}</option>`).join('')}</optgroup><optgroup label="This device">`:'')+`<option value="" ${cur===''?'selected':''}>Best on this device${best?' ('+esc(best.name)+')':''}</option>`+vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?'selected':''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')+(APP_RELAY?'</optgroup>':'')};
+  fill();if(ss&&ss.onvoiceschanged!==undefined)ss.onvoiceschanged=fill;setTimeout(fill,800);
   rt.value=LS.get('sayRate',1);rv.textContent=(+rt.value).toFixed(2)+'×';
   sel.onchange=()=>LS.set('sayVoice',sel.value);rt.oninput=()=>{LS.set('sayRate',+rt.value);rv.textContent=(+rt.value).toFixed(2)+'×'};
-  tb.onclick=()=>{ss.cancel();ss.speak(sayUtter('Good morning. Calgary, wind two seven zero at twelve knots, visibility fifteen miles, ceiling five thousand broken. Have a good flight.'))}}
+  tb.onclick=()=>{const t='Good morning. Calgary, wind two seven zero at twelve knots, visibility fifteen miles, ceiling five thousand broken. Have a good flight.',cv=sayCloudVoice();
+    if(ss)ss.cancel();sayCloudStop();
+    if(cv){const was=tb.textContent;tb.textContent='Loading…';tb.disabled=true;sayCloud([t],cv).catch(e=>{toast(e.message+'. Using the device voice.');if(ss)ss.speak(sayUtter(t))}).finally(()=>{tb.textContent=was;tb.disabled=false});return}
+    if(ss)ss.speak(sayUtter(t))}}
 setTimeout(sndWire,0);
 
 
@@ -862,7 +884,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.36';
+const APP_VER='2.37';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2859,11 +2881,15 @@ function briefSpeech(B){
     if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(z=>z.v));if(w>=2)S.push(`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on this leg.`)}}
   S.push('End of briefing. Check the full package before flight.');
   return S.map(sayAbbr)}
-function sayToggle(btn){const ss=window.speechSynthesis;if(!ss){toast('Speech is not available on this device');return}
-  if(SAY.on){ss.cancel();SAY.on=false;btn.textContent='▶ Listen';return}
+function sayToggle(btn){const ss=window.speechSynthesis,cv=sayCloudVoice();if(!ss&&!cv){toast('Speech is not available on this device');return}
+  const end=()=>{SAY.on=false;if(btn.isConnected)btn.textContent='▶ Listen'};
+  if(SAY.on){if(ss)ss.cancel();sayCloudStop();end();return}
   const B=BR.data;if(!B){toast('Briefing still loading');return}
-  ss.cancel();const parts=briefSpeech(B);SAY.on=true;btn.textContent='■ Stop';
-  parts.forEach((t,i)=>{const u=sayUtter(t);if(i===parts.length-1)u.onend=()=>{SAY.on=false;if(btn.isConnected)btn.textContent='▶ Listen'};ss.speak(u)})}
+  if(ss)ss.cancel();sayCloudStop();const parts=briefSpeech(B);SAY.on=true;btn.textContent='■ Stop';
+  const device=()=>{if(!ss){end();return}parts.forEach((t,i)=>{const u=sayUtter(t);if(i===parts.length-1)u.onend=end;ss.speak(u)})};
+  if(cv){btn.textContent='■ Loading…';sayCloud(parts,cv).then(()=>end()).catch(e=>{if(!SAY.on)return;toast(e.message+'. Using the device voice.');device()});
+    setTimeout(()=>{if(SAY.on&&btn.isConnected&&btn.textContent==='■ Loading…')btn.textContent='■ Stop'},1500);return}
+  device()}
 /* ---- Offline copies of recent briefings ---- */
 function briefSave(key,B){try{const nt={},ntN={};for(const a in B.nts){const n=B.nts[a];if(!n){nt[a]=null;continue}ntN[a]=n.length;nt[a]=n.filter(z=>z.close||z.rsc).slice(0,25).map(z=>({...z,t:z.t.slice(0,600)}))}
   const lean={...B,nts:nt,ntN,legs:B.legs.map(l=>({...l,pireps:l.pireps?l.pireps.map(z=>({p:{fltLvl:z.p.fltLvl,tbInt1:z.p.tbInt1,icgInt1:z.p.icgInt1},r:{along:z.r.along}})):null,tb:(l.tb||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl},r:{along:z.r.along}})),ic:(l.ic||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl}}))}))};

@@ -5,7 +5,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 ## What deploys where
 - **Cloudflare Pages** project `go-fly` (https://go-fly.pages.dev) deploys **every push to `main`** automatically, with no build command. Other branches get preview deployments. Pages serves the static files and `functions/` as Pages Functions.
   - `index.html`: the whole front end in one file (4 inline `<script>` blocks: weather/maps/traffic, logbook, schedule/duty/checks, sync). Leaflet comes from unpkg.
-  - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/route` (a flight's departure/destination by callsign: adsbdb.com, then adsb.lol's routeset database; signed-in pilots only), `/api/cron`). D1 binding `DB` (database `gofly`).
+  - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/route` (a flight's departure/destination by callsign: adsbdb.com, then adsb.lol's routeset database; signed-in pilots only), `/api/tts` (briefing voice, below), `/api/cron`). D1 binding `DB` (database `gofly`), Workers AI binding `AI`.
   - `functions/_pilots.js`: per-pilot storage helpers, schema (`CREATE TABLE IF NOT EXISTS`), approval check.
   - `functions/_alerts.js`: alert checks called by `/api/cron`, run once per approved pilot.
   - `family.html` (served at `/family`) + `functions/_family.js`: the family page (see Auth model).
@@ -23,6 +23,9 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 ## Flight Crew View
 - FLICA is the only schedule source (FC View calendar sync was removed). FC View's CSV export (`DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW`, times local per airport) is accepted only by Logbook → Import: `fcvParseCSV`/`fcvResolve` (script 1) convert to UTC via airport time zones (Open-Meteo `timezone=auto`, cached in `gfw_aptz`). Employee numbers are dropped.
 
+## Briefing voice
+- Go Fly voices Thalia (female, default on the hosted app) and Orion (male): `POST /api/tts {text, voice}` runs Workers AI `@cf/deepgram/aura-2-en` (mp3; $0.03 per 1k characters, zero data retention), signed-in pilots only, at most 1,800 characters per call and 40,000 per pilot per day (p_kv `ttsUse`). The app (`sayCloud`, script 0) splits the briefing into pieces, fetches the next while one plays, and plays them with Web Audio (`SND_CTX`, resumed inside the tap so iOS allows it). Any failure falls back to the device voice (`speechSynthesis`). Briefing speech never includes crew.
+
 ## Auth model
 - Cloudflare Access login (email one-time code) lets anyone sign in to load the app shell (code only, no data). The API verifies the Access JWT itself (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie): RS256 against the team JWKS, `iss`, `aud`, `exp`/`nbf`, then the `email` must be `OWNER_EMAIL` (the admin) or in the `pilots` table, else 403 `notApproved`. Missing config means every request is refused (503).
 - Every per-pilot row has an `owner` column (login email, lower case) and every query filters on it. The admin is the only one who can call `/api/pilots` (list / add / remove, `purge` deletes the pilot's data). The admin's site-wide `ATIS_RELAY_KEY` is used for the admin only; other pilots set their own. `tests/pilots.test.mjs` proves isolation; extend it with any new per-pilot data.
@@ -33,12 +36,12 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 - Non-GET API calls must send `Content-Type: application/json` and no foreign `Origin` (CSRF guard). The front end's `api()` helper does this.
 
 ## Env vars and secrets (names only, never commit values)
-- Pages project: `ACCESS_TEAM`, `ACCESS_AUD`, `OWNER_EMAIL`, `CRON_KEY`, `VAPID_PUBLIC`, `VAPID_SUBJECT`, `VAPID_PRIVATE_JWK`; D1 binding `DB`.
+- Pages project: `ACCESS_TEAM`, `ACCESS_AUD`, `OWNER_EMAIL`, `CRON_KEY`, `VAPID_PUBLIC`, `VAPID_SUBJECT`, `VAPID_PRIVATE_JWK`; D1 binding `DB`; Workers AI binding `AI` (production and preview).
 - gofly-alerts Worker: `CRON_KEY` (same value as Pages), D1 binding `DB`.
 - gofly-wx Worker: none.
 
 ## Data
-- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`, `crew` (crew ratings: `p:<name key>` {name, rating awesome|meh|wiener, note} and per-duty picks `d:<dutyKey>` {names}; private, never in the family page, briefing Share or Listen). The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
+- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, ttsUse, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`, `crew` (crew ratings: `p:<name key>` {name, rating awesome|meh|wiener, note} and per-duty picks `d:<dutyKey>` {names}; private, never in the family page, briefing Share or Listen). The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
 - The browser keeps everything in `localStorage` under `gfw_*` keys and syncs to D1.
 
 ## Rules

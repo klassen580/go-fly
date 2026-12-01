@@ -229,3 +229,25 @@ test('relay: the SpaceX launch schedule (Launch Library 2 upcoming launches) is 
   const r = await call('wx?url=' + encodeURIComponent('https://ll.thespacedevs.com/2.2.0/launch/upcoming/?lsp__name=SpaceX&limit=6&mode=detailed'), { token: await sign(claims()) });
   assert.equal(r.status, 200);
 });
+
+/* ---------- briefing voice (Workers AI text-to-speech) ---------- */
+test('tts: signed-in pilots only, POST JSON, two voices, length and daily caps', async () => {
+  let asked = null;
+  const AI = { run: async (model, inp) => { asked = { model, inp }; return new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0x49, 0x44, 0x33])); c.close(); } }); } };
+  const env = ENV({ AI }), t = await sign(claims());
+  const post = (body, o = {}) => call('tts', { token: t, env, method: 'POST', headers: { 'Content-Type': 'application/json', ...(o.headers || {}) }, body: JSON.stringify(body) });
+  const r = await post({ text: 'Calgary,\n wind two seven zero.', voice: 'orion' });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('Content-Type'), 'audio/mpeg');
+  assert.equal(asked.model, '@cf/deepgram/aura-2-en'); assert.deepEqual(asked.inp, { text: 'Calgary, wind two seven zero.', speaker: 'orion', encoding: 'mp3' });
+  await post({ text: 'Hi', voice: 'zeus' }); assert.equal(asked.inp.speaker, 'thalia', 'unknown voice → default');
+  assert.equal((await post({ text: '' })).status, 400);
+  assert.equal((await post({ text: 'x'.repeat(1801) })).status, 400);
+  assert.equal((await call('tts', { token: t, env })).status, 405, 'GET refused');
+  assert.equal((await call('tts', { env, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"text":"hi"}' })).status, 401, 'not signed in');
+  assert.equal((await call('tts', { token: t, env, method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{"text":"hi"}' })).status, 415);
+  assert.equal((await post({ text: 'hi' }, { headers: { Origin: 'https://evil.example' } })).status, 403);
+  // daily cap per pilot
+  let n = 0; for (let i = 0; i < 30; i++) { const x = await post({ text: 'y'.repeat(1800) }); if (x.status === 429) { n = i; break; } }
+  assert.ok(n > 0 && n <= 23, 'capped at about 40,000 characters a day');
+  assert.equal((await call('tts', { token: t, env: ENV(), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"text":"hi"}' })).status, 503, 'no AI binding');
+});
