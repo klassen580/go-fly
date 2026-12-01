@@ -394,6 +394,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .ck{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:9px 10px 9px 12px;border:1px solid var(--rule);border-left:5px solid var(--VFR);border-radius:var(--r-sm);margin-top:6px}
 .ck.warn{border-left-color:var(--warn)}.ck.bad{border-left-color:var(--IFR)}.ck:not(.ok):not(.warn):not(.bad){border-left-color:var(--rule)}
 .ck-main{display:flex;flex-direction:column;min-width:0}.ck-main b{font:600 15px var(--f-head);letter-spacing:.8px;text-transform:uppercase}
+.ckd>summary{list-style:none;cursor:pointer}.ckd>summary::-webkit-details-marker{display:none}
+.ckc{color:var(--mut);font-size:14px;transition:transform .15s}.ckd[open]>summary .ckc{transform:rotate(180deg)}
+.ck-more{padding:2px 2px 8px 12px;border-left:2px solid var(--rule);margin:0 0 4px 6px}
 .ck-left{font:600 13px var(--f-mono);text-align:right}.ck.warn .ck-left{color:var(--warn)}.ck.bad .ck-left{color:var(--IFR)}
 /* airport pickers: departures board */
 .fboard,.near{background:#1A2530;border:1px solid #2C3A47;border-radius:var(--r);padding:8px;box-shadow:inset 0 0 0 1px rgba(185,154,88,.2)}
@@ -901,7 +904,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.43';
+const APP_VER='2.44';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2948,29 +2951,34 @@ function briefTaf(t,from,to){if(!t)return{cat:null,none:true};const s=from/1000,
   const fc=(t.fcsts||[]).filter(f=>{const end=f.timeTo||t.validTimeTo;return!(end<s||f.timeFrom>e)});
   let worst=null,line='';for(const f of fc){const v=visNum(f.visib),c=ceilingOf(f.clouds,f.vertVis);if(v==null&&c==null)continue;const k=catOf(v,c);if(worst==null||CATN[k]>CATN[worst]){worst=k;line=`${f.fcstChange?f.fcstChange+' ':''}${f.visib!=null?visFmt(f.visib)+' SM ':''}${f.wxString?decodeWx(f.wxString)+' ':''}${cloudStr(f.clouds)}`}}
   return{cat:worst,line:line.trim()}}
+/* pilot report heights: flight levels from FL180 up, feet below (the feed gives hundreds of feet) */
+const flAlt=v=>v==null||v===''||isNaN(+v)?'':+v>=180?'FL'+String(Math.round(+v)).padStart(3,'0'):+v<=0?'surface':(Math.round(+v)*100).toLocaleString('en-CA')+' ft';
 function briefItems(B){
-  const items=[],seen=new Set(),add=(lvl,txt)=>{if(!seen.has(txt)){seen.add(txt);items.push({lvl,txt})}},tz=DSET.homeTz;
+  const items=[],seen=new Set(),add=(lvl,txt,more)=>{if(!seen.has(txt)){seen.add(txt);items.push({lvl,txt,more:more||''})}},tz=DSET.homeTz;
+  /* the details behind each item, shown when it's tapped (HTML; feed text goes through esc or the NOTAM/PIREP renderers) */
+  const tty=(lab,t)=>t?`<div class="tty"><span class="lab">${esc(lab)}</span>${esc(t)}</div>`:'';
+  const pir=list=>list.slice(0,8).map(x=>{try{return x.p&&x.p.rawOb?pirepHtml(x.p,null):`<div class="small">${esc(flAlt(x.p&&x.p.fltLvl))}${x.r&&x.r.along!=null?' · '+Math.round(x.r.along)+' NM along':''}</div>`}catch(e){return''}}).join('');
   const{r,legs,met,taf,nts}=B;
   if(!r.none&&!r.noTimes){if(r.margin<0)add('bad',`Planned FDP is ${fHM(-r.margin)} over the ${fHM(r.max*60+r.ext)} maximum.`);else if(r.margin<60)add('warn',`Only ${fHM(r.margin)} FDP margin (latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}).`)}
   for(const l of legs){const leg=`${l.x.from}–${l.x.to}`;
     const dep=briefTaf(taf[l.x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[l.x.to],l.on-3600e3,l.on+3600e3):{cat:null};
     if(arr.none&&!taf[l.x.to])add('warn',`${l.x.to}: no TAF found for the ${leg} arrival.`);
     else if(arr.expired)add('warn',`${l.x.to}: current TAF doesn't cover your ETA yet.`);
-    if(arr.cat==='LIFR'||arr.cat==='IFR')add(arr.cat==='LIFR'?'bad':'warn',`${l.x.to} ${arr.cat} forecast around ETA: ${arr.line}.`);
-    if(dep.cat==='LIFR'||dep.cat==='IFR')add(dep.cat==='LIFR'?'bad':'warn',`${l.x.from} ${dep.cat} forecast around departure: ${dep.line}.`);
-    for(const a of[l.x.from,l.x.to]){const m=met[a];if(m){const rv=metarRvr(m.rawOb);const lo=rv.length?Math.min(...rv.map(rvrFt)):null;if(lo!=null&&lo<2600)add(lo<1200?'bad':'warn',`${a} RVR down to ${lo.toLocaleString('en-CA')} ft now.`)}}
-    for(const[k,a,when]of[[l.xwDep,l.x.from,'departure'],[l.xwArr,l.x.to,'arrival']])if(k&&(k.overXw||k.overTw))add('bad',`${a} ${when}: best runway ${k.rwy} gives ${k.overXw?'crosswind '+k.xw+' kt':''}${k.overXw&&k.overTw?' and ':''}${k.overTw?'tailwind '+k.tw+' kt':''}, over your ${XW_TYPE[l.ac]||''} limit (${k.w.lab}).`);
-    if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on ${leg}${(()=>{const f=l.tb.filter(x=>x.v===w).map(x=>x.p.fltLvl).filter(v=>v!=null);return f.length?' (FL'+[...new Set(f)].slice(0,3).join(', FL')+')':''})()}.`)}
-    if(l.ic&&l.ic.length){const w=Math.max(...l.ic.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${w>=3?'Severe':'Moderate'} icing reported on ${leg}.`)}
-    if(l.sig&&l.sig.length)add('warn',`${l.sig.length} SIGMET${l.sig.length>1?'s':''} near ${leg}: ${[...new Set(l.sig.map(s=>s.hazard||'SIGMET'))].join(', ')}.`)}
-  for(const a of Object.keys(nts)){const n=nts[a];if(!n)continue;const cl=n.filter(x=>x.close&&/\b(RWY|ILS|LOC|GP|GS|AD|APCH|ALS|PAPI)\b/.test(x.t));if(cl.length)add('warn',`${a}: ${cl.length} closure/outage NOTAM${cl.length>1?'s':''} (runway, ILS or approach aids).`)}
+    if(arr.cat==='LIFR'||arr.cat==='IFR')add(arr.cat==='LIFR'?'bad':'warn',`${l.x.to} ${arr.cat} forecast around ETA: ${arr.line}.`,tty(l.x.to+' TAF',taf[l.x.to]&&taf[l.x.to].rawTAF));
+    if(dep.cat==='LIFR'||dep.cat==='IFR')add(dep.cat==='LIFR'?'bad':'warn',`${l.x.from} ${dep.cat} forecast around departure: ${dep.line}.`,tty(l.x.from+' TAF',taf[l.x.from]&&taf[l.x.from].rawTAF));
+    for(const a of[l.x.from,l.x.to]){const m=met[a];if(m){const rv=metarRvr(m.rawOb);const lo=rv.length?Math.min(...rv.map(rvrFt)):null;if(lo!=null&&lo<2600)add(lo<1200?'bad':'warn',`${a} RVR down to ${lo.toLocaleString('en-CA')} ft now.`,tty(a+' METAR',m.rawOb))}}
+    for(const[k,a,when]of[[l.xwDep,l.x.from,'departure'],[l.xwArr,l.x.to,'arrival']])if(k&&(k.overXw||k.overTw))add('bad',`${a} ${when}: best runway ${k.rwy} gives ${k.overXw?'crosswind '+k.xw+' kt':''}${k.overXw&&k.overTw?' and ':''}${k.overTw?'tailwind '+k.tw+' kt':''}, over your ${XW_TYPE[l.ac]||''} limit (${k.w.lab}).`,tty(a+' METAR',met[a]&&met[a].rawOb));
+    if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on ${leg}${(()=>{const f=l.tb.filter(x=>x.v===w).map(x=>x.p.fltLvl).filter(v=>v!=null);return f.length?' ('+[...new Set(f)].slice(0,3).map(flAlt).join(', ')+')':''})()}.`,pir(l.tb.filter(x=>x.v>=2)))}
+    if(l.ic&&l.ic.length){const w=Math.max(...l.ic.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${w>=3?'Severe':'Moderate'} icing reported on ${leg}.`,pir(l.ic.filter(x=>x.v>=2)))}
+    if(l.sig&&l.sig.length)add('warn',`${l.sig.length} SIGMET${l.sig.length>1?'s':''} near ${leg}: ${[...new Set(l.sig.map(s=>s.hazard||'SIGMET'))].join(', ')}.`,l.sig.slice(0,6).map(x=>`<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(x.hazard||'SIGMET')}</b> <span class="muted small">${esc(x.firName||x.firId||'')}</span><div class="mono muted pw">${esc(x.rawSigmet||x.rawAirSigmet||'')}</div></div>`).join(''))}
+  for(const a of Object.keys(nts)){const n=nts[a];if(!n)continue;const cl=n.filter(x=>x.close&&/\b(RWY|ILS|LOC|GP|GS|AD|APCH|ALS|PAPI)\b/.test(x.t));if(cl.length)add('warn',`${a}: ${cl.length} closure/outage NOTAM${cl.length>1?'s':''} (runway, ILS or approach aids).`,cl.slice(0,12).map(z=>ntHTML(z.t,{raw:false})).join(''))}
   if(window.spaceItems)for(const x of window.spaceItems(B.sw))add(x.lvl,x.txt);
   return items.sort((a,b)=>(a.lvl==='bad'?0:1)-(b.lvl==='bad'?0:1))}
 function briefHTML(B){
   const{d,r,legs,met,taf,nts}=B,tz=DSET.homeTz,items=briefItems(B),now=Date.now();
   const crew=[...new Set(legs.flatMap(l=>Array.isArray(l.x.crew)?l.x.crew:[]))],tails=[...new Set(legs.map(l=>l.x.tail).filter(Boolean))];
   let h=B.offline?`<div class="card" style="border-color:var(--warn)"><b>Offline copy</b> <span class="small">saved ${lhm(B.offline,tz)} ${tzAbbr(tz,B.offline)} (${fHM((now-B.offline)/60000)} ago). Weather and NOTAMs may have changed.</span></div>`:'';
-  h+=`<div class="card"><h3>Key items</h3>${items.length?items.map(i=>`<div class="ck ${i.lvl}" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">${esc(i.txt)}</div></div>`).join(''):'<div class="ck ok" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">Nothing flagged: no IFR forecast at your times, no low RVR, no closures or route hazards found.</div></div>'}
+  h+=`<div class="card"><h3>Key items</h3>${items.length?items.map(i=>i.more?`<details class="ckd"><summary class="ck ${i.lvl}" style="grid-template-columns:1fr auto"><div class="ck-main" style="font-size:14px">${esc(i.txt)}</div><span class="ckc" aria-hidden="true">▾</span></summary><div class="ck-more">${i.more}</div></details>`:`<div class="ck ${i.lvl}" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">${esc(i.txt)}</div></div>`).join('')+(items.some(i=>i.more)?'<div class="small muted" style="margin-top:6px">Tap an item with ▾ to see the details.</div>':''):'<div class="ck ok" style="grid-template-columns:1fr"><div class="ck-main" style="font-size:14px">Nothing flagged: no IFR forecast at your times, no low RVR, no closures or route hazards found.</div></div>'}
     <div class="small muted" style="margin-top:8px">Built ${lhm(now,tz)} ${tzAbbr(tz,now)} from public data. Not an official briefing; check the full package with NAV CANADA / your dispatch.</div></div>`;
   if(!r.none&&!r.noTimes)h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dgrid">
     <div><span class="lab">Report</span><b>${lhm(d.report,tz)}</b><span class="small">${tzAbbr(tz,d.report)} · ${zhm(d.report)}</span></div>
