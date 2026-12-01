@@ -45,6 +45,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 - Never push to `main` casually: it is production. Work on a branch; the owner merges.
 - All D1 queries use bound parameters (`.bind()`); keep it that way.
 - Anything from feeds (NOAA, NAV CANADA, FAA, ADS-B), files the user imports, or synced data must go through `esc()` before `innerHTML`, and through `jsq()` inside inline `onclick="..."`. Leaflet `bindTooltip`/`bindPopup` strings are HTML too.
+- SpaceX launch-day card (`launchCard`, Dashboard): Launch Library 2 upcoming SpaceX launches (`ll.thespacedevs.com/2.2.0/launch/upcoming/?…`, in `WX_ALLOW` only; the gofly-wx Worker doesn't have it, so the fallback is a direct fetch), kept 2 h in `gfw_spxCache` because LL2 allows ~15 calls an hour. Shown 24 h before to 2 h after; off switch `gfw_spxOff` (More → Appearance); feed text through `esc()`, links only plain https.
 - The relay/proxy allowlists (`WX_ALLOW` in the API, `ALLOW` in gofly-wx and its copy embedded in `index.html`) must stay host- and path-anchored and be checked on the normalised URL.
 - No `package.json` at the repo root (Pages would install it). Tests live in `tests/` and run with plain Node.
 - If the Pages output directory is the repo root, every committed file (README, CLAUDE.md, tests/) is served as a static file behind Access, so never commit secrets.

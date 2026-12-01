@@ -155,7 +155,8 @@ test('relay: allowlisted URL is fetched and served as inert data', async () => {
 test('relay: other hosts, path traversal and userinfo are refused', async () => {
   const t = await sign(claims());
   for (const u of ['https://evil.example/', 'http://aviationweather.gov/api/data/metar', 'https://aviationweather.gov/api/data/../../x',
-    'https://aviationweather.gov/api/data/%2e%2e/%2e%2e/x', 'https://aviationweather.gov.evil.example/api/data/', 'https://user:pw@aviationweather.gov/api/data/metar', 'not a url']) {
+    'https://aviationweather.gov/api/data/%2e%2e/%2e%2e/x', 'https://aviationweather.gov.evil.example/api/data/', 'https://user:pw@aviationweather.gov/api/data/metar', 'not a url',
+    'https://ll.thespacedevs.com/2.2.0/launch/previous/', 'https://ll.thespacedevs.com/2.2.0/astronaut/', 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/../../x?']) {
     fetchCalls = [];
     const r = await call('wx?url=' + encodeURIComponent(u), { token: t });
     assert.equal(r.status, 403, u);
@@ -222,4 +223,9 @@ test('route lookup: callsign only, simplified answer, needs sign-in', async () =
     assert.equal((await call('route?cs=AB&lat=1&lon=1', { token: t })).status, 400);
     assert.equal((await call('route?cs=WJA210&lat=1&lon=1')).status, 401, 'not signed in');
   } finally { globalThis.fetch = real; }
+});
+
+test('relay: the SpaceX launch schedule (Launch Library 2 upcoming launches) is allowed', async () => {
+  const r = await call('wx?url=' + encodeURIComponent('https://ll.thespacedevs.com/2.2.0/launch/upcoming/?lsp__name=SpaceX&limit=6&mode=detailed'), { token: await sign(claims()) });
+  assert.equal(r.status, 200);
 });
