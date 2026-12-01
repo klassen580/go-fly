@@ -826,9 +826,10 @@ const SAYC={run:0,src:null};
 function sayCtx(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
   try{SND_CTX=SND_CTX||new AC();if(navigator.audioSession)try{navigator.audioSession.type='playback'}catch(e){}if(SND_CTX.state!=='running')SND_CTX.resume().catch(()=>{});return SND_CTX}catch(e){return null}}
 function sayCloudStop(){SAYC.run++;try{SAYC.src&&SAYC.src.stop()}catch(e){}SAYC.src=null}
-/* join sentences into pieces: a short first one so speech starts quickly, then up to 900 characters (well under the server's 1,800) */
-function sayPieces(parts){const out=[];let cur='';const cap=()=>out.length?900:280;
-  for(const p of parts.flatMap(t=>String(t).length>800?String(t).match(/[^.!?;,]+[.!?;,]*\s*/g)||[String(t)]:[String(t)]).flatMap(t=>t.length>800?t.match(/.{1,800}(\s|$)/g)||[t.slice(0,800)]:[t])){
+/* join sentences into pieces: a short first one so speech starts quickly (the voice service takes longer the longer the text),
+   then up to 450 characters, several made at once so each is ready before the one playing ends */
+function sayPieces(parts){const out=[];let cur='';const cap=()=>out.length?450:180;
+  for(const p of parts.flatMap(t=>String(t).length>400?String(t).match(/[^.!?;,]+[.!?;,]*\s*/g)||[String(t)]:[String(t)]).flatMap(t=>t.length>400?t.match(/.{1,400}(\s|$)/g)||[t.slice(0,400)]:[t])){
     const t=p.trim();if(!t)continue;if(cur&&cur.length+1+t.length>cap()){out.push(cur);cur=t}else cur=cur?cur+' '+t:t}if(cur)out.push(cur);return out}
 async function sayCloudClip(text,voice){const r=await fetch('/api/tts',{method:'POST',credentials:'same-origin',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice})});
   if(!r.ok){let e='Voice unavailable';try{const j=await r.json();if(j&&j.error)e=j.error}catch(x){}throw new Error(e)}
@@ -837,7 +838,9 @@ async function sayCloudClip(text,voice){const r=await fetch('/api/tts',{method:'
 function sayCloud(parts,voice,onDone){const ctx=sayCtx();if(!ctx)return Promise.reject(new Error('No audio'));sayCloudStop();const run=SAYC.run,pieces=sayPieces(parts);
   const one=i=>sayCloudClip(pieces[i],voice).then(b=>new Promise((ok,no)=>ctx.decodeAudioData(b,ok,()=>no(new Error('Audio could not be decoded')))));
   const get=i=>i<pieces.length?one(i).catch(e=>/limit/i.test(e.message)?Promise.reject(e):new Promise(r=>setTimeout(r,600)).then(()=>one(i))):null;
-  return(async()=>{let next=get(0);for(let i=0;i<pieces.length;i++){const buf=await next;if(run!==SAYC.run)return false;next=get(i+1);if(next)next.catch(()=>{});
+  /* up to three pieces being made at once, always the next ones in order */
+  const q=[],ask=i=>{if(i<pieces.length&&!q[i]){q[i]=get(i);q[i].catch(()=>{})}};
+  return(async()=>{for(let i=0;i<3;i++)ask(i);for(let i=0;i<pieces.length;i++){const buf=await q[i];if(run!==SAYC.run)return false;ask(i+3);
       await new Promise(done=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.onended=done;SAYC.src=s;s.start()});if(run!==SAYC.run)return false}
     onDone&&onDone();return true})()}
 function sayWire(){const sel=$('#sayVoice'),rt=$('#sayRate'),rv=$('#sayRateV'),tb=$('#sayTest');if(!sel)return;const ss=window.speechSynthesis;
