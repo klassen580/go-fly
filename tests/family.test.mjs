@@ -90,7 +90,7 @@ test('family: calendar shows working days by kind, cities and times only, never 
     { id: 's4', date: '2026-12-20', allDay: true, title: 'VAC' },
     { id: 's5', date: '2026-12-21', dep: '1600', arr: '2000', title: 'SOF office' },
     { id: 's6', date: '2026-12-22', allDay: true, title: 'OC2' }, { id: 's7', date: '2026-12-23', dep: '1500', arr: '2100', title: 'INGS2' },
-    { id: 's8', date: '2026-12-24', allDay: true, title: 'T7C' }, { id: 's9', date: '2026-12-26', allDay: true, title: 'TRAINING DAY' }, { id: 's10', date: '2026-12-27', allDay: true, title: 'T7E' }, { id: 's11', date: '2026-12-28', allDay: true, title: 'H' }, { id: 's12', date: '2026-12-29', dep: '1500', title: 'H' },
+    { id: 's8', date: '2026-12-24', allDay: true, title: 'T7C' }, { id: 's9', date: '2026-12-26', allDay: true, title: 'TRAINING DAY' }, { id: 's10', date: '2026-12-27', allDay: true, title: 'T7E' }, { id: 's11', date: '2026-12-28', allDay: true, title: 'H' }, { id: 's12', date: '2026-12-29', dep: '1500', title: 'H' }, { id: 's13', date: '2026-12-30', allDay: true, title: 'HX2' }, { id: 's14', date: '2026-12-31', allDay: true, title: 'hol' },
     leg(Date.UTC(2026, 11, 16, 15), Date.UTC(2026, 11, 16, 17), 'CYYC', 'KSFO', 'WS1500'),
     leg(Date.UTC(2026, 11, 18, 15), Date.UTC(2026, 11, 18, 18), 'KSFO', 'CYYC', 'WS1501'),
     leg(Date.UTC(2026, 10, 2, 15), Date.UTC(2026, 10, 2, 16), 'CYYC', 'CYVR', 'WS1'), leg(Date.UTC(2026, 10, 2, 18), Date.UTC(2026, 10, 2, 19), 'CYVR', 'CYYC', 'WS2'),
@@ -108,7 +108,7 @@ test('family: calendar shows working days by kind, cities and times only, never 
   assert.equal(d.cal.days['2026-12-10'][0].s, Date.UTC(2026, 11, 10, 15)); assert.equal(d.cal.days['2026-12-10'][0].e, Date.UTC(2026, 11, 10, 23));
   assert.equal(d.status.kind, 'work'); assert.equal(d.status.text, 'At training');
   assert.ok(!d.cal.days['2026-11-02'], 'outside the two months');
-  assert.ok(!d.cal.days['2026-12-28'] && !d.cal.days['2026-12-29'], 'H days left blank');
+  for (const z of ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']) assert.ok(!d.cal.days[z], 'H… days left blank ' + z);
   for (const bad of ['SIM', 'PPC', 'JONES', 'GS CLASS', 'room 204', 'secret', 'SOF', 'VAC', 'OC2', 'INGS', 'T7C', 'WS15', 'title', 'notes'])
     assert.ok(!txt.includes(bad), 'leaked ' + bad);
 });
