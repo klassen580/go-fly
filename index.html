@@ -910,7 +910,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.45';
+const APP_VER='2.46';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2680,9 +2680,55 @@ async function lgImportFcv(fv,name){
   if($('#lgImpGo'))$('#lgImpGo').onclick=()=>lgImpApply();
   $('#lgImpX').onclick=()=>{LG.imp=null;box.innerHTML=''}}
 const zhmPlain=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinutes())};
-function lgUpdHTML(upd){if(!upd||!upd.length)return'';const[f,c]=upd[0];
-  return`<div style="margin-top:6px"><b>${upd.length.toLocaleString('en-CA')}</b> flight${upd.length>1?'s':''} you already have ${upd.length>1?'are':'is'} different in this file, e.g. ${esc(f.date)} ${esc(f.fno||'')} ${esc(f.from||'?')}→${esc(f.to||'?')}: ${esc(flightDiff(f,c)||'remarks')}.</div>
-    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="lgImpUpd" checked> Update ${upd.length>1?'them':'it'} from this file (values in the file replace the logbook's; anything the file leaves empty stays as it is)</label>`}
+/* FLICA month -> logbook. legs: the schedule's FLICA legs for one finished month (local times at each airport, crew strings
+   like "CA First Last (you)"). Matched to the logbook by date, flight number and airports, so a flight already logged
+   (from Flight Crew View, by hand, or an earlier update) gets FLICA's times instead of a second copy. */
+window.lgFromFlica=async(month,legs,label)=>{
+  LG.view='data';showSection('log');lgRender();
+  const box=$('#lgImp');if(!box)return;const name=label||month;
+  box.innerHTML=`<div class="card"><h3>Update logbook · ${esc(name)}</h3><div class="small muted" id="lgFvProg">Looking up airport time zones…</div></div>`;box.scrollIntoView({block:'start'});
+  const fl=legs.filter(l=>!l.dh&&l.from&&l.to&&/^\d{4}$/.test(l.dep||'')).map(l=>({...l,block:null})),dhN=legs.length-fl.length;
+  const{missing}=await fcvResolve(fl,(i,n)=>{const e=$('#lgFvProg');if(e)e.textContent=`Looking up airport time zones… ${i}/${n}`});
+  /* aircraft type: the one you last logged on that kind of aircraft */
+  const fam=t=>/DH8|Q4|DHC.?8/i.test(t||'')?'Q':/73|7M|MAX|B3[89]/i.test(t||'')?'7':'';
+  const typeFor=l=>{const want=l.fam;const f=LG.flights.find(x=>x.type&&x.fno&&fam(x.type)===want);return f?f.type:(want==='Q'?'DH8D':'B737')};
+  /* flight numbers like the logbook's own (FLICA gives 131, the logbook may say WS131) */
+  const pre=(LG.flights.find(x=>/^[A-Z]{2,3}\s?\d/i.test(x.fno||''))||{fno:''}).fno.match(/^[A-Z]{2,3}/i);const px=pre?pre[0].toUpperCase():'';
+  const fnoD=f=>String(f||'').replace(/^[A-Z]{2,3}\s?/i,'').replace(/\D/g,'').replace(/^0+/,'');
+  const rows=[];let noTz=0;
+  for(const l of fl){
+    if(!l.outMs||!l.inMs){noTz++;continue}
+    const crew=(Array.isArray(l.crew)?l.crew:[]).map(c=>{const m=String(c).match(/^([A-Z]{2,3})\s+(.+?)(\s*\(you\))?$/);return m?{pos:m[1],name:m[2].trim(),me:!!m[3]}:null}).filter(Boolean);
+    const me=crew.find(c=>c.me),pos=me?me.pos:'';
+    const blk=Math.round((l.inMs-l.outMs)/60000);if(!(blk>0&&blk<20*60)){noTz++;continue}
+    const o={date:new Date(l.outMs).toISOString().slice(0,10),fno:/^\d/.test(l.fno||'')?px+l.fno:l.fno,type:typeFor(l),from:l.from,to:l.to,out:zhmPlain(l.outMs),in:zhmPlain(l.inMs),block:blk/60,pos,
+      other:crew.filter(c=>!c.me&&/^(CA|FO|RP|SO|FB)$/.test(c.pos)).map(c=>`${c.pos} ${c.name}`).join('; '),remarks:'FLICA'};
+    if(pos==='CA')o.pic=o.block;else if(pos==='FO')o.sic=o.block;
+    const c=cleanFlight(o);try{const nr=await calcNight(c);if(nr.night)c.night=nr.night}catch(e){}
+    rows.push(c)}
+  /* match: same UTC date, flight number (digits) and airports */
+  const k=f=>[f.date,fnoD(f.fno),f.from,f.to].join('|'),by=new Map();for(const f of LG.flights){if(!by.has(k(f)))by.set(k(f),[]);by.get(k(f)).push(f)}
+  const claimed=new Set(),recs=[],upd=[];let dup=0;
+  for(const c of rows){const m=(by.get(k(c))||[]).find(x=>!claimed.has(x.id));
+    if(!m){recs.push(c);continue}claimed.add(m.id);
+    /* keep what the logbook already says about the aircraft, crew and remarks; take FLICA's times */
+    const u={out:c.out,in:c.in,block:c.block,night:c.night||null};if(c.pic!=null&&(m.pic!=null||m.sic==null))u.pic=c.pic;if(c.sic!=null&&(m.sic!=null||m.pic==null))u.sic=c.sic;
+    if(!m.pos&&c.pos)u.pos=c.pos;if(!m.other&&c.other)u.other=c.other;if(!m.type)u.type=c.type;
+    for(const z of Object.keys(u))if(u[z]==null)delete u[z];
+    if(flightDiff(m,u))upd.push([m,u]);else dup++}
+  LG.imp={recs,upd,name:'FLICA '+name};
+  box.innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>Update logbook · ${esc(name)}</h3>
+    <div><b>${recs.length}</b> new flight${recs.length===1?'':'s'}${upd.length?` · <b>${upd.length}</b> with new times`:''}${dup?` · ${dup} already match`:''}${dhN?` · ${dhN} deadhead${dhN>1?'s':''} skipped`:''}${noTz?` · ${noTz} skipped (no times or unknown airport time zone)`:''}</div>
+    <div class="small muted" style="margin-top:6px">Times as FLICA shows them for ${esc(name)}, converted from each airport's local time to UTC. Flights you already have keep their aircraft, crew and remarks and get FLICA's out, in and block times. New flights are logged as ${esc([...new Set(recs.map(r=>r.type))].join(', ')||'your usual type')}${recs.some(r=>r.pos)?', PIC on CA legs and SIC on FO legs':''}; add the registration, takeoffs and landings yourself.</div>
+    ${missing.length?`<div class="small" style="margin-top:4px;color:var(--warn)">No time zone for: ${esc(missing.join(', '))}. Add them under Logbook airports, then try again.</div>`:''}
+    ${recs.length?`<div class="small" style="margin-top:6px">First new: ${esc(recs[0].date)} ${esc(recs[0].fno||'')} ${esc(recs[0].from)}→${esc(recs[0].to)} out ${esc(recs[0].out||'')}Z ${fmtDur(recs[0].block)}</div>`:''}
+    ${lgUpdHTML(upd,'FLICA')}
+    <div class="btnrow" style="margin-top:10px">${recs.length||upd.length?`<button class="btn pri" id="lgImpGo">${recs.length?`Add ${recs.length} flight${recs.length===1?'':'s'}${upd.length?' and update '+upd.length:''}`:`Update ${upd.length} flight${upd.length===1?'':'s'}`}</button>`:''}<button class="btn" id="lgImpX">${recs.length||upd.length?'Cancel':'Close'}</button></div></div>`;
+  if($('#lgImpGo'))$('#lgImpGo').onclick=()=>{LS.set('flicaLogged',{...LS.get('flicaLogged',{}),[month]:new Date().toISOString().slice(0,10)});lgImpApply()};
+  $('#lgImpX').onclick=()=>{LG.imp=null;box.innerHTML=''}};
+function lgUpdHTML(upd,src){if(!upd||!upd.length)return'';const[f,c]=upd[0];src=src||'this file';
+  return`<div style="margin-top:6px"><b>${upd.length.toLocaleString('en-CA')}</b> flight${upd.length>1?'s':''} you already have ${upd.length>1?'are':'is'} different in ${src}, e.g. ${esc(f.date)} ${esc(f.fno||'')} ${esc(f.from||'?')}→${esc(f.to||'?')}: ${esc(flightDiff(f,c)||'remarks')}.</div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="lgImpUpd" checked> Update ${upd.length>1?'them':'it'} from ${src} (${src==='this file'?'values in the file replace the logbook\'s; anything the file leaves empty stays as it is':'FLICA\'s times replace the logbook\'s; aircraft, crew and remarks stay'})</label>`}
 function lgImpApply(){const I=LG.imp;if(!I)return;const doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
   if(doUpd)for(const[f,c]of I.upd||[]){flightUpdate(f,c);nu++}
   LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;$('#lgImp').innerHTML='';lgRender()}
@@ -3269,6 +3315,10 @@ function rosterRender(v,seg){
   if(SCH.flica)h+=flicaWizardHTML();
   h+=`<div class="card"><div class="rmon"><button class="btn sm" id="rPrev" aria-label="Previous month">‹</button><h3>${esc(monName(m))}</h3><button class="btn sm" id="rNext" aria-label="Next month">›</button></div>`;
   if(missing)h+=`<div class="row small" style="gap:8px;padding:8px 10px;margin-bottom:10px;border:1px dashed var(--line-strong);border-radius:var(--r-sm)"><span style="flex:1">${esc(monName(m))} isn't in Go Fly yet.</span><button class="btn sm pri" id="rGet">Get from FLICA</button></div>`;
+  /* a finished month: its FLICA legs can go into the logbook once FLICA has been synced on or after the 1st of the month after */
+  const nextFirst=new Date(Date.UTC(y,mo,1)).toISOString().slice(0,10),done=today>=nextFirst,flLegs=legsM.filter(x=>x.src==='flica'&&!x.dh);
+  if(done&&flLegs.length){const at=FM[m]&&String(FM[m].at||'').slice(0,10),fresh=!!at&&at>=nextFirst,logged=LS.get('flicaLogged',{})[m];
+    h+=`<div class="row small" style="gap:8px;padding:8px 10px;margin-bottom:10px;border:1px solid ${fresh?'var(--acc)':'var(--line-strong)'};border-radius:var(--r-sm);flex-wrap:wrap"><span style="flex:1;min-width:180px">${fresh?`<b>Logbook:</b> add ${esc(monName(m))}'s ${flLegs.length} legs with FLICA's final times${logged?` <span class="muted">(last done ${esc(logged)})</span>`:''}.`:`<b>Logbook:</b> to log ${esc(monName(m))}, sync FLICA on or after ${esc(new Date(nextFirst+'T12:00:00Z').toLocaleDateString('en-CA',{month:'long',day:'numeric',timeZone:'UTC'}))} so Go Fly has the final times${at?` (last synced ${esc(at)})`:''}.`}</span>${fresh?'<button class="btn sm pri" id="rLog">Update logbook</button>':'<button class="btn sm" id="rLogSync">Get from FLICA</button>'}</div>`}
   h+=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(96px,1fr));margin-bottom:10px">
     <div class="tile"><div class="k">Block</div><div class="v">${fHM(blk)}</div><div class="s">from leg times</div></div>
     <div class="tile"><div class="k">Legs</div><div class="v">${legsM.length-dhs}</div><div class="s">${dhs?dhs+' deadhead':'&nbsp;'}</div></div>
@@ -3312,6 +3362,9 @@ function rosterRender(v,seg){
   const mv=o=>{const d=new Date(Date.UTC(y,mo-1+o,1));SCH.rm=d.toISOString().slice(0,7);schRender()};
   $('#rPrev').onclick=()=>mv(-1);$('#rNext').onclick=()=>mv(1);
   if($('#rGet'))$('#rGet').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.flica=true;SCH.flSetup=true;schRender()}};
+  if($('#rLogSync'))$('#rLogSync').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.flica=true;SCH.flSetup=true;schRender()}};
+  if($('#rLog'))$('#rLog').onclick=()=>{if(!window.lgFromFlica){toast('Logbook not loaded');return}
+    window.lgFromFlica(m,legsM.filter(x=>x.src==='flica').map(x=>({date:x.date,from:x.from,to:x.to,dep:x.dep,arr:x.arr,fno:x.fno,dh:!!x.dh,crew:x.crew,fam:legType(x)==='Q400'?'Q':'7'})),monName(m))};
   $('#rFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};$('#rBoard').onclick=()=>{SCH.view='board';schRender()};
   $$('#schView [data-rd]').forEach(b=>b.onclick=()=>{SCH.rsel=b.dataset.rd;schRender()});
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
@@ -4193,7 +4246,7 @@ if(ON_WEB){
 /* ---------- another pilot signed in on this device ---------- */
 // per-pilot data and caches that are cleared when the device changes hands; device settings (theme, map style, layers, sound,
 // proxy, FLICA host and bookmark, the airport time-zone cache) are kept
-const PILOT_KEYS=['log','logbf','logset','logap','logbak','sched','checks','crew','favs','units','fcv','flicaMonths','isAdmin','heroOwn','faev','fabrief','brcache','xwlim','dutyset','rtroute','rtcruise','rtalt','syncSnap','syncSince','syncLastAt'];
+const PILOT_KEYS=['log','logbf','logset','logap','logbak','sched','checks','crew','favs','units','fcv','flicaMonths','flicaLogged','isAdmin','heroOwn','faev','fabrief','brcache','xwlim','dutyset','rtroute','rtcruise','rtalt','syncSnap','syncSince','syncLastAt'];
 function deviceCopy(prev){const g=k=>LS.get(k,null);
   const j={app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),pilot:prev,settings:g('logset')||{},bf:g('logbf')||[],airports:g('logap')||{},flights:g('log')||[],sched:g('sched')||[],checks:g('checks')||[],crew:g('crew')||[]};
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:'application/json'}));a.download=`gofly-device-copy-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
