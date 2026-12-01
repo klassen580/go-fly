@@ -910,7 +910,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.46';
+const APP_VER='2.47';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3674,7 +3674,7 @@ function flicaWizardHTML(){
   const FM=LS.get('flicaMonths',{}),ready=LS.get('flicaBm',false),miss=flicaMissing();
   return`<div class="card" style="border-color:var(--acc)"><h3>FLICA sync</h3>
   ${ready?`<p class="small" style="margin-top:0">${miss.length?`Missing: <b>${miss.map(monName).join(', ')}</b>. `:'All caught up. '}Tap <b>Open FLICA</b>, log in, then open your <b>Send to Go Fly</b> bookmark. Go Fly gets the months it doesn't have and shows them here to import.</p>`:`<p class="small" style="margin-top:0">One-time setup: save the <b>Send to Go Fly</b> bookmark below. After that, getting a new month is: Open FLICA → log in → tap the bookmark → Import.</p>`}
-  <div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="flGo"${ready?'':' disabled'}>Open FLICA ↗</button><button class="btn" id="flSetupBtn">${ready?'Bookmark setup':'Set up bookmark'}</button><label class="btn" for="flicaFile" id="flPick" style="display:inline-block;cursor:pointer">Import a downloaded file</label></div>
+  <div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="flGo"${ready?'':' disabled'}>Open FLICA ↗</button><button class="btn" id="flSetupBtn">${ready?'Bookmark setup':'Set up bookmark'}</button><label class="btn" for="flicaFile" id="flPick" style="display:inline-block;cursor:pointer">Import a downloaded file</label><button class="btn" id="flPaste">Paste from FLICA</button></div>
   ${SCH.flSetup||!ready?`<div class="card" style="background:var(--card2);box-shadow:none;margin-bottom:10px">
     <div class="small" style="margin-bottom:8px"><b>On a computer:</b> drag this button to your bookmarks bar:</div>
     <div class="btnrow" style="margin-bottom:10px"><a class="btn pri" id="flBm" href="#" onclick="event.preventDefault();toast('Drag it to the bookmarks bar, or use Copy below')">✈ Send to Go Fly</a></div>
@@ -3902,6 +3902,10 @@ function flicaFromPR(text){
       var sent=false,h=function(e){if(!sent&&e.source===w&&e.origin===GO&&e.data==='gofly-ready'){sent=true;w.postMessage(payload,GO);window.removeEventListener('message',h);say('sent to Go Fly. Check the Go Fly tab.')}};
       window.addEventListener('message',h);
     },true);
+    /* backup route when the new Go Fly tab can't talk back (opened in the installed app, or a sign-in page broke the link) */
+    btn('Copy for Go Fly',function(){var t=JSON.stringify(payload);
+      var ok=function(){say('copied. In Go Fly open Schedule → FLICA sync → Paste from FLICA.')},no=function(){say('copying was blocked. Use Send to Go Fly instead.')};
+      try{navigator.clipboard.writeText(t).then(ok,function(){try{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();var r=document.execCommand('copy');a.remove();r?ok():no()}catch(e){no()}})}catch(e){no()}});
     btn('Close',function(){box.remove()});
   })();
 }/*</flicagrab>*/
@@ -4038,10 +4042,22 @@ async function flicaInbound(){
       window.addEventListener('message',on);
       const ready=()=>{if(got||++n>15){clearInterval(t);if(!got)toast('No answer from FLICA. Tap the bookmark on FLICA again.');return}try{op.postMessage('gofly-ready','*')}catch(e){}};
       ready();t=setInterval(ready,1000)}
-    else toast('Lost the connection to FLICA. Tap the bookmark again.')}
+    else{/* no FLICA tab to answer: usually a sign-in page in between, or the link opened in the installed app */
+      SCH.flica=true;SCH.view='roster';showSection('sched');schRender();
+      toast('Go Fly lost the link to the FLICA tab (a sign-in in between or the installed app can do that). Go back to FLICA and tap Send to Go Fly again, or tap Copy for Go Fly there and then Paste from FLICA here.',12000)}}
 }
+/* backup to the tab handshake: the bookmark's "Copy for Go Fly" puts the same payload on the clipboard.
+   Nothing is saved until the pilot reviews it and taps Import, the same as the handshake. */
+async function flicaPaste(){let t='';
+  try{t=await navigator.clipboard.readText()}catch(e){}
+  if(!t)t=prompt('Paste what you copied on FLICA (Copy for Go Fly):')||'';
+  t=t.trim();if(!t)return;
+  let p=null;try{p=JSON.parse(t)}catch(e){}
+  if(!p||p.v!==1||!/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||''))){toast('That isn\'t a FLICA copy from the Send to Go Fly bookmark. On FLICA, tap the bookmark, then Copy for Go Fly.',8000);return}
+  flicaReceive(p)}
 function flicaWire(){
   const bm=$('#flBm');if(bm)bm.href=flicaBookmark();
+  if($('#flPaste'))$('#flPaste').onclick=()=>flicaPaste();
   if($('#flCopy'))$('#flCopy').onclick=async()=>{try{await navigator.clipboard.writeText(flicaBookmark());toast('Copied. Paste it as the bookmark\'s URL')}catch(e){toast('Copy failed: long-press the button above and copy the link')}};
   if($('#flCopyFull'))$('#flCopyFull').onclick=async()=>{try{await navigator.clipboard.writeText(flicaBookmarkFull());toast('Long version copied')}catch(e){toast('Copy failed')}};
   if($('#flDone'))$('#flDone').onclick=()=>{LS.set('flicaBm',true);SCH.flSetup=false;schRender();toast('Bookmark ready')};
