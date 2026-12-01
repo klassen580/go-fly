@@ -71,6 +71,8 @@ async function livePos(fno) {
   return null;
 }
 
+/* "H" days aren't days worked: left blank on the family calendar (the app's Roster counts them as off) */
+export const isBlankDay = x => /^H$/i.test(String(x.title || x.kind || x.label || '').trim());
 /* same day kinds as the app's Roster (evKind in index.html): keep the two in step */
 export function dayKind(x) {
   const t = ' ' + ((x.title || '') + ' ' + (x.kind || '') + ' ' + (x.label || '') + ' ' + (x.notes || '')).toUpperCase() + ' ';
@@ -109,6 +111,7 @@ function calendar(items, flightsAll, ap, home, tz, nowMs) {
   for (const it of items) {
     if (it.from && it.to) continue;
     const d = String(it.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    if (isBlankDay(it)) continue;
     const k = dayKind(it), t = !it.allDay && it.dep ? flightTimes(it.arr ? it : { ...it, arr: null }, tz) : null;
     put(d, { k, s: t ? t.dep : null, e: t && it.arr ? t.arr : null });
   }
