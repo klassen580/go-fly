@@ -189,6 +189,12 @@ th{font:600 11.5px var(--f-head);color:var(--mut);text-transform:uppercase;lette
 details.nt{border-top:1px solid var(--line);padding:8px 0}
 details.nt summary{cursor:pointer;font-size:13px}
 details.nt .mono{background:var(--tty-bg);padding:8px;border-left:2px solid var(--brass)}
+details.nt summary .ntp{color:var(--mut)}details.nt[open] summary .ntp{display:none}
+.ntc{background:var(--card2);border:1px solid var(--line);border-left:3px solid var(--brass);border-radius:var(--r-sm);padding:8px 10px;margin-top:6px}
+.ntc.rsc{border-left-color:var(--MVFR)}
+.nth{font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}.nth b{font-family:var(--f-mono)}.nth .ntl{font:600 12px var(--f-mono);letter-spacing:1px}
+.ntb{font:500 14px/1.5 var(--f-mono);white-space:pre-line;overflow-wrap:anywhere;margin-top:4px}
+.ntr{margin-top:4px}.ntr summary{font-size:11px;color:var(--mut);cursor:pointer}.ntr .mono{font-size:11.5px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;color:var(--mut)}
 .near{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}
 .near button{flex:none}
 .sev{font-weight:700}.sev.MOD{color:var(--warn)}.sev.SEV,.sev.EXTM{color:var(--IFR)}
@@ -856,7 +862,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.35';
+const APP_VER='2.36';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1228,13 +1234,33 @@ async function loadFaaNotams(id){
       `<div class="muted small" style="margin-top:8px">From the FAA NOTAM search. Check the full package before flight.</div>`;
   }catch(e){if(box)box.innerHTML=`<h3>NOTAMs</h3><span class="muted small">FAA NOTAMs unavailable (${esc(e.message)}). Use the ${link}.</span>`}
 }
+/* NAV CANADA now sends each NOTAM as a JSON string {"raw":"...","english":...,"french":...} with \n escapes: unwrap it to plain text */
+function ntText(v){let t=String(v==null?'':v).trim();
+  if(t[0]==='{'){try{const j=JSON.parse(t);t=String(j.english||j.raw||j.text||'')}catch(e){const m=t.match(/"raw"\s*:\s*"((?:[^"\\]|\\.)*)"/);if(m)try{t=JSON.parse('"'+m[1]+'"')}catch(e2){t=m[1]}}}
+  return t.replace(/\\n/g,'\n').replace(/\r/g,'').trim()}
+/* split an ICAO-format NOTAM into its parts; anything that doesn't match keeps the whole text as the body */
+function ntParse(t){const o={id:'',kind:'',loc:'',from:null,to:null,est:false,perm:false,sched:'',body:t,lims:''};
+  const h=t.match(/^\(?\s*([A-Z]\d{3,4}\/\d{2})\s+NOTAM([NRC])/);if(h){o.id=h[1];o.kind=h[2]}
+  const f=(k,nx)=>{const m=t.match(new RegExp('(?:^|\\s)'+k+'\\)\\s*([\\s\\S]*?)(?=\\s(?:'+nx+')\\)|$)'));return m?m[1].trim():''};
+  o.loc=f('A','B|C|D|E');const b=f('B','C|D|E'),c=f('C','D|E');o.sched=f('D','E');
+  const yz=x=>{const m=String(x).match(/^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);return m?Date.UTC(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5]):null};
+  o.from=yz(b);o.to=yz(c);o.est=/EST/.test(c);o.perm=/PERM/.test(c);
+  const e=t.match(/(?:^|\s)E\)\s*([\s\S]*)$/);
+  if(e){let body=e[1];const fg=body.match(/\s([FG])\)\s*([\s\S]*)$/);if(fg){o.lims=body.slice(fg.index).replace(/\)\s*$/,'').trim().replace(/\s+/g,' ');body=body.slice(0,fg.index)}
+    o.body=body.replace(/\)\s*$/,'').trim()}
+  o.body=o.body.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n');return o}
+const ntWhen=ms=>{const d=new Date(ms);return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]+' '+String(d.getUTCHours()).padStart(2,'0')+String(d.getUTCMinutes()).padStart(2,'0')+'Z'};
+/* readable NOTAM: number, place and times on one line, the plain text (E) underneath, the full text behind "Raw" */
+function ntHTML(t,o){o=o||{};t=ntText(t);const n=ntParse(t),when=n.from||n.to?`${n.from?ntWhen(n.from):''} → ${n.perm?'PERM':n.to?ntWhen(n.to)+(n.est?' EST':''):'?'}`:'';
+  return`<div class="ntc${o.cls?' '+o.cls:''}"><div class="nth">${o.head||''}${n.id?`<b>${esc(n.id)}</b>`:''}${n.kind==='C'?' <span class="muted">cancels</span>':''}${n.loc?` <span class="ntl">${esc(n.loc)}</span>`:''}${when?` <span class="muted">${esc(when)}</span>`:''}</div>
+  <div class="ntb">${esc(n.body)}</div>${n.sched?`<div class="small muted">Schedule: ${esc(n.sched)}</div>`:''}${n.lims?`<div class="small muted">${esc(n.lims)}</div>`:''}${o.raw===false?'':`<details class="ntr"><summary>Raw</summary><div class="mono pw">${esc(t)}</div></details>`}</div>`}
 /* NOTAMs: NAV CANADA for Canadian stations, link-out elsewhere */
 const NT_CLOSE=/\b(CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT AVBL)\b/;
 /* NOTAM data for briefings (same sources and caches as the airport page) */
 async function notamData(id){
   const now=Date.now(),RSC=t=>/\bRSC\b|\bRWYCC\b/.test(t);
   if(isCan(id)){const d=await nc('notam',id);
-    return d.filter(n=>!n.hasError&&n.text).map(n=>({t:String(n.text).trim(),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s).map(n=>({...n,close:NT_CLOSE.test(n.t),rsc:RSC(n.t)}))}
+    return d.filter(n=>!n.hasError&&n.text).map(n=>({t:ntText(n.text),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s).map(n=>({...n,close:NT_CLOSE.test(n.t),rsc:RSC(n.t)}))}
   const loc=id.length===4&&id[0]==='K'?id.slice(1):id,FAA='https://notams.aim.faa.gov/notamSearch/search';
   const form=new URLSearchParams({searchType:'0',designatorsForLocation:loc,offset:'0',notamsOnly:'false'}).toString();
   const j=await cached('faa:'+loc,300000,()=>fetchJSON((APP_RELAY?'/api/wx':(S.proxy||PROXY0).replace(/\/+$/,'')+'/')+'?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000).catch(e=>{if(!APP_RELAY)throw e;return fetchJSON((S.proxy||PROXY0).replace(/\/+$/,'')+'/?url='+encodeURIComponent(FAA)+'&post='+encodeURIComponent(form),15000)}));
@@ -1244,15 +1270,15 @@ async function loadNotams(id){
   if(!isCan(id)){loadFaaNotams(id);return}
   try{
     const d=await nc('notam',id);if(S.cur!==id)return;const now=Date.now();
-    const items=d.filter(n=>!n.hasError&&n.text).map(n=>({t:String(n.text).trim(),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s);
+    const items=d.filter(n=>!n.hasError&&n.text).map(n=>({t:ntText(n.text),s:ts(n.startValidity),e:n.endValidity?ts(n.endValidity):null})).filter(n=>!n.e||n.e>now).sort((a,b)=>b.s-a.s);
     if(!items.length){box.innerHTML='<h3>NOTAMs</h3><span class="muted small">No active NOTAMs returned for '+esc(id)+'.</span>';return}
     const idOf=t=>{const m=t.match(/([A-Z]\d{4}\/\d{2})\s+NOTAM[NRC]/);return m?m[1]:'NOTAM'};
     const isRsc=t=>/\bRSC\b|\bRWYCC\b/.test(t),isClose=t=>NT_CLOSE.test(t);
     const rsc=items.find(n=>isRsc(n.t));
-    const row=n=>`<details class="nt"><summary><b>${esc(idOf(n.t))}</b> ${isClose(n.t)?'<span class="chip IFR">CLSD / U/S</span> ':''}${isRsc(n.t)?'<span class="chip MVFR">RSC</span> ':''}<span class="muted small">${n.e?'until '+zt(n.e/1000):'no end time'}</span></summary><div class="mono pw" style="margin-top:6px">${esc(n.t)}</div></details>`;
+    const row=n=>`<details class="nt"><summary><b>${esc(idOf(n.t))}</b> ${isClose(n.t)?'<span class="chip IFR">CLSD / U/S</span> ':''}${isRsc(n.t)?'<span class="chip MVFR">RSC</span> ':''}<span class="muted small">${n.e?'until '+zt(n.e/1000):'no end time'}</span> <span class="small ntp">${esc(ntParse(n.t).body.replace(/\s+/g,' ').slice(0,70))}</span></summary>${ntHTML(n.t)}</details>`;
     const rest=items.filter(n=>n!==rsc),closures=rest.filter(n=>isClose(n.t)),others=rest.filter(n=>!isClose(n.t));
     box.innerHTML=`<h3>NOTAMs · ${items.length} active · NAV CANADA</h3>`+
-      (rsc?`<div class="small muted">Latest runway surface report · ${ago(rsc.s/1000)}</div><div class="tty pw" style="margin:4px 0 10px">${esc(rsc.t)}</div>`:'')+
+      (rsc?`<div class="small muted">Latest runway surface report · ${ago(rsc.s/1000)}</div>${ntHTML(rsc.t,{cls:'rsc'})}`:'')+
       closures.map(row).join('')+others.slice(0,8).map(row).join('')+
       (others.length>8?`<details class="nt"><summary class="muted small">Show ${others.length-8} more</summary>${others.slice(8).map(row).join('')}</details>`:'')+
       `<div class="muted small" style="margin-top:8px">Check the full NOTAM package with NAV CANADA before flight.</div>`;
@@ -2919,8 +2945,8 @@ function briefHTML(B){
         <div class="small" style="margin-top:4px">TAF at ${role==='Departure'?'ETD':'ETA'} ${ms?lhm(ms,role==='Departure'?tzA:tzB):''} (±1 h): ${tf.cat?chip(tf.cat)+' '+esc(tf.line):tf.expired?'<span class="muted">TAF ends before then</span>':tf.none?'<span class="muted">no TAF</span>':'<span class="muted">no change groups</span>'}</div>
         ${xwLine(role==='Departure'?l.xwDep:l.xwArr)}
         ${rv.length?`<div class="small" style="margin-top:2px">RVR: ${rv.map(v=>`${esc(v.rwy)} ${esc(rvrTxt(v))}`).join(' · ')}</div>`:''}
-        ${rsc?`<div class="tty" style="margin-top:4px"><span class="lab">Runway surface</span>${esc(rsc.t.slice(0,400))}</div>`:''}
-        ${n==null?'<div class="small muted">NOTAMs unavailable.</div>':cl.length?`<details style="margin-top:4px"><summary class="small"><span class="chip IFR">${cl.length} CLSD / U/S</span> of ${(B.ntN&&B.ntN[id])||n.length} NOTAMs</summary>${cl.slice(0,10).map(z=>`<div class="tty" style="margin-top:4px">${esc(z.t.slice(0,500))}</div>`).join('')}</details>`:`<div class="small muted">${(B.ntN&&B.ntN[id])||n.length} NOTAMs, no closures or outages.</div>`}</div>`};
+        ${rsc?`<div class="small muted" style="margin-top:6px;letter-spacing:1.5px;text-transform:uppercase;font-size:10.5px">Runway surface</div>${ntHTML(rsc.t,{cls:'rsc'})}`:''}
+        ${n==null?'<div class="small muted">NOTAMs unavailable.</div>':cl.length?`<details style="margin-top:4px"><summary class="small"><span class="chip IFR">${cl.length} CLSD / U/S</span> of ${(B.ntN&&B.ntN[id])||n.length} NOTAMs</summary>${cl.slice(0,10).map(z=>ntHTML(z.t)).join('')}</details>`:`<div class="small muted">${(B.ntN&&B.ntN[id])||n.length} NOTAMs, no closures or outages.</div>`}</div>`};
     const tb=l.tb||[],ic=l.ic||[];
     h+=`<div class="card"><div class="row" style="gap:8px;align-items:center"><b style="font:700 20px var(--f-head);letter-spacing:1px">${esc(x.fno||'')}</b>${flap(x.from)}<span class="flap-sep">✈</span>${flap(x.to)}${x.dh?'<span class="chip MVFR">DH</span>':''}<span class="sp"></span><button class="btn sm" data-leg="${esc(x.id)}">Leg</button></div>
       <div class="small tm" style="margin-top:4px">${lhm(l.off,tzA)} ${tzAbbr(tzA,l.off)} → ${l.on?lhm(l.on,tzB)+' '+tzAbbr(tzB,l.on):'?'} · ${zhm(l.off)}–${l.on?zhm(l.on):'?'}${l.on?' · '+fHM((l.on-l.off)/60000):''}${l.nm?' · '+l.nm+' NM':''}</div>
