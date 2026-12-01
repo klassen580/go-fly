@@ -337,9 +337,18 @@ pre.code{background:var(--tty-bg);border:1px solid var(--line);border-radius:var
 @media(min-width:760px){.dash-grid{grid-template-columns:1.35fr 1fr}.dash-grid .wide{grid-column:1/-1}}
 /* tablets in landscape and laptops: use more of the width, and three dashboard columns */
 @media(min-width:1100px){.tab:not(.map)>*{max-width:1280px}}
-@media(min-width:1180px){.dash-grid{grid-template-columns:1.45fr 1fr 1fr;align-items:start}}
-/* the launch-day holder is not a grid cell itself: its card is, and when empty it takes no space */
+@media(min-width:1180px){.dash-grid{grid-template-columns:1.7fr 1fr}}
+/* the launch-day holder is not a grid cell itself: its card is (full width), and when empty it takes no space */
 #dLaunch{display:contents}
+@media(min-width:760px){#dLaunch>.card{grid-column:1/-1}}
+/* right-hand column: duty, space weather, next departure, checks stacked; the last one stretches to the station card's height */
+.dash-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+@media(min-width:1180px){.dash-side>.card:last-child{flex:1}}
+/* tablets in portrait and small laptops: the station card runs full width and the side cards sit two across under it */
+@media(min-width:760px) and (max-width:1179px){#dStnCard,.dash-side{grid-column:1/-1}.dash-side{display:grid;grid-template-columns:1fr 1fr}}
+/* bigger instruments on the dashboard's station card */
+#dStn .inst svg{max-width:200px}
+#dStn .inst .cap{font-size:13px}
 .dash-grid .card{margin:0}
 .fboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .fboard button{background:var(--card2);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 8px;text-align:left;display:flex;flex-direction:column;gap:2px}
@@ -847,7 +856,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.34';
+const APP_VER='2.35';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1796,9 +1805,9 @@ async function renderDash(){
       <div class="tm" style="margin-top:8px">${esc(nx.date)} · ${esc(nx.lt?nx.dep.slice(0,2)+':'+nx.dep.slice(2)+' local':nx.dep+'Z')} · ${when}</div>
       <div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dRoute">Route brief</button><button class="btn sm" data-dst="${esc(nx.from)}">${esc(nx.from)}</button><button class="btn sm" data-dst="${esc(nx.to)}">${esc(nx.to)}</button></div></div>`}
   else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
-  body.innerHTML=`<div id="dLaunch"></div><div class="card" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
-    ${window.dutyDashHTML?window.dutyDashHTML():''}${nf}${window.checksDashHTML?window.checksDashHTML():''}
-    <div class="card"><h3>Space weather</h3><div id="dSpace" class="small muted">Loading…</div></div>
+  body.innerHTML=`<div id="dLaunch"></div><div class="card" id="dStnCard" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
+    <div class="dash-side">${window.dutyDashHTML?window.dutyDashHTML():''}<div class="card"><h3>Space weather</h3><div id="dSpace" class="small muted">Loading…</div></div>
+    ${nf}${window.checksDashHTML?window.checksDashHTML():''}</div>
     <div class="card wide"><h3>Favourites board</h3><div id="dFav" class="fboard small muted">Loading…</div></div>
     <div class="card wide" id="dAlertCard" style="display:none"><h3>Recent alerts</h3><div id="dAlerts"></div></div>`;
   launchCard();
