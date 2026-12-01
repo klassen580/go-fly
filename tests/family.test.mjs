@@ -79,3 +79,32 @@ test('family: layover and home status', async () => {
   d = await familyView({ OWNER_EMAIL: OWNER, DB: await fakeDB(lay) }, OWNER, now + 30 * H, { live: false });
   assert.equal(d.status.kind, 'home'); assert.match(d.status.text, /Calgary/);
 });
+
+test('family: calendar shows working days by kind, cities and times only, never titles', async () => {
+  const tz = 'America/Edmonton', base = Date.UTC(2026, 11, 10, 18); // 10 Dec 2026, 11:00 Calgary
+  const at = (d, hhmm) => ({ date: d, dep: hhmm });
+  const items = [
+    { id: 's1', ...at('2026-12-10', '1500'), arr: '2300', title: 'SIM 737 MAX PPC JONES', kind: 'SIM' },   // UTC times: 08:00–16:00 local
+    { id: 's2', date: '2026-12-11', allDay: true, title: 'OFF' },
+    { id: 's3', ...at('2026-12-14', '1500'), arr: '2300', title: 'GS CLASS 4B', notes: 'room 204 secret' },
+    { id: 's4', date: '2026-12-20', allDay: true, title: 'VAC' },
+    { id: 's5', date: '2026-12-21', dep: '1600', arr: '2000', title: 'SOF office' },
+    leg(Date.UTC(2026, 11, 16, 15), Date.UTC(2026, 11, 16, 17), 'CYYC', 'KSFO', 'WS1500'),
+    leg(Date.UTC(2026, 11, 18, 15), Date.UTC(2026, 11, 18, 18), 'KSFO', 'CYYC', 'WS1501'),
+    leg(Date.UTC(2026, 10, 2, 15), Date.UTC(2026, 10, 2, 16), 'CYYC', 'CYVR', 'WS1'), leg(Date.UTC(2026, 10, 2, 18), Date.UTC(2026, 10, 2, 19), 'CYVR', 'CYYC', 'WS2'),
+  ];
+  const DB = await fakeDB(items); DB.raw.prepare('INSERT INTO p_kv (owner, k, v) VALUES (?, ?, ?)').run(OWNER, 'alertPrefs', JSON.stringify({ tz }));
+  const d = await familyView({ OWNER_EMAIL: OWNER, DB }, OWNER, base, { live: false }), txt = JSON.stringify(d);
+  assert.equal(d.cal.start, '2026-12-01'); assert.equal(d.cal.end, '2027-01-31'); assert.equal(d.cal.today, '2026-12-10');
+  const k = day => (d.cal.days[day] || []).map(e => e.k).join(',');
+  assert.equal(k('2026-12-10'), 'trn'); assert.equal(k('2026-12-11'), 'off'); assert.equal(k('2026-12-14'), 'trn');
+  assert.equal(k('2026-12-20'), 'vac'); assert.equal(k('2026-12-21'), 'oth');
+  assert.equal(k('2026-12-16'), 'fly'); assert.equal(k('2026-12-17'), 'away'); assert.equal(k('2026-12-18'), 'fly');
+  assert.match(d.cal.days['2026-12-16'][0].text, /Calgary → San Francisco/); assert.equal(d.cal.days['2026-12-16'][0].night, 'San Francisco');
+  assert.equal(d.cal.days['2026-12-17'][0].text, 'Away in San Francisco');
+  assert.equal(d.cal.days['2026-12-10'][0].s, Date.UTC(2026, 11, 10, 15)); assert.equal(d.cal.days['2026-12-10'][0].e, Date.UTC(2026, 11, 10, 23));
+  assert.equal(d.status.kind, 'work'); assert.equal(d.status.text, 'At training');
+  assert.ok(!d.cal.days['2026-11-02'], 'outside the two months');
+  for (const bad of ['SIM', 'PPC', 'JONES', 'GS CLASS', 'room 204', 'secret', 'SOF', 'VAC', 'WS15', 'title', 'notes'])
+    assert.ok(!txt.includes(bad), 'leaked ' + bad);
+});
