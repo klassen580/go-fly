@@ -2,7 +2,7 @@
 // The key is sent in the X-Family-Key header (never the URL). Only its SHA-256 hash is stored: per pilot in p_kv
 // (familyKeyHash) and as kv fam:<hash> -> pilot email, so the page finds whose schedule it is.
 // Returns only: cities, times, whether a leg is a deadhead, an overall status, the live position while airborne, and a
-// two-month calendar of what kind of day each one is (flying / away / training / on call / day off / leave / working),
+// two-month calendar of what kind of day each one is (flying / away / instructing / office / training / on call / day off / leave / working),
 // with cities and times. Never returns crew, hotels, flight numbers, event titles, notes, pairing details or anything from the logbook.
 
 import { flightTimes } from './_alerts.js';
@@ -74,6 +74,8 @@ async function livePos(fno) {
 /* same day kinds as the app's Roster (evKind in index.html): keep the two in step */
 export function dayKind(x) {
   const t = ' ' + ((x.title || '') + ' ' + (x.kind || '') + ' ' + (x.label || '') + ' ' + (x.notes || '')).toUpperCase() + ' ';
+  if (/\b(SOF|OC[123])\b/.test(t)) return 'ofc';
+  if (/\b(ING[A-Z0-9]*|T7[A-D])\b/.test(t)) return 'ins';
   if (/\b(OFF|DO|RDO|GDO|XDO|ADO|DAY OFF|DAYS OFF)\b/.test(t)) return 'off';
   if (/\b(RSV|RES|RSRV|RESERVE|SBY|STBY|STANDBY|HOT|AVL|ASB|RLN|LCR|R\d)\b/.test(t)) return 'rsv';
   if (/\b(TRN|TRNG|TRAINING|SIM|GS|GRD|PPC|CBT|REC|RECURRENT|LOE|LOFT|IOE|CHK|MTG|CLASS|EP|DG|CRM)\b/.test(t)) return 'trn';
@@ -147,7 +149,7 @@ export async function familyView(env, owner, nowMs = Date.now(), { live = true }
   const cal = calendar(items, calF, ap, home, tz, nowMs);
   // at work on the ground now (training, office, reserve with times): say so instead of "home"
   if (!air) { const w = (cal.days[cal.today] || []).find(e => e.s && e.e && e.k !== 'off' && e.k !== 'vac' && nowMs >= e.s && nowMs < e.e);
-    if (w) status = { kind: 'work', text: w.k === 'trn' ? 'At training' : w.k === 'rsv' ? 'On call' : 'At work', until: w.e }; }
+    if (w) status = { kind: 'work', text: w.k === 'trn' ? 'At training' : w.k === 'ins' ? 'Instructing' : w.k === 'ofc' ? 'At the office' : w.k === 'rsv' ? 'On call' : 'At work', until: w.e }; }
   const pos = air && live ? await livePos(air._fno) : null;
   return {
     status, home, homeCity: home ? city(home) : null, live: pos, updated: nowMs, cal,

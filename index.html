@@ -3191,8 +3191,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'){const el=e.target.cl
    ===================================================================== */
 const TRIPC=['#3b82f6','#B99A58','#0f9d8a','#c2410c','#7c3aed','#be185d','#4d7c0f','#0369a1'];
 const tripColor=k=>{let h=0;for(const c of String(k))h=(h*31+c.charCodeAt(0))|0;return TRIPC[Math.abs(h)%TRIPC.length]};
-const KINDS={off:['Off','rgba(39,196,107,.45)'],rsv:['Reserve','rgba(199,119,0,.55)'],trn:['Training','rgba(217,70,239,.45)'],vac:['Leave','rgba(59,130,246,.45)'],oth:['Other','rgba(127,127,127,.45)']};
+const KINDS={ins:['Instructing','rgba(234,179,8,.5)'],ofc:['Office','rgba(148,163,184,.55)'],off:['Off','rgba(39,196,107,.45)'],rsv:['Reserve','rgba(199,119,0,.55)'],trn:['Training','rgba(217,70,239,.45)'],vac:['Leave','rgba(59,130,246,.45)'],oth:['Other','rgba(127,127,127,.45)']};
 function evKind(x){const t=' '+((x.title||'')+' '+(x.kind||'')+' '+(x.notes||'')).toUpperCase()+' ';
+  if(/\b(SOF|OC[123])\b/.test(t))return'ofc';
+  if(/\b(ING[A-Z0-9]*|T7[A-D])\b/.test(t))return'ins';
   if(/\b(OFF|DO|RDO|GDO|XDO|ADO|DAY OFF|DAYS OFF)\b/.test(t))return'off';
   if(/\b(RSV|RES|RSRV|RESERVE|SBY|STBY|STANDBY|HOT|AVL|ASB|RLN|LCR|R\d)\b/.test(t))return'rsv';
   if(/\b(TRN|TRNG|TRAINING|SIM|GS|GRD|PPC|CBT|REC|RECURRENT|LOE|LOFT|IOE|CHK|MTG|CLASS|EP|DG|CRM)\b/.test(t))return'trn';
