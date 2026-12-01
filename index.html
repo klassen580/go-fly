@@ -910,7 +910,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.47';
+const APP_VER='2.48';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3324,8 +3324,8 @@ function rosterRender(v,seg){
     <div class="tile"><div class="k">Legs</div><div class="v">${legsM.length-dhs}</div><div class="s">${dhs?dhs+' deadhead':'&nbsp;'}</div></div>
     <div class="tile"><div class="k">Trips</div><div class="v">${inM.length}</div><div class="s">${lays} overnight${lays===1?'':'s'}</div></div>
     <div class="tile good"><div class="k">Days off</div><div class="v">${nDays-work}</div><div class="s">${work} working</div></div></div>`;
-  h+='<div class="rcal">'+'Mon Tue Wed Thu Fri Sat Sun'.split(' ').map(d=>`<div class="dw">${d}</div>`).join('');
-  const lead=(new Date(Date.UTC(y,mo-1,1)).getUTCDay()+6)%7;for(let i=0;i<lead;i++)h+='<div class="rday empty"></div>';
+  h+='<div class="rcal">'+'Sun Mon Tue Wed Thu Fri Sat'.split(' ').map(d=>`<div class="dw">${d}</div>`).join('');
+  const lead=new Date(Date.UTC(y,mo-1,1)).getUTCDay();for(let i=0;i<lead;i++)h+='<div class="rday empty"></div>';
   for(let i=1;i<=nDays;i++){const d=m+'-'+two(i),c=cell[d];let cls='rday',st='',body='';
     if(c.trip){cls+=' trip';st=` style="--tc:${c.trip.color}"`;
       if(c.legs.length){const route=[c.legs[0].x.from,...c.legs.map(l=>l.x.to)].map(shortAp);body+=`<span class="tc" style="color:${c.trip.color}">${esc(c.trip.label)}</span><span class="rt">${esc(route.join(' '))}</span>`}

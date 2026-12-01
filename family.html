@@ -119,8 +119,8 @@
     const y = +cm.slice(0, 4), mo = +cm.slice(5, 7), n = new Date(Date.UTC(y, mo, 0)).getUTCDate();
     $('calTitle').textContent = new Intl.DateTimeFormat('en-CA', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(y, mo - 1, 15));
     $('calPrev').disabled = cm === months[0]; $('calNext').disabled = cm === months[1];
-    let h = 'Mon Tue Wed Thu Fri Sat Sun'.split(' ').map(d => `<div class="dw">${d}</div>`).join('');
-    const lead = (new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7;
+    let h = 'Sun Mon Tue Wed Thu Fri Sat'.split(' ').map(d => `<div class="dw">${d}</div>`).join('');
+    const lead = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
     for (let i = 0; i < lead; i++) h += '<div class="d e"></div>';
     for (let i = 1; i <= n; i++) {
       const d = cm + '-' + String(i).padStart(2, '0'), es = C.days[d] || [];
