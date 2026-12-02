@@ -2987,6 +2987,9 @@ function briefSpeech(B){
   S.push(it.length?`There ${it.length>1?'are':'is'} ${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
   for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing at ${lhm(l.off,tzA)} local${l.on?', '+sayDur((l.on-l.off)/60000)+' in the air':''}.`);
     for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab==='Departure'?'At':'In'} ${apSay(B,a)} right now: ${sayWind(m)}${visFmt(m.visib)!=null?'visibility '+visFmt(m.visib)+' miles, ':''}${(cloudStr(m.clouds)||'').replace(/^Clear$/i,'')||'clear skies'}${m.temp!=null?', temperature '+m.temp:''}.`)}
+    if(l.on){const tzB=APTZ[x.to]||tz,fa=tafAt(B.taf[x.to],l.on);
+      if(fa&&fa.base)S.push(`Forecast for your arrival in ${apSay(B,x.to)} at ${lhm(l.on,tzB)} local: ${tafSay(fa.base)}${fa.temp.map(f=>`, ${/^PROB/.test(f.fcstChange||'')?'with a '+String(f.fcstChange).replace(/\D/g,'')+' percent chance of':'with at times'} ${tafSay(f)}`).join('')}.`);
+      else if(fa&&fa.expired)S.push(`The ${apSay(B,x.to)} forecast ends before your arrival.`)}
     if(l.xwArr)S.push(`Arrival crosswind about ${l.xwArr.xw} knots on runway ${l.xwArr.rwy}${l.xwArr.tw?', tailwind '+l.xwArr.tw:''}${l.xwArr.overXw||l.xwArr.overTw?', over your limit':''}.`);
     if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(z=>z.v));if(w>=2)S.push(`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on this leg.`)}}
   S.push('That\'s the briefing. Check the full package before you go.');
@@ -3043,6 +3046,21 @@ function briefTaf(t,from,to){if(!t)return{cat:null,none:true};const s=from/1000,
   return{cat:worst,line:line.trim()}}
 /* pilot report heights: flight levels from FL180 up, feet below (the feed gives hundreds of feet) */
 const flAlt=v=>v==null||v===''||isNaN(+v)?'':+v>=180?'FL'+String(Math.round(+v)).padStart(3,'0'):+v<=0?'surface':(Math.round(+v)*100).toLocaleString('en-CA')+' ft';
+/* the TAF at one moment: the prevailing forecast (base, FM, BECMG in order) plus any TEMPO/PROB groups in force then */
+function tafAt(t,ms){if(!t||!Array.isArray(t.fcsts))return null;const s=ms/1000;if(t.validTimeTo&&s>t.validTimeTo)return{expired:true};
+  let base=null;const temp=[];
+  for(const f of t.fcsts){const ch=String(f.fcstChange||'').toUpperCase(),from=f.timeFrom||t.validTimeFrom,to=f.timeTo||t.validTimeTo;
+    if(!ch||ch==='FM'){if(from<=s)base={...f}}
+    else if(ch==='BECMG'){if(from<=s&&base)for(const k of['wdir','wspd','wgst','visib','wxString','clouds','vertVis'])if(f[k]!=null&&!(Array.isArray(f[k])&&!f[k].length))base[k]=f[k]}
+    else if(from<=s&&s<to)temp.push(f)}
+  if(!base)return null;const cat=b=>catOf(visNum(b.visib),ceilingOf(b.clouds,b.vertVis));
+  return{base,cat:cat(base),temp:temp.map(f=>({...f,cat:cat(f)}))}}
+function tafLine(f){return[f.wspd!=null?windStr(f.wdir,f.wspd,f.wgst):'',f.visib!=null?visFmt(f.visib)+' SM':'',f.wxString?decodeWx(f.wxString):'',f.clouds&&f.clouds.length?cloudStr(f.clouds):''].filter(Boolean).join(', ')}
+/* spoken: wind 2 8 0 at 8 knots, visibility ..., clouds */
+function tafSay(f){const w=f.wspd==null?'':f.wspd===0?'wind calm':`wind ${(f.wdir==null||f.wdir==='VRB')?'variable':String(f.wdir).padStart(3,'0').split('').join(' ')} at ${f.wspd}${f.wgst?' gusting '+f.wgst:''} knots`;
+  const v=f.visib==null?'':/^P?6\+?$|^6\+$/.test(String(f.visib))||+visNum(f.visib)>6?'visibility more than 6 miles':`visibility ${visFmt(f.visib)} miles`;
+  const c=f.clouds&&f.clouds.length?cloudStr(f.clouds).replace(/^Clear$/i,'clear skies'):'';
+  return[w,v,f.wxString?decodeWx(f.wxString).replace(/\bShowers (Rain|Snow)\b/g,(m,x)=>x+' Showers').toLowerCase().replace(/, ([^,]+)$/,' and $1'):'',c].filter(Boolean).join(', ')}
 function briefItems(B){
   const items=[],seen=new Set(),add=(lvl,txt,more)=>{if(!seen.has(txt)){seen.add(txt);items.push({lvl,txt,more:more||''})}},tz=DSET.homeTz;
   /* the details behind each item, shown when it's tapped (HTML; feed text goes through esc or the NOTAM/PIREP renderers) */
@@ -3082,8 +3100,9 @@ function briefHTML(B){
     const dep=briefTaf(taf[x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[x.to],l.on-3600e3,l.on+3600e3):{cat:null};
     const apBlk=(id,role,tf,ms)=>{const m=met[id],rv=m?metarRvr(m.rawOb):[],n=nts[id],cl=n?n.filter(z=>z.close):[],rsc=n?n.find(z=>z.rsc):null,c=m?(m.fltCat||catOf(visNum(m.visib),ceilingOf(m.clouds,m.vertVis))):'';
       return`<div style="margin-top:10px"><div class="row" style="gap:6px;align-items:center"><b style="font:600 16px var(--f-head);letter-spacing:1px">${esc(id)}</b><span class="small muted">${role}</span>${chip(c)}<span class="sp"></span><button class="btn sm" data-bwx="${esc(id)}">Airport</button></div>
-        ${m?`<div class="tty" style="margin-top:4px"><span class="lab">METAR · ${ago(m.obsTime)}</span>${esc(m.rawOb||'')}</div>`:'<div class="small muted">No current METAR.</div>'}
+        ${m?`<div class="small" style="margin-top:4px">Now: ${chip(c)} ${esc([windStr(m.wdir,m.wspd,m.wgst),m.visib!=null?visFmt(m.visib)+' SM':'',m.wxString?decodeWx(m.wxString):'',cloudStr(m.clouds),m.temp!=null?m.temp+'°C':''].filter(Boolean).join(', '))}</div><div class="tty" style="margin-top:4px"><span class="lab">METAR · ${ago(m.obsTime)}</span>${esc(m.rawOb||'')}</div>`:'<div class="small muted">No current METAR.</div>'}
         <div class="small" style="margin-top:4px">TAF at ${role==='Departure'?'ETD':'ETA'} ${ms?lhm(ms,role==='Departure'?tzA:tzB):''} (±1 h): ${tf.cat?chip(tf.cat)+' '+esc(tf.line):tf.expired?'<span class="muted">TAF ends before then</span>':tf.none?'<span class="muted">no TAF</span>':'<span class="muted">no change groups</span>'}</div>
+        ${role==='Arrival'&&ms?(()=>{const a=tafAt(taf[id],ms);return a&&a.base?`<div class="small" style="margin-top:2px">Forecast at ETA ${lhm(ms,tzB)}: ${chip(a.cat)} ${esc(tafLine(a.base))}${a.temp.map(f=>` · <b>${esc(f.fcstChange)}</b> ${chip(f.cat)} ${esc(tafLine(f))}`).join('')}</div>`:a&&a.expired?'<div class="small muted" style="margin-top:2px">TAF ends before your ETA.</div>':''})():''}
         ${xwLine(role==='Departure'?l.xwDep:l.xwArr)}
         ${rv.length?`<div class="small" style="margin-top:2px">RVR: ${rv.map(v=>`${esc(v.rwy)} ${esc(rvrTxt(v))}`).join(' · ')}</div>`:''}
         ${rsc?`<div class="small muted" style="margin-top:6px;letter-spacing:1.5px;text-transform:uppercase;font-size:10.5px">Runway surface</div>${ntHTML(rsc.t,{cls:'rsc'})}`:''}
