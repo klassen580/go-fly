@@ -257,3 +257,33 @@ test('tts: a used-up Workers AI allowance says so', async () => {
   const r = await call('tts', { token: await sign(claims()), env: ENV({ AI }), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi' }) });
   assert.equal(r.status, 429); assert.match(r.json.error, /allowance is used up/);
 });
+
+/* ---------- filed flight plan (FlightAware AeroAPI) ---------- */
+test('fplan: owner only, needs the key, picks the flight from that airport, caches', async () => {
+  const real = globalThis.fetch; let calls = 0, sentUrl = '', sentKey = '';
+  globalThis.fetch = async (u, o) => {
+    if (String(u) === `${ISS}/cdn-cgi/access/certs`) return real(u, o);
+    calls++; sentUrl = String(u); sentKey = o && o.headers && o.headers['x-apikey'];
+    return new Response(JSON.stringify({ flights: [
+      { ident: 'WJA131', origin: { code: 'CYVR', code_icao: 'CYVR' }, destination: { code: 'CYYC' }, scheduled_out: '2026-12-10T20:00:00Z', route: 'WRONG', filed_altitude: 330 },
+      { ident: 'WJA131', origin: { code: 'CYYC', code_icao: 'CYYC' }, destination: { code: 'CYVR', code_icao: 'CYVR' }, scheduled_out: '2026-12-10T15:00:00Z', estimated_out: '2026-12-10T15:05:00Z',
+        route: 'CALGARY4 YYC J500 PIGLU KEVLA.VAST2', filed_altitude: 360, filed_airspeed: 452, filed_ete: 4800, route_distance: 368, aircraft_type: 'B38M', registration: 'C-FNWD', status: 'Scheduled' }] }), { headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const off = Date.parse('2026-12-10T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key' });
+    const q = `fplan?fno=WS131&dep=CYYC&off=${off}`;
+    const r = await call(q, { token: await sign(claims()), env });
+    assert.equal(r.status, 200);
+    assert.match(sentUrl, /^https:\/\/aeroapi\.flightaware\.com\/aeroapi\/flights\/WS131\?ident_type=designator&start=2026-12-10T09:00:00Z&end=2026-12-10T21:00:00Z$/);
+    assert.equal(sentKey, 'fa-test-key');
+    assert.equal(r.json.route, 'CALGARY4 YYC J500 PIGLU KEVLA.VAST2'); assert.equal(r.json.altFt, 36000); assert.equal(r.json.speedKt, 452); assert.equal(r.json.eteMin, 80); assert.equal(r.json.reg, 'C-FNWD');
+    const r2 = await call(q, { token: await sign(claims()), env });
+    assert.equal(r2.json.cached, true); assert.equal(calls, 1, 'second ask served from cache');
+    assert.equal((await call(q, { token: await sign(claims()), env: ENV({ DB }) })).status, 503, 'no key');
+    // another approved pilot can't use the owner's FlightAware licence
+    DB.raw.prepare('INSERT INTO pilots (email, name, added) VALUES (?, ?, ?)').run('pilot2@example.com', 'P2', 1);
+    assert.equal((await call(q, { token: await sign(claims({ email: 'pilot2@example.com' })), env })).status, 403);
+    assert.equal((await call('fplan?fno=WS131&dep=CY&off=1', { token: await sign(claims()), env })).status, 400);
+    assert.equal((await call(q, { env })).status, 401);
+  } finally { globalThis.fetch = real; }
+});

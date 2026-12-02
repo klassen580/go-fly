@@ -213,6 +213,37 @@ export async function onRequest(ctx) {
   await ensureSchema(env);
   if (path === 'me') return json({ email: owner, admin, push: !!env.VAPID_PUBLIC });
 
+  // filed flight plan for the briefing: FlightAware AeroAPI (personal licence), the owner only, cached 20 min.
+  // GET /api/fplan?fno=WS131&dep=CYYC&off=<ms> -> {route, altFt, speedKt, eteMin, type, reg, origin, dest, out, status}
+  if (path === 'fplan') {
+    if (m !== 'GET') return json({ error: 'Not allowed' }, 405);
+    if (owner !== ownerEmail(env)) return json({ error: 'Filed flight plans are for the owner only', owner: false }, 403);
+    if (!env.FLIGHTAWARE_API_KEY) return json({ error: 'Flight plans not set up', setup: false }, 503);
+    const fno = String(url.searchParams.get('fno') || '').toUpperCase().replace(/\s/g, ''), dep = String(url.searchParams.get('dep') || '').toUpperCase(), off = +url.searchParams.get('off');
+    if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(fno) || !/^[A-Z0-9]{4}$/.test(dep) || !(off > 1e12 && off < 4e12)) return json({ error: 'Bad flight' }, 400);
+    const key = `fp:${fno}:${dep}:${new Date(off).toISOString().slice(0, 13)}`;
+    try { const c = JSON.parse((await gGet(env, key)) || 'null'); if (c && Date.now() - c.at < 20 * 60e3) return json({ ...c.v, cached: true }); } catch (e) { }
+    const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+    let j;
+    try {
+      const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': env.FLIGHTAWARE_API_KEY, Accept: 'application/json' } });
+      if (r.status === 401 || r.status === 403) return json({ error: 'FlightAware refused the key' }, 502);
+      if (r.status === 429) return json({ error: 'FlightAware rate limit' }, 429);
+      if (!r.ok) return json({ error: 'FlightAware ' + r.status }, 502);
+      j = await r.json();
+    } catch (e) { return json({ error: 'FlightAware unreachable' }, 502); }
+    const fl = (Array.isArray(j && j.flights) ? j.flights : []).filter(f => f && f.origin && [f.origin.code, f.origin.code_icao].includes(dep));
+    const t = f => Date.parse(f.scheduled_out || f.estimated_out || f.scheduled_off || '') || 0;
+    fl.sort((a, b) => Math.abs(t(a) - off) - Math.abs(t(b) - off));
+    const f = fl[0], s = (x, n) => (x == null ? null : String(x).slice(0, n));
+    const v = f ? { found: true, route: s(f.route, 600), altFt: f.filed_altitude != null ? +f.filed_altitude * 100 : null, speedKt: f.filed_airspeed != null ? +f.filed_airspeed : null,
+      eteMin: f.filed_ete != null ? Math.round(+f.filed_ete / 60) : null, distNm: f.route_distance != null ? +f.route_distance : null, type: s(f.aircraft_type, 8), reg: s(f.registration, 10),
+      origin: s(f.origin.code_icao || f.origin.code, 4), dest: s(f.destination && (f.destination.code_icao || f.destination.code), 4), out: s(f.estimated_out || f.scheduled_out, 25), status: s(f.status, 60) } : { found: false };
+    try { await gSet(env, key, JSON.stringify({ at: Date.now(), v })); } catch (e) { }
+    return json(v);
+  }
+
+
   // briefing voice: Cloudflare Workers AI (Deepgram Aura-2) turns briefing text into speech. Two voices only.
   // POST /api/tts {text, voice: 'thalia'|'orion'} → audio/mpeg. Capped per pilot per day to keep the cost bounded.
   if (path === 'tts') {

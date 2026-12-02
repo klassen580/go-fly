@@ -5,7 +5,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 ## What deploys where
 - **Cloudflare Pages** project `go-fly` (https://go-fly.pages.dev) deploys **every push to `main`** automatically, with no build command. Other branches get preview deployments. Pages serves the static files and `functions/` as Pages Functions.
   - `index.html`: the whole front end in one file (4 inline `<script>` blocks: weather/maps/traffic, logbook, schedule/duty/checks, sync). Leaflet comes from unpkg.
-  - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/route` (a flight's departure/destination by callsign: adsbdb.com, then adsb.lol's routeset database; signed-in pilots only), `/api/tts` (briefing voice, below), `/api/cron`). D1 binding `DB` (database `gofly`), Workers AI binding `AI`.
+  - `functions/api/[[route]].js`: `/api/*` (sync, alerts, push, the `/api/wx` data relay, `/api/rvr`, `/api/route` (a flight's departure/destination by callsign: adsbdb.com, then adsb.lol's routeset database; signed-in pilots only), `/api/tts` (briefing voice, below), `/api/fplan` (filed flight plan, below), `/api/cron`). D1 binding `DB` (database `gofly`), Workers AI binding `AI`.
   - `functions/_pilots.js`: per-pilot storage helpers, schema (`CREATE TABLE IF NOT EXISTS`), approval check.
   - `functions/_alerts.js`: alert checks called by `/api/cron`, run once per approved pilot.
   - `family.html` (served at `/family`) + `functions/_family.js`: the family page (see Auth model).
@@ -27,6 +27,9 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 ## Duty calculator
 - CARs Part VII Div III by default (`dutyCalc`, script 2). The "CARs ⇄ / CA2 ⇄" button on the result card (`DSET.rules` 'car'|'ca2', in `gfw_dutyset`) lays the WestJet/Swoop–ALPA CA2 (2023–2026) planning limits on top (`ca2Apply`): 8-11.02 planning table (1–4 sectors 12/11/10/9 h for reports 13:00–23:59; 5 sectors only 05:00–16:59; nothing past 5), 8-11.03 (FDP starting before the WOCL and running past 02:30: 11 h or 12 h with a last-leg deadhead, 2 legs), 8-7.03(d) away-from-base rest at least as long as a >12 h duty, 8-12 split duty (5 h rest, 1 leg after), 8-7.04 3 nights, plus notes. The day-of-operations limit (8-10.01) equals the CARs and is shown in the notes. Source: the owner's own CA2-vs-CAR comparison; it says to verify numbers against the documents.
 
+## Filed flight plan (briefing)
+- `GET /api/fplan?fno=&dep=&off=` asks FlightAware AeroAPI (`/flights/{fno}?ident_type=designator`, ±6 h) for the filed route, altitude (`filed_altitude` × 100 ft), speed, ETE, type and registration, picking the flight from that departure airport closest to `off`. Owner only (`OWNER_EMAIL`): the AeroAPI Personal licence is for personal use, so other pilots get 403. Needs the Pages secret `FLIGHTAWARE_API_KEY` (else 503); answers are kept 20 min in global kv `fp:<fno>:<dep>:<hour>` to save queries. The briefing (`fpLoad`, script 2) asks from 3 h before off-block to 1 h after, shows the plan on each leg, compares PIREPs within ±4,000 ft of the filed level (`fpNear`), adds key items, and says the filed level in Listen.
+
 ## Briefing voice
 - Go Fly voices Thalia (female, default on the hosted app) and Orion (male): `POST /api/tts {text, voice}` runs Workers AI `@cf/deepgram/aura-2-en` (mp3; $0.03 per 1k characters, zero data retention), signed-in pilots only, at most 1,800 characters per call and 40,000 per pilot per day (p_kv `ttsUse`). The app (`sayCloud`, script 0) splits the briefing into pieces, fetches the next while one plays, and plays them through one `<audio>` element started inside the tap with a silent clip (`sayUnlock`), so iOS allows it after the network wait and the ringer switch doesn't mute it: it first closes the fly-by's Web Audio context (`SND_CTX`, which makes iOS treat the whole page as ambient sound) and sets `navigator.audioSession.type` to `playback` (the fly-by sets `ambient`). Speed applies through `playbackRate` with pitch kept. Any failure falls back to the device voice (`speechSynthesis`). Briefing speech never includes crew.
 
@@ -40,12 +43,12 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 - Non-GET API calls must send `Content-Type: application/json` and no foreign `Origin` (CSRF guard). The front end's `api()` helper does this.
 
 ## Env vars and secrets (names only, never commit values)
-- Pages project: `ACCESS_TEAM`, `ACCESS_AUD`, `OWNER_EMAIL`, `CRON_KEY`, `VAPID_PUBLIC`, `VAPID_SUBJECT`, `VAPID_PRIVATE_JWK`; D1 binding `DB`; Workers AI binding `AI` (production and preview).
+- Pages project: `ACCESS_TEAM`, `ACCESS_AUD`, `OWNER_EMAIL`, `CRON_KEY`, `VAPID_PUBLIC`, `VAPID_SUBJECT`, `VAPID_PRIVATE_JWK`; D1 binding `DB`; Workers AI binding `AI` (production and preview); optional `FLIGHTAWARE_API_KEY` (filed flight plans, owner only).
 - gofly-alerts Worker: `CRON_KEY` (same value as Pages), D1 binding `DB`.
 - gofly-wx Worker: none.
 
 ## Data
-- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, ttsUse, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`, `crew` (crew ratings: `p:<name key>` {name, rating awesome|meh|wiener, note} and per-duty picks `d:<dutyKey>` {names}; private, never in the family page, briefing Share or Listen). The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
+- D1 tables used: `pilots (email, name, added)`, `p_records (owner, store, id, data, deleted, updated)`, `p_push (endpoint, owner, ...)`, `p_alerts (owner, id, ...)`, `p_kv (owner, k, v)` (alertPrefs, atisKey, familyKeyHash, ttsUse, alert de-dupe keys), and global `kv` (lastCron, cronStatus, atisIdx, `ap:<ICAO>` city cache, `fam:<hash>`, `fp:…` FlightAware cache). Stores: `log`, `logbf`, `logmeta`, `sched`, `prefs`, `checks`, `crew` (crew ratings: `p:<name key>` {name, rating awesome|meh|wiener, note} and per-duty picks `d:<dutyKey>` {names}; private, never in the family page, briefing Share or Listen). The pre-multi-pilot tables `records`, `push_subs`, `alerts` are the migration backup; nothing reads them. Don't change the schema or the stored JSON shapes without a migration plan; devices sync these as-is.
 - The browser keeps everything in `localStorage` under `gfw_*` keys and syncs to D1.
 
 ## Rules
