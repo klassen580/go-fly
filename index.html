@@ -927,7 +927,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.52';
+const APP_VER='2.53';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3447,7 +3447,7 @@ function schFormWire(){
    Uses Schedule legs (read only). Never touches the logbook.
    ===================================================================== */
 const DUTY_TZ=[['America/Vancouver','Pacific'],['America/Edmonton','Mountain'],['America/Regina','Saskatchewan'],['America/Winnipeg','Central'],['America/Toronto','Eastern'],['America/Halifax','Atlantic'],['America/St_Johns','Newfoundland']];
-const DSET=Object.assign({homeTz:'America/Edmonton',homeAp:'CYYC',reportMin:60,releaseMin:15},LS.get('dutyset',{}));
+const DSET=Object.assign({homeTz:'America/Edmonton',homeAp:'CYYC',reportMin:60,releaseMin:15,rules:'car'},LS.get('dutyset',{}));
 const dSaveSet=()=>LS.set('dutyset',DSET);
 const tzFmt={};
 const tzParts=(ms,tz)=>{const f=tzFmt[tz]||(tzFmt[tz]=new Intl.DateTimeFormat('en-CA',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',weekday:'short'}));const p={};f.formatToParts(new Date(ms)).forEach(x=>p[x.type]=x.value);p.hour=String(+p.hour%24).padStart(2,'0');return p};
@@ -3488,12 +3488,41 @@ function dutyCalc(d){
       const eff=brk-45,fN=night/tot;r.ext=Math.round(eff*fN+eff*(1-fN)*.5);r.brk=brk;
       r.notes.push(`Split duty (§700.50): ${fHM(brk)} break, less 45 min = ${fHM(eff)}; credited at 100% between 00:00–05:59 and 50% otherwise = +${fHM(r.ext)}. Needs suitable accommodation; night extensions are limited to 3 consecutive nights.`)}
     else r.notes.push('Split duty needs a break of at least 60 consecutive minutes (§700.50), so no extension.')}
+  if(DSET.rules==='ca2')ca2Apply(d,r,fl,hr,tz);
   r.limitEnd=d.report+(r.max*60+r.ext)*60000;
   const lastF=fl[fl.length-1];r.end=lastF.on;r.fdp=(r.end-d.report)/60000;r.margin=(r.limitEnd-r.end)/60000;r.latestOff=r.limitEnd-(lastF.on-lastF.off);r.lastF=lastF;
   r.uoc=d.aug?(n===1?3:2):2;
   for(let t=d.report;t<r.end;t+=15*60000){const h=+tzParts(t,tz).hour;if(h>=2&&h<6){r.night=true;break}}
-  const lastAll=d.legs[d.legs.length-1];r.release=(lastAll.on||lastAll.off)+DSET.releaseMin*60000;r.home=lastAll.to===DSET.homeAp;r.restH=r.home?12:10;r.nextReport=r.release+r.restH*3600e3;
+  const lastAll=d.legs[d.legs.length-1];r.release=(lastAll.on||lastAll.off)+DSET.releaseMin*60000;r.home=lastAll.to===DSET.homeAp;r.restH=r.home?12:10;
+  /* CA2 8-7.03(d), planning: away from base, a duty over 12 h needs rest at least as long as the duty */
+  if(DSET.rules==='ca2'&&!r.home){const dutyH=(r.release-d.report)/3600e3;if(dutyH>12){r.restH=Math.ceil(dutyH*4)/4;r.notes.push(`CA2 8-7.03(d) (planning): this duty is ${fHM(dutyH*60)} away from base, so the rest must be at least as long: ${fHM(r.restH*60)}.`)}}
+  r.nextReport=r.release+r.restH*3600e3;
   return r}
+/* WestJet/Swoop–ALPA CA2 (2023–2026) planning limits on top of the CARs, from the pilot's comparison of Sections 8 and 10.
+   Day-of-operations FDP (8-10.01) matches the CARs; these are the stricter planning numbers. */
+const CA2_PLAN=[[0,4,9],[4,5,10],[5,6,11],[6,7,12],[7,13,13],[13,17,12],[17,22,11],[22,23,10],[23,24,9]];
+function ca2Apply(d,r,fl,hr,tz){
+  r.ca2=true;r.dayOf=r.max;
+  const big=r.t.sub==='(4)';
+  if(d.aug){if(d.aug===2&&d.fac==='2')r.notes.push('CA2 has no class 2 rest row for +2 pilots (CARs allow 16.5 h); check 8-16/8-17 for the rest facility your aircraft needs (class 1 widebody, class 3 narrowbody).');}
+  else if(!big)r.notes.push('The CA2 planning table (8-11.02) is for normal sector lengths; with an average flight under 50 min the CARs table is used.');
+  else{const row=CA2_PLAN.find(x=>hr>=x[0]&&hr<x[1]);
+    if(r.n<=4){r.max=Math.min(r.max,row[2]);}
+    else if(r.n===5){if(hr<5||hr>=17){r.ca2bad=`CA2 8-11.02 has no 5-sector limit for a report at ${String(hr).padStart(2,'0')}:xx (the 5-sector column is blank for 00:00–04:59 and 17:00–23:59), so this can't be planned.`}else r.max=Math.min(r.max,row[2]-1)}
+    else r.ca2bad=`CA2 8-11.02 stops at 5 sectors; ${r.n} flights can't be planned under CA2.`;
+    if(r.max<r.dayOf)r.basis='CA2 8-11.02'}
+  /* 8-11.03: an FDP that starts before the WOCL and runs past 02:30: 11 h and 2 legs (12 h if the last leg is a deadhead) */
+  const end=fl[fl.length-1].on,last=d.legs[d.legs.length-1];
+  if(end){const rp=tzParts(d.report,tz),rh=+rp.hour,startsBefore=rh>=12||rh<2;
+    let past=false;for(let t=d.report;t<=end;t+=5*60000){const p=tzParts(t,tz);if((+p.hour===2&&+p.minute>=30)||(+p.hour>2&&+p.hour<6)){past=true;break}}
+    if(startsBefore&&past){const cap=last&&last.pos?12:11;if(r.max>cap){r.max=cap;r.basis='CA2 8-11.03'}
+      r.notes.push(`CA2 8-11.03: this FDP starts before the WOCL and runs past 02:30, so it's planned to at most ${cap} h${last&&last.pos?' (last leg is a deadhead)':''} and 2 legs.`);
+      if(r.n>2)r.ca2bad=(r.ca2bad?r.ca2bad+' ':'')+`CA2 8-11.03 allows 2 legs on this kind of overnight duty; this one has ${r.n}.`}}
+  /* split duty under CA2 8-12: at least 5 h rest in accommodation, at most 1 leg after, IROP/ad-hoc charter/mutual agreement only */
+  if(r.ext&&d.split){if(r.brk<300){r.notes.push(`CA2 8-12: split duty needs at least 5 h rest in accommodation (this break is ${fHM(r.brk)}), so no extension under CA2.`);r.ext=0}
+    else{const after=fl.filter(l=>l.off>=d.split.e).length;if(after>1)r.notes.push(`CA2 8-12 allows at most 1 leg after the break; this has ${after}.`);r.notes.push('CA2 8-12: split duty only for IROP, ad-hoc charter or by mutual agreement.')}}
+  if(d.legs.some(l=>l.pos)&&d.legs[d.legs.length-1].pos)r.notes.push('CA2 8-13/8-14: a deadhead after duty may extend about 1 h when planned (1–2 h on the day), and to the CARs limits only at your discretion; premium seat or the $300 stipend.');
+  r.notes.push(`CA2 day-of-operations limit (8-10.01, same as the CARs): ${fmtH(r.dayOf)} h.`)}
 /* live state shared by the Duty view and the Dashboard */
 function dutyCurrent(){const now=Date.now();for(const g of dutyGroups()){const d=dutyFromGroup(g),r=dutyCalc(d);if(r.none||r.noTimes)continue;if(d.report-18*3600e3<=now&&r.end>=now)return{d,r}}return null}
 const D={sel:null,cur:null,manual:null};
@@ -3527,7 +3556,7 @@ function dutyRender(v){
     <details style="margin-top:10px"><summary class="small muted">Settings</summary><div class="fg" style="margin-top:8px">
     <div><label>Home base</label><input id="ds_ap" value="${esc(DSET.homeAp)}" autocapitalize="characters"></div><div><label>Home time zone</label><select id="ds_tz">${DUTY_TZ.map(([z,n])=>`<option value="${z}" ${tz0===z?'selected':''}>${n}</option>`).join('')}</select></div>
     <div><label>Report before 1st departure (min)</label><input id="ds_rep" inputmode="numeric" value="${DSET.reportMin}"></div><div><label>Release after last on-block (min)</label><input id="ds_rel" inputmode="numeric" value="${DSET.releaseMin}"></div></div></details></div>`;
-  h+=`<div class="small muted" style="margin:0 4px 40px">Planning aid based on CARs Part VII Division III (airline operations). Your operator's approved limits and the CARs govern. Rolling flight-time and hours-of-work limits aren't tracked here.</div>`;
+  h+=`<div class="small muted" style="margin:0 4px 40px">Planning aid based on CARs Part VII Division III (airline operations)${DSET.rules==='ca2'?', with the WestJet/Swoop–ALPA CA2 (2023–2026) planning limits from your own comparison of Sections 8 and 10 laid on top: check the contract and the CARs before relying on a number':''}. Your operator's approved limits and the CARs govern. Rolling flight-time and hours-of-work limits aren't tracked here.</div>`;
   v.insertAdjacentHTML('beforeend',h);dutyWire()}
 function dutyResultHTML(d,r){
   const tz0=DSET.homeTz;
@@ -3537,22 +3566,23 @@ function dutyResultHTML(d,r){
   if(now>r.end&&now<r.nextReport)live=`<div class="dcount"><span class="lab">Duty done · rest until earliest report</span><b data-dutycd="${r.nextReport}">${fHM((r.nextReport-now)/60000)}</b><span class="small">${both(r.nextReport,tz0)}</span></div>`;
   else if(now>=d.report&&now<=r.limitEnd)live=`<div class="dcount ${(r.limitEnd-now)/60000<60?'warn':''}"><span class="lab">FDP remaining</span><b data-dutycd="${r.limitEnd}">${fHM((r.limitEnd-now)/60000)}</b><span class="small">elapsed ${fHM((now-d.report)/60000)}</span></div>`;
   else if(now<d.report&&d.report-now<24*3600e3)live=`<div class="dcount"><span class="lab">Report in</span><b data-dutycd="${d.report}">${fHM((d.report-now)/60000)}</b></div>`;
-  return`<h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Flight duty period</h3>${live}
+  const ca2=DSET.rules==='ca2';
+  return`<h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3);display:flex;align-items:center;gap:8px">Flight duty period<span class="sp" style="flex:1"></span><button class="btn sm" id="duRules" title="Switch between the CARs and the WestJet/Swoop–ALPA contract (CA2) planning limits">${ca2?'CA2':'CARs'} ⇄</button></h3>${r.ca2bad?`<div class="ck bad" style="grid-template-columns:1fr;margin-bottom:8px"><div class="ck-main small">${esc(r.ca2bad)}</div></div>`:''}${live}
   <div class="dgrid">
-    <div><span class="lab">Max FDP</span><b>${fHM(r.max*60+r.ext)}</b><span class="small">${r.ext?fHM(r.max*60)+' + split '+fHM(r.ext):r.basis}</span></div>
+    <div><span class="lab">Max FDP</span><b>${fHM(r.max*60+r.ext)}</b><span class="small">${r.ext?fHM(r.max*60)+' + split '+fHM(r.ext):r.ca2&&!/CA2/.test(r.basis)?'CA2 = CARs '+r.basis:r.basis}</span></div>
     <div class="${cls}"><span class="lab">Planned FDP</span><b>${fHM(r.fdp)}</b><span class="small">${r.margin>=0?fHM(r.margin)+' spare':fHM(-r.margin)+' over'}</span></div>
     <div><span class="lab">Latest on-block</span><b>${lhm(r.limitEnd,tz0)}</b><span class="small">${tzAbbr(tz0,r.limitEnd)} · ${zhm(r.limitEnd)}</span></div>
     <div><span class="lab">Latest off-block, last leg</span><b>${lhm(r.latestOff,tz0)}</b><span class="small">${esc(r.lastF.from)}→${esc(r.lastF.to)} · ${zhm(r.latestOff)}</span></div>
   </div>
   <div class="tm small" style="margin-top:10px;line-height:1.7">
     Report ${both(d.report,tz0)} → last on-block ${both(r.end,tz0)}<br>
-    Rest: minimum ${r.restH} h ${r.home?'at home base':'away from base'} (§700.40) from release ${both(r.release,tz0)} → earliest report <b>${both(r.nextReport,tz0)}</b>
+    Rest: minimum ${fmtH(r.restH)} h ${r.home?'at home base':'away from base'} (${ca2?(r.home?'CA2 8-7.03: 12 h, or 10 h only if you agree and are in accommodation at or near the airport':'CA2 8-7.03 / §700.40'):'§700.40'}) from release ${both(r.release,tz0)} → earliest report <b>${both(r.nextReport,tz0)}</b>
   </div>
   <details style="margin-top:8px"><summary class="small">How this was worked out</summary><div class="small" style="margin-top:6px;line-height:1.6">
     ${r.n} flight${r.n>1?'s':''}${r.pos?` + ${r.pos} positioning (not counted, §700.28(6))`:''} · average flight time ${fHM(r.avg)} → table ${'§700.28'+r.t.sub} (${r.t.name}).<br>
     FDP starts ${lhm(d.report,r.tz)} ${esc(tzAbbr(r.tz,d.report))} (acclimatized time) → row ${r.row[3]}; ${r.colLbl} flights → <b>${fmtH(r.base)} h</b>.${r.basis!=='§700.28'+r.t.sub?` Replaced by ${r.basis}: <b>${fmtH(r.max)} h</b>.`:''}
     ${r.notes.map(n=>`<br>• ${esc(n)}`).join('')}
-    ${r.night?'<br>• This FDP includes time between 02:00 and 05:59: no more than 3 such consecutive FDPs without a local night’s rest (§700.51).':''}
+    ${r.night?(ca2?'<br>• This FDP includes time between 02:00 and 05:59: CA2 8-7.04 caps a pairing at 3 consecutive night duties (no 5-duty option).':'<br>• This FDP includes time between 02:00 and 05:59: no more than 3 such consecutive FDPs without a local night’s rest (§700.51).'):''}
     <br>• Unforeseen circumstance within 60 min of report: the PIC may extend up to ${r.uoc} h after consulting the crew (§700.63).
   </div></details>`}
 const fmtH=x=>Number.isInteger(x)?String(x):String(x).replace(/0+$/,'');
@@ -3566,8 +3596,9 @@ function dutyRebuild(){const d=D.cur,tz=DSET.homeTz,date=$('#du_date').value||ld
   d.accTz=$('#du_acc').value===tz?null:$('#du_acc').value;
   if(d.key==='manual')D.manual=d}
 function dutyWire(){
+  const rb=()=>{const b=$('#duRules');if(b)b.onclick=()=>{DSET.rules=DSET.rules==='ca2'?'car':'ca2';dSaveSet();toast(DSET.rules==='ca2'?'Duty limits: CA2 planning (contract)':'Duty limits: CARs');schRender()}};rb();
   $$('#schView [data-dsel]').forEach(b=>b.onclick=()=>{dutyLoad(b.dataset.dsel);schRender()});
-  const upd=()=>{dutyRebuild();$('#dutyRes').innerHTML=dutyResultHTML(D.cur,dutyCalc(D.cur))};
+  const upd=()=>{dutyRebuild();$('#dutyRes').innerHTML=dutyResultHTML(D.cur,dutyCalc(D.cur));rb()};
   $$('#schView .dleg input, #du_date, #du_rep, #du_ss, #du_se').forEach(i=>i.onchange=upd);
   $$('#du_aug, #du_acc').forEach(i=>i.onchange=upd);
   $$('#schView [data-ddel]').forEach(b=>b.onclick=()=>{dutyRebuild();D.cur.legs.splice(+b.dataset.ddel,1);if(!D.cur.legs.length)D.cur.legs.push({from:'',to:'',off:D.cur.report+3600e3,on:null,pos:false});schRender()});
@@ -3577,8 +3608,8 @@ function dutyWire(){
 setInterval(()=>{$$('[data-dutycd]').forEach(e=>{const t=+e.dataset.dutycd;e.textContent=fHM(Math.abs(t-Date.now())/60000)})},30000);
 window.dutyDashHTML=()=>{const c=dutyCurrent();if(!c)return'';const{d,r}=c,now=Date.now(),tz=DSET.homeTz,on=now>=d.report;
   const rem=(r.limitEnd-now)/60000;
-  return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm pri" id="dBrief">Flight briefing</button><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
-window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm};
+  return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)}${DSET.rules==='ca2'?' (CA2)':''} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm pri" id="dBrief">Flight briefing</button><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
+window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm,DSET};
 window.openDuty=()=>{SCH.view='duty';showSection('sched')};
 /* =====================================================================
    CHECKS - licence, medical and training expiries (synced; push reminders)
