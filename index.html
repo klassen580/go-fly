@@ -849,8 +849,8 @@ function sayUnlock(){const a=sayEl();
 function sayCloudStop(){SAYC.run++;const a=SAYC.el;if(a)try{a.pause()}catch(e){}}
 /* join sentences into pieces: a short first one so speech starts quickly (the voice service takes longer the longer the text),
    then up to 450 characters, several made at once so each is ready before the one playing ends */
-function sayPieces(parts){const out=[];let cur='';const cap=()=>out.length?450:180;
-  for(const p of parts.flatMap(t=>String(t).length>400?String(t).match(/[^.!?;,]+[.!?;,]*\s*/g)||[String(t)]:[String(t)]).flatMap(t=>t.length>400?t.match(/.{1,400}(\s|$)/g)||[t.slice(0,400)]:[t])){
+function sayPieces(parts){const out=[];let cur='';const cap=()=>out.length?700:200;
+  for(const p of parts.flatMap(t=>String(t).length>400?String(t).match(/[^.!?;,]+[.!?;,]*\s*/g)||[String(t)]:[String(t)]).flatMap(t=>t.length>650?t.match(/.{1,650}(\s|$)/g)||[t.slice(0,650)]:[t])){
     const t=p.trim();if(!t)continue;if(cur&&cur.length+1+t.length>cap()){out.push(cur);cur=t}else cur=cur?cur+' '+t:t}if(cur)out.push(cur);return out}
 async function sayCloudClip(text,voice){const r=await fetch('/api/tts',{method:'POST',credentials:'same-origin',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice})});
   if(!r.ok){let e='Voice unavailable';try{const j=await r.json();if(j&&j.error)e=j.error}catch(x){}throw new Error(e)}
@@ -915,7 +915,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.48';
+const APP_VER='2.49';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2945,19 +2945,40 @@ function xwLimitsHTML(){return`<div class="card" id="xwSet"><h3>Your wind limits
 /* ---- Briefing read aloud (on-device speech) ---- */
 const SAY={on:false};
 function sayAbbr(t){return String(t).replace(/\bFL\s?(\d{2,3})\b/g,'flight level $1').replace(/\bSM\b/g,'miles').replace(/\bkt\b/g,'knots').replace(/\bRVR\b/g,'R V R').replace(/\bTEMPO\b/g,'temporarily').replace(/\bBECMG\b/g,'becoming').replace(/\bPROB(\d+)\b/g,'probability $1 percent').replace(/\bOVC\b/g,'overcast').replace(/\bBKN\b/g,'broken').replace(/\bSCT\b/g,'scattered').replace(/\bFEW\b/g,'few').replace(/\bLIFR\b/g,'L I F R').replace(/\bMVFR\b/g,'M V F R').replace(/\bIFR\b/g,'I F R').replace(/\bVFR\b/g,'V F R').replace(/\bFDP\b/g,'duty').replace(/\bETA\b/g,'arrival time').replace(/\bETD\b/g,'departure time').replace(/\bSIGMETs?\b/g,m=>m.length>6?'sigmets':'sigmet').replace(/\bNOTAMs?\b/g,m=>m.toLowerCase()).replace(/\bRWY\b/g,'runway').replace(/–/g,' to ').replace(/(\d):(\d\d)/g,'$1 $2')}
+/* spoken durations: "12 hours", "1 hour 25 minutes" */
+function sayDur(min){min=Math.round(+min||0);const h=Math.floor(min/60),m=min%60;return[h?h+(h===1?' hour':' hours'):'',m?m+(m===1?' minute':' minutes'):''].filter(Boolean).join(' ')||'0 minutes'}
+/* turn the written briefing into what a person would say: airport names instead of codes, clouds "at ... feet", fractions, units */
+function saySpeak(t,B){t=String(t);
+  if(B){const ids=new Set([...B.legs.flatMap(l=>[l.x.from,l.x.to]),...Object.keys(B.met||{}),...Object.keys(B.taf||{}),...Object.keys(B.nts||{})]);
+    t=t.replace(/\b[A-Z]{4}\b(?:[–-][A-Z]{4}\b)?/g,m=>{const p=m.split(/[–-]/);if(!p.every(x=>ids.has(x)))return m;return p.map(x=>apSay(B,x)).join(' to ')})}
+  t=t.replace(/^(.+?) (LIFR|IFR|MVFR) forecast around (ETA|departure): /,(m,a,c,w)=>`${a} is forecast ${c} around ${w==='ETA'?'your arrival':'departure'}, with `)
+    .replace(/with (TEMPO|BECMG|PROB(\d+)|FM\S*) /,(m,k,p)=>'with '+(k==='TEMPO'?'at times ':k==='BECMG'?'conditions becoming ':p?`a ${p} percent chance of `:''))
+    .replace(/(\d(?: \d\/\d)? SM) (?!(?:FEW|SCT|BKN|OVC|VV)\b)(?=[A-Z][a-z])/g,'$1 in ')
+    .replace(/, ([A-Z][a-z]+) (?=(?:FEW|SCT|BKN|OVC|VV)\b)/g,' and $1, ')
+    .replace(/\bShowers (Rain|Snow)\b/g,(m,x)=>x.toLowerCase()+' showers')
+    .replace(/(?<=[a-z0-9,] )(Light|Heavy|Moderate|Rain|Snow|Mist|Fog|Drizzle|Haze|Smoke|Thunderstorms?|Freezing|Blowing|Drifting|Showers|Hail|Ice Pellets|Clear)\b/g,m=>m.toLowerCase())
+    .replace(/: (ICE|TURB|TS|TSGR|VA|MTW|IFR|CONVECTIVE)(?=[,.])/g,(m,h)=>': '+({ICE:'icing',TURB:'turbulence',TS:'thunderstorms',TSGR:'thunderstorms with hail',VA:'volcanic ash',MTW:'mountain waves',IFR:'low ceilings and visibility',CONVECTIVE:'convective weather'}[h]))
+    .replace(/\b(\d+) 1\/2 (SM|miles)\b/g,'$1 and a half miles').replace(/\b1\/2 (SM|miles)\b/g,'half a mile').replace(/\b1\/4 (SM|miles)\b/g,'a quarter mile').replace(/\b3\/4 (SM|miles)\b/g,'three quarters of a mile').replace(/\b(\d+) 1\/4 (SM|miles)\b/g,'$1 and a quarter miles').replace(/\b(\d+) 3\/4 (SM|miles)\b/g,'$1 and three quarter miles');
+  return t.replace(/\s*·\s*/g,', ').replace(/closure\/outage/g,'closure or outage').replace(/\//g,m=>' or ').replace(/ or (\d)/g,'/$1')
+    .replace(/\b(FEW|SCT|BKN|OVC)\s+([\d,]+)\b/g,(m,c,n)=>`${c} at ${n} feet`).replace(/\bVV\s*([\d,]+)/g,'vertical visibility $1 feet')
+    .replace(/\b(\d+) 1\/2 SM\b/g,'$1 and a half SM').replace(/\b1\/2 SM\b/g,'half a mile').replace(/\b1\/4 SM\b/g,'a quarter mile').replace(/\b3\/4 SM\b/g,'three quarters of a mile').replace(/\b(\d+) (\d)\/(\d) SM\b/g,'$1 and $2 $3ths SM').replace(/\bP6 SM\b/g,'more than 6 SM')
+    .replace(/\b1 SM\b/g,'1 mile').replace(/\b1 miles\b/g,'1 mile').replace(/\bmiles miles\b/g,'miles')
+    .replace(/\btemperature (-|M)(\d+)/g,'temperature minus $2 degrees').replace(/\btemperature (\d+)/g,'temperature $1 degrees')
+    .replace(/\bft\b/g,'feet').replace(/\bNM\b/g,'nautical miles').replace(/\bkm\b/g,'kilometres').replace(/\bZ\b/g,'zulu')
+    .replace(/\(([^)]*)\)/g,', $1,').replace(/\s+,/g,',').replace(/,\s*,/g,',').replace(/,\s*\./g,'.').replace(/\s{2,}/g,' ')}
 function apSay(B,id){const a=B.apInfo&&B.apInfo[id],n=a&&a.name?String(a.name).replace(/\b(INTL|INTERNATIONAL|AIRPORT|ARPT|MUNI)\b.*$/i,'').replace(/[/,].*$/,'').trim():'';return n?n.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()):id.split('').join(' ')}
 function sayWind(m){if(m.wspd==null)return'';if(m.wspd===0)return'wind calm, ';const d=(m.wdir==null||m.wdir==='VRB')?'variable':String(m.wdir).padStart(3,'0').split('').join(' ');return`wind ${d} at ${m.wspd}${m.wgst?' gusting '+m.wgst:''} knots, `}
 function briefSpeech(B){
   const tz=DSET.homeTz,S=[],it=briefItems(B);const f=B.legs[0];
   S.push(`Flight briefing for ${new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'long',day:'numeric',timeZone:tz}).format(f.off)}.`);
-  if(!B.r.none&&!B.r.noTimes)S.push(`Report at ${lhm(B.d.report,tz)}. Maximum duty ${fHM(B.r.max*60+B.r.ext)}, latest on-block ${lhm(B.r.limitEnd,tz)}.`);
-  S.push(it.length?`${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
-  for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing ${lhm(l.off,tzA)}${l.on?', '+fHM((l.on-l.off)/60000)+' flight':''}.`);
-    for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab} ${apSay(B,a)} now: ${sayWind(m)}visibility ${visFmt(m.visib)??'unknown'} miles, ${cloudStr(m.clouds)||'sky clear'}${m.temp!=null?', temperature '+m.temp:''}.`)}
+  if(!B.r.none&&!B.r.noTimes)S.push(`Report at ${lhm(B.d.report,tz)}. Maximum duty ${sayDur(B.r.max*60+B.r.ext)}, so the latest on-block is ${lhm(B.r.limitEnd,tz)}.`);
+  S.push(it.length?`There ${it.length>1?'are':'is'} ${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
+  for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing at ${lhm(l.off,tzA)} local${l.on?', '+sayDur((l.on-l.off)/60000)+' in the air':''}.`);
+    for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab==='Departure'?'At':'In'} ${apSay(B,a)} right now: ${sayWind(m)}${visFmt(m.visib)!=null?'visibility '+visFmt(m.visib)+' miles, ':''}${(cloudStr(m.clouds)||'').replace(/^Clear$/i,'')||'clear skies'}${m.temp!=null?', temperature '+m.temp:''}.`)}
     if(l.xwArr)S.push(`Arrival crosswind about ${l.xwArr.xw} knots on runway ${l.xwArr.rwy}${l.xwArr.tw?', tailwind '+l.xwArr.tw:''}${l.xwArr.overXw||l.xwArr.overTw?', over your limit':''}.`);
     if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(z=>z.v));if(w>=2)S.push(`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on this leg.`)}}
-  S.push('End of briefing. Check the full package before flight.');
-  return S.map(sayAbbr)}
+  S.push('That\'s the briefing. Check the full package before you go.');
+  return S.map(t=>sayAbbr(saySpeak(t,B)))}
 function sayToggle(btn){const ss=window.speechSynthesis,cv=sayCloudVoice();if(!ss&&!cv){toast('Speech is not available on this device');return}
   const end=()=>{SAY.on=false;if(btn.isConnected)btn.textContent='▶ Listen'};
   if(SAY.on){if(ss)ss.cancel();sayCloudStop();end();return}
