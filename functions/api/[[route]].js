@@ -217,7 +217,7 @@ export async function onRequest(ctx) {
   if (path === 'me') return json({ email: owner, admin, push: !!env.VAPID_PUBLIC });
 
   // filed flight plan for the briefing: FlightAware AeroAPI (personal licence), the owner only, cached 20 min.
-  // GET /api/fplan?fno=WS131&dep=CYYC&off=<ms> -> {route, altFt, speedKt, eteMin, type, reg, origin, dest, out, status}
+  // GET /api/fplan?fno=WS131&dep=CYYC&off=<ms> -> {route, altFt, speedKt, eteMin, type, reg, origin, dest, out, status, depDelayMin, inbound?}
   if (path === 'fplan') {
     if (m !== 'GET') return json({ error: 'Not allowed' }, 405);
     // each pilot's own free AeroAPI Personal key (p_kv faKey); the owner may also use the site secret
@@ -250,6 +250,22 @@ export async function onRequest(ctx) {
     const v = f ? { found: true, route: s(f.route, 600), altFt: f.filed_altitude != null ? +f.filed_altitude * 100 : null, speedKt: f.filed_airspeed != null ? +f.filed_airspeed : null,
       eteMin: f.filed_ete != null ? Math.round(+f.filed_ete / 60) : null, distNm: f.route_distance != null ? +f.route_distance : null, type: s(f.aircraft_type, 8), reg: s(f.registration, 10),
       origin: s(f.origin.code_icao || f.origin.code, 4), dest: s(f.destination && (f.destination.code_icao || f.destination.code), 4), out: s(f.estimated_out || f.scheduled_out, 25), status: s(f.status, 60) } : { found: false };
+    if (f) v.depDelayMin = f.departure_delay != null ? Math.round(+f.departure_delay / 60) : null;
+    // the aircraft's inbound flight (where your airplane is coming from): a second lookup, counted against the same monthly cap
+    const inId = f && f.inbound_fa_flight_id ? String(f.inbound_fa_flight_id) : '';
+    if (inId && /^[A-Za-z0-9\-_]{6,80}$/.test(inId)) {
+      const c2 = await env.DB.prepare("INSERT INTO p_kv (owner, k, v) VALUES (?, ?, '1') ON CONFLICT(owner, k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING v").bind(owner, mon).first();
+      if (+(c2 && c2.v) <= FA_MONTH_MAX) {
+        try {
+          const r2 = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(inId)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
+          if (r2.ok) { const g = ((await r2.json()) || {}).flights; const b = Array.isArray(g) ? g[0] : null;
+            if (b) v.inbound = { ident: s(b.ident_iata || b.ident, 10), from: s(b.origin && (b.origin.code_icao || b.origin.code), 4), to: s(b.destination && (b.destination.code_icao || b.destination.code), 4),
+              status: s(b.status, 60), off: s(b.actual_off || b.estimated_off || b.scheduled_off, 25), offActual: !!b.actual_off, on: s(b.actual_on || b.estimated_on || b.scheduled_on, 25), onActual: !!b.actual_on,
+              in: s(b.actual_in || b.estimated_in || b.scheduled_in, 25), inActual: !!b.actual_in, schedIn: s(b.scheduled_in, 25), progress: b.progress_percent != null ? +b.progress_percent : null,
+              cancelled: !!b.cancelled, diverted: !!b.diverted, arrDelayMin: b.arrival_delay != null ? Math.round(+b.arrival_delay / 60) : null }; }
+        } catch (e) { }
+      }
+    }
     try { await pSet(env, owner, key, JSON.stringify({ at: Date.now(), v }));
       // tidy up: this pilot's saved answers older than a day
       await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND k LIKE 'fp:%' AND CAST(json_extract(v, '$.at') AS INTEGER) < ?").bind(owner, Date.now() - 864e5).run(); } catch (e) { }

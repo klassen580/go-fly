@@ -436,6 +436,30 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 .mnav{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}.mnav a{padding:6px 12px;border:1px solid var(--line,#8884);border-radius:999px;font-size:13px;text-decoration:none;color:inherit}
 .card.about{display:block}
 .mgrp{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin:18px 4px 6px;scroll-margin-top:70px}
+#lgPrintView{position:fixed;inset:0;z-index:3000;background:#e9e6df;overflow:auto;color:#111}
+.lgp-bar{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:#0f1a2e;color:#f3ead6;z-index:2}
+.lgp-bar select,.lgp-bar input{width:auto;min-width:0;flex:0 1 220px;background:#fff;color:#111}
+.lgp-doc{padding:12px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.lgp-page{background:#fff;width:100%;max-width:1050px;padding:8mm;box-shadow:0 2px 8px rgba(0,0,0,.2);font:10px/1.25 Arial,Helvetica,sans-serif;color:#111;overflow-x:auto}
+.lgp-hd{display:flex;justify-content:space-between;gap:10px;border-bottom:2px solid #0f1a2e;padding-bottom:2mm;margin-bottom:2mm;font-size:11px}
+.lgp-hd b{letter-spacing:.12em}
+table.lgp{width:100%;border-collapse:collapse;table-layout:auto}
+.lgp th,.lgp td{border:1px solid #9a9a9a;padding:1.2mm 1mm;text-align:center;white-space:nowrap}
+.lgp th{background:#eef0f4;font-weight:700;font-size:8.5px}
+.lgp td.rem{text-align:left;white-space:normal;min-width:30mm;max-width:45mm}
+.lgp tr.blank td{height:4.2mm}
+.lgp tfoot td{font-weight:700;background:#f6f4ee}.lgp tfoot tr.t3 td{background:#e8e2d2}.lgp tfoot td:first-child{text-align:right}
+.lgp-sig{margin-top:3mm;font-size:9px}
+.lgp-note{margin-top:4mm;font-size:8.5px;color:#555}
+.lgp-cols{display:grid;grid-template-columns:1fr 1fr;gap:6mm;align-items:start}
+table.lgp2{width:100%;border-collapse:collapse;font-size:10.5px}.lgp2 th{background:#0f1a2e;color:#f3ead6;text-align:left;padding:1.6mm 2mm}.lgp2 td{border-bottom:1px solid #ddd;padding:1.4mm 2mm}.lgp2 td:not(:first-child){text-align:right}
+@media print{@page{size:letter landscape;margin:8mm}
+ body.lgp-printing>*:not(#lgPrintView){display:none!important}
+ body.lgp-printing #lgPrintView{position:static;background:#fff;overflow:visible}
+ body.lgp-printing .lgp-bar{display:none}
+ body.lgp-printing .lgp-doc{padding:0;display:block}
+ body.lgp-printing .lgp-page{box-shadow:none;max-width:none;padding:0;page-break-after:always;break-after:page;overflow:visible}
+ body.lgp-printing .lgp-page:last-child{page-break-after:auto;break-after:auto}}
 </style>
 </head>
 <body>
@@ -595,7 +619,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
       <div class="card" id="faCard">
         <h3>Filed flight plans</h3>
-        <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b> in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge). FlightAware has no spending limit of its own, so <b>Go Fly stops at 250 lookups a month</b> to keep you inside the free amount.</p>
+        <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b>, and where <b>your aircraft</b> is coming from and when it gets in, in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge). FlightAware has no spending limit of its own, so <b>Go Fly stops at 250 lookups a month</b> to keep you inside the free amount. A leg uses one lookup, or two when it also finds your aircraft's inbound flight; answers are reused for 20 minutes.</p>
         <div class="small" id="faState" style="margin-bottom:6px">–</div>
         <div class="row" style="gap:6px"><input id="faKeyIn" placeholder="Paste your FlightAware AeroAPI key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn pri" id="faSave">Save</button></div>
         <div class="btnrow" style="margin-top:8px"><button class="btn" id="faHow">How to get your free key</button><button class="btn" id="faDel" style="display:none">Remove my key</button></div>
@@ -937,23 +961,16 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-02d',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-02e',title:'New in Go Fly',items:[
+  ['🔁','What changed in your schedule','When you sync FLICA, the Import card lists what was added, removed or retimed since your last import. If you haven\'t synced in 3 days, the Dashboard and Schedule remind you.'],
+  ['⏱','Rolling CARs limits','Schedule → Duty time now shows your flight time over 28, 90 and 365 days and your hours of work over 7, 28 and 365 days, now and at their peak with your schedule.'],
+  ['🖨','Printable logbook','Logbook → Import & backup → Printable logbook: a flight experience summary and Transport Canada style pages with totals, ready to print or save as a PDF.'],
+  ['🛬','Where your aircraft is','With your free FlightAware key, the briefing shows your aircraft\'s inbound flight: where it is, when it gets in, and how long your turn is.'],
   ['📚','Update logbook on any device','After you sync FLICA on one device, your other phones and tablets know too, so Update logbook works wherever you open Go Fly.'],
   ['🧭','Tidier More page','Settings are grouped into Your account, Look & sound, and Help & info, with shortcuts at the top.'],
   ['💾','Logbook backup reminder','If you haven\'t saved a copy of your logbook in 30 days, the Dashboard offers a one-tap backup file. Your logbook is still synced; this is an extra copy you keep.'],
   ['✈️','Your airline\'s flight-number prefix','Filed flight plans and Update logbook use the prefix from your own logbook (or set it under More → Filed flight plans), so it isn\'t only WS.'],
-  ['🧰','Problem report','More → About lists recent errors on this device, with a Copy button so you can send them to the Go Fly admin.'],
-  ['🛑','FlightAware can\'t run up a bill','Go Fly now stops at 250 filed-flight-plan lookups a month for each pilot and starts again on the 1st, so your free FlightAware allowance can\'t be passed. More → Filed flight plans shows how many you\'ve used.'],
-  ['🔒','Safer behind the scenes','Your FlightAware and ATIS keys are now stored encrypted, and Go Fly only loads code and data from the services it uses. If a map, radar or traffic view ever looks blank after this update, copy the problem report under More → About and send it to your Go Fly admin.'],
-  ['📱','Your phone\'s voice reads the briefing','The phone voice is now the default: free, and it works offline. Thalia and Orion are still under More → Sound, limited to about two briefings a day for everyone.'],
-  ['📋','Filed flight plans in your briefing','From about 3 hours before departure, each leg shows the filed route, cruise level, speed and en-route time, and checks turbulence and icing reports near your level. Add your own <b>free</b> FlightAware key under More → Filed flight plans (step-by-step help inside).'],
-  ['🌤','Destination weather now and at your ETA','The briefing shows the current weather in plain words and the forecast for your planned arrival time, and reads both aloud. Tap a key item (▾) to see the NOTAMs, TAF, METAR or pilot reports behind it.'],
-  ['⚖️','CARs or CA2 duty limits','The duty calculator has a CARs ⇄ CA2 button: switch to the WestJet/Swoop–ALPA contract planning limits (planning table, overnight duties, rest, split duty).'],
-  ['🗓','Roster in colour, Sunday first','Flying blue, days off green, office red, training and instructing light yellow. After the 1st of the month, sync FLICA and tap Update logbook to log last month with its final times.'],
-  ['👪','Family link calendar','Your family page now has a two-month calendar: flying, away, instructing, office, SIM/GS, on call, days off and leave. No crew, flight numbers or notes.'],
-  ['🗣','A briefing that sounds like a person','The spoken briefing uses airport names, "broken at 800 feet" and fractions. It reads with your phone\'s voice (on Android, pick a better one in Text-to-speech settings); Thalia and Orion are optional natural voices under More → Sound, limited to about two briefings a day.'],
-  ['✈','Cleaner weather','NOTAMs are easy to read, visibility shows as fractions (1/8 SM), and flight categories are simply VFR, MVFR and IFR.'],
-  ['🔗','FLICA backup','If Send to Go Fly loses the link, tap Copy for Go Fly on FLICA, then Paste from FLICA in Go Fly.']]};
+  ['🧰','Problem report','More → About lists recent errors on this device, with a Copy button so you can send them to the Go Fly admin.']]};
 function whatsNewShow(force){
   /* not during the FLICA hand-off, and not in automated test browsers (navigator.webdriver) where it would cover the page */
   if(!force&&(LS.get('whatsNew','')===WHATSNEW.v||/^#flica/.test(location.hash)||navigator.webdriver))return;
@@ -991,7 +1008,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.61';
+const APP_VER='2.62';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1960,7 +1977,7 @@ async function renderDash(){
     nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flapHTML(nx.from)}<span class="flap-sep">✈</span>${flapHTML(nx.to)}${nx.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(nx.fno)}</span>`:''}</div>
       <div class="tm" style="margin-top:8px">${esc(nx.date)} · ${esc(nx.lt?nx.dep.slice(0,2)+':'+nx.dep.slice(2)+' local':nx.dep+'Z')} · ${when}</div>
-      <div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dRoute">Route brief</button><button class="btn sm" data-dst="${esc(nx.from)}">${esc(nx.from)}</button><button class="btn sm" data-dst="${esc(nx.to)}">${esc(nx.to)}</button></div></div>`}
+      <div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dRoute">Route brief</button><button class="btn sm" data-dst="${esc(nx.from)}">${esc(nx.from)}</button><button class="btn sm" data-dst="${esc(nx.to)}">${esc(nx.to)}</button></div>${(()=>{const a=window.flicaAgeDays&&window.flicaAgeDays();return a!=null&&a>=3?`<div class="small" style="margin-top:8px;color:var(--warn)">Last FLICA sync ${Math.floor(a)} days ago: times may have changed. <button class="btn sm" data-flsync>Sync</button></div>`:''})()}</div>`}
   else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
   body.innerHTML=`<div id="dLaunch"></div><div class="card" id="dStnCard" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
     <div class="dash-side">${window.dutyDashHTML?window.dutyDashHTML():''}<div class="card"><h3>Space weather</h3><div id="dSpace" class="small muted">Loading…</div></div>
@@ -2237,6 +2254,57 @@ function sumF(list){const t={total:0,pic:0,sic:0,picus:0,dual:0,night:0,ifr:0,xc
   return t}
 function addMonthsMs(ms,n){const d=new Date(ms);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,dim));return d.getTime()}
 
+/* ---- printable logbook: Transport Canada style pages (day/night × dual/PIC/co-pilot) plus an experience summary.
+   Shown in an overlay; Print uses the browser's print sheet, where "Save as PDF" makes the file. ---- */
+const LGP={range:'all',name:LS.get('printName','')};
+function lgPrintRows(list){const nightOf=f=>Math.min(f.night||0,tTime(f));
+  return list.map(f=>{const tot=tTime(f),nf=tot>0?nightOf(f)/tot:0,sp=v=>[(v||0)*(1-nf),(v||0)*nf],[dp,np]=sp(f.pic),[ds,ns]=sp(f.sic),[dd,nd]=sp(f.dual);
+    const self=f.pic>0;return{f,date:f.date,type:f.type||'',reg:f.reg||'',pic:self?'Self':(f.other||''),cop:self?(f.other||''):(f.sic>0?'Self':''),from:f.from||'',to:f.to||'',
+      v:{dd,dp,ds,nd,np,ns,ia:f.ifrAct||0,ih:f.ifrSim||0,sim:f.sim||0,ap:f.appr||0,td:(f.toDay||0),tn:(f.toNight||0),ld:(f.ldDay||0),ln:(f.ldNight||0),tot},rem:[f.fno,f.remarks].filter(Boolean).join(' · ')}})}
+const LGP_COLS=[['dd','Dual'],['dp','PIC'],['ds','Co-pilot'],['nd','Dual'],['np','PIC'],['ns','Co-pilot'],['ia','Actual'],['ih','Hood'],['sim','Sim'],['ap','App'],['td','T/O D'],['tn','T/O N'],['ld','Ldg D'],['ln','Ldg N'],['tot','Total']];
+const LGP_INT=new Set(['ap','td','tn','ld','ln']);
+function lgPrintHTML(){
+  const all=[...LG.flights].filter(f=>f.date).sort((a,b)=>sortKey(a)<sortKey(b)?-1:sortKey(a)>sortKey(b)?1:0),y=new Date().getUTCFullYear();
+  const lo=LGP.range==='12m'?new Date(addMonthsMs(Date.now(),-12)).toISOString().slice(0,10):/^\d{4}$/.test(LGP.range)?LGP.range+'-01-01':'0000';
+  const hi=/^\d{4}$/.test(LGP.range)?LGP.range+'-12-31':'9999';
+  const before=all.filter(f=>f.date<lo),list=all.filter(f=>f.date>=lo&&f.date<=hi);
+  const zero=()=>Object.fromEntries(LGP_COLS.map(c=>[c[0],0])),add=(t,v)=>{for(const k in t)t[k]+=v[k]||0;return t};
+  const fwd=zero();for(const r of lgPrintRows(before))add(fwd,r.v);
+  for(const b of LG.bf){fwd.tot+=+b.total||0;fwd.dp+=Math.max(0,(+b.pic||0)-(+b.night||0)*((+b.pic||0)/((+b.total)||1)));fwd.np+=(+b.night||0)*((+b.pic||0)/((+b.total)||1));fwd.ds+=Math.max(0,(+b.sic||0)-(+b.night||0)*((+b.sic||0)/((+b.total)||1)));fwd.ns+=(+b.night||0)*((+b.sic||0)/((+b.total)||1));fwd.ia+=+b.ifr||0}
+  const fmt=(k,v)=>LGP_INT.has(k)?(v?String(Math.round(v)):''):(v>0.004?fmtTot(v):'');
+  const rows=lgPrintRows(list),PER=20,pages=[];for(let i=0;i<rows.length;i+=PER)pages.push(rows.slice(i,i+PER));if(!pages.length)pages.push([]);
+  const name=esc(LGP.name||'');let run=add(zero(),fwd);
+  const head=`<thead><tr><th rowspan="2">Date</th><th rowspan="2">Type</th><th rowspan="2">Reg</th><th rowspan="2">Pilot in command</th><th rowspan="2">Co-pilot / crew</th><th rowspan="2">From</th><th rowspan="2">To</th><th colspan="3">Day</th><th colspan="3">Night</th><th colspan="3">Instrument</th><th colspan="5">Approaches · take-offs · landings</th><th rowspan="2">Total</th><th rowspan="2" class="rem">Remarks</th></tr><tr>${LGP_COLS.slice(0,14).map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead>`;
+  const sumRow=(lab,t,cls)=>`<tr class="${cls}"><td colspan="7">${lab}</td>${LGP_COLS.map(c=>`<td>${fmt(c[0],t[c[0]])}</td>`).join('')}<td class="rem"></td></tr>`;
+  const pg=pages.map((p,i)=>{const pt=zero();for(const r of p)add(pt,r.v);const bf=add(zero(),run);run=add(run,pt);
+    return`<section class="lgp-page"><div class="lgp-hd"><b>PILOT LOGBOOK</b><span>${name}</span><span>Page ${i+1} of ${pages.length}</span></div>
+    <table class="lgp">${head}<tbody>${p.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.type)}</td><td>${esc(r.reg)}</td><td>${esc(r.pic)}</td><td>${esc(r.cop)}</td><td>${esc(r.from)}</td><td>${esc(r.to)}</td>${LGP_COLS.map(c=>`<td>${fmt(c[0],r.v[c[0]])}</td>`).join('')}<td class="rem">${esc(r.rem)}</td></tr>`).join('')}${Array.from({length:PER-p.length},()=>`<tr class="blank"><td colspan="${7+LGP_COLS.length+1}">&nbsp;</td></tr>`).join('')}</tbody>
+    <tfoot>${sumRow('Totals this page',pt,'t1')}${sumRow('Brought forward',bf,'t2')}${sumRow('Total to date',run,'t3')}</tfoot></table>
+    <div class="lgp-sig">I certify that the entries on this page are true and correct. Signature ____________________________ Date ______________</div></section>`}).join('');
+  /* experience summary */
+  const T=sumF(all),bft=LG.bf.reduce((t,b)=>{for(const k of['total','pic','sic','night','ifr'])t[k]+=+b[k]||0;return t},{total:0,pic:0,sic:0,night:0,ifr:0});
+  const win=d=>sumF(all.filter(f=>dms(f.date)>=Date.now()-d*864e5));const l90=win(90),l12=win(365);
+  const types={};for(const f of all){const k=f.type||'Unknown';const t=types[k]=types[k]||{tot:0,pic:0,sic:0,n:0,last:''};t.tot+=tTime(f);t.pic+=f.pic||0;t.sic+=f.sic||0;t.n++;if(f.date>t.last)t.last=f.date}
+  const tr=(a,b)=>`<tr><td>${a}</td><td>${b}</td></tr>`;
+  const sum=`<section class="lgp-page lgp-sum"><div class="lgp-hd"><b>FLIGHT EXPERIENCE SUMMARY</b><span>${name}</span><span>As of ${esc(new Date().toISOString().slice(0,10))}</span></div>
+   <div class="lgp-cols"><table class="lgp2"><tr><th colspan="2">Career totals${LG.bf.length?' (incl. prior experience)':''}</th></tr>
+   ${tr('Total flight time',fmtTot(T.total+bft.total))}${tr('Pilot in command',fmtTot(T.pic+bft.pic))}${tr('Co-pilot (SIC)',fmtTot(T.sic+bft.sic))}${tr('Dual',fmtTot(T.dual))}${tr('Night',fmtTot(T.night+bft.night))}${tr('Instrument (actual + hood)',fmtTot(T.ifr+bft.ifr))}${tr('Simulator',fmtTot(T.sim))}${tr('Cross-country',fmtTot(T.xc))}${tr('Instructing',fmtTot(T.instr))}${tr('Approaches',T.appr.toLocaleString('en-CA'))}${tr('Landings (night)',T.ld.toLocaleString('en-CA')+' ('+T.ldN.toLocaleString('en-CA')+')')}${tr('Sectors',T.sectors.toLocaleString('en-CA'))}</table>
+   <table class="lgp2"><tr><th colspan="2">Recent</th></tr>${tr('Last 90 days',fmtTot(l90.total)+' h · '+l90.ld+' landings')}${tr('Last 12 months',fmtTot(l12.total)+' h · PIC '+fmtTot(l12.pic)+' · night '+fmtTot(l12.night))}${tr('First entry',esc(all[0]?all[0].date:'–'))}${tr('Last entry',esc(all.length?all[all.length-1].date:'–'))}</table></div>
+   <table class="lgp2" style="margin-top:6mm"><tr><th>Aircraft type</th><th>Total</th><th>PIC</th><th>Co-pilot</th><th>Flights</th><th>Last flown</th></tr>${Object.entries(types).sort((a,b)=>b[1].tot-a[1].tot).map(([k,t])=>`<tr><td>${esc(k)}</td><td>${fmtTot(t.tot)}</td><td>${fmtTot(t.pic)}</td><td>${fmtTot(t.sic)}</td><td>${t.n.toLocaleString('en-CA')}</td><td>${esc(t.last)}</td></tr>`).join('')}</table>
+   <div class="lgp-sig" style="margin-top:10mm">I certify that this summary is a true record of my flight experience. Signature ____________________________ Date ______________</div>
+   <div class="lgp-note">Printed from Go Fly. Times in ${LG.set.basis==='air'?'flight (air) time':'block time'}${LG.set.fmt==='hm'?', hours:minutes':', hours and tenths'}; day/night split of PIC, co-pilot and dual time is in proportion to each flight's night time.</div></section>`;
+  return{html:sum+pg,n:list.length,pages:pages.length,years:[...new Set(all.map(f=>f.date.slice(0,4)))].sort().reverse()}}
+function lgPrintOpen(){
+  let o=$('#lgPrintView');if(!o){o=document.createElement('div');o.id='lgPrintView';document.body.appendChild(o)}
+  const r=lgPrintHTML();
+  o.innerHTML=`<div class="lgp-bar"><b>Printable logbook</b><select id="lgpRange"><option value="all">All flights</option><option value="12m">Last 12 months</option>${r.years.map(y=>`<option value="${y}">${y}</option>`).join('')}</select><input id="lgpName" placeholder="Your name for the page header" value="${esc(LGP.name)}"><span class="small">${r.n.toLocaleString('en-CA')} flights · ${r.pages+1} pages</span><button class="btn pri" id="lgpGo">Print or save as PDF</button><button class="btn" id="lgpX">Close</button></div><div class="lgp-doc">${r.html}</div>`;
+  $('#lgpRange').value=LGP.range;
+  $('#lgpRange').onchange=e=>{LGP.range=e.target.value;lgPrintOpen()};
+  $('#lgpName').onchange=e=>{LGP.name=e.target.value.trim().slice(0,60);LS.set('printName',LGP.name);lgPrintOpen()};
+  $('#lgpGo').onclick=()=>{document.body.classList.add('lgp-printing');setTimeout(()=>{try{window.print()}finally{setTimeout(()=>document.body.classList.remove('lgp-printing'),500)}},50)};
+  $('#lgpX').onclick=()=>{o.remove();document.body.classList.remove('lgp-printing')};
+}
+window.lgPrintHTML=lgPrintHTML;
 /* ---- UI: shell ---- */
 const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['fun','Fun stats'],['map','Map'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
 window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
@@ -2868,7 +2936,7 @@ function lgData(){
   $('#lgView').innerHTML=`<div id="lgImp"></div>
   <div class="card"><h3>Back up</h3>
     <p class="small muted" style="margin-top:0">Your logbook${LG.flights.length?` (${LG.flights.length.toLocaleString('en-CA')} flights)`:''} is kept on this device and synced to your Go Fly account when you're signed in. Keep your own backup file in Files, Drive or email too; Go Fly reminds you on the Dashboard once a month.</p>
-    <div class="btnrow"><button class="btn pri" id="lgBak">Download backup (.json)</button><button class="btn" id="lgExp">Export CSV</button></div>
+    <div class="btnrow"><button class="btn pri" id="lgBak">Download backup (.json)</button><button class="btn" id="lgExp">Export CSV</button><button class="btn" id="lgPrint">Printable logbook (PDF)</button></div>
     <div class="small muted" style="margin-top:6px" id="lgLastBak">Last backup: ${LS.get('logbak','')?esc(LS.get('logbak','')):'never'}</div></div>
   <div class="card"><h3>Import</h3>
     <p class="small muted" style="margin-top:0">CSV from another logbook (columns are matched by name: Date, From, To, Block Time, PIC, SIC, Night, Day Ldg…), or a Go Fly .json backup to restore. Duplicates are skipped.</p>
@@ -2895,6 +2963,7 @@ function lgData(){
   $('#lgFmt').value=set.fmt;$('#lgBasis').value=set.basis;
   $('#lgFmt').onchange=e=>{set.fmt=e.target.value;lgPersist()};$('#lgBasis').onchange=e=>{set.basis=e.target.value;lgPersist()};
   $('#lgBak').onclick=()=>{const st=lgBackupNow();$('#lgLastBak').textContent='Last backup: '+st};
+  $('#lgPrint').onclick=()=>lgPrintOpen();
   $('#lgExp').onclick=()=>{if(!LG.flights.length){toast('No flights to export');return}dl(`gofly-logbook-${stamp()}.csv`,lgCSV(),'text/csv')};
   $('#apAdd').onclick=()=>{const id=$('#ap_id').value.trim().toUpperCase(),la=parseFloat($('#ap_lat').value),lo=parseFloat($('#ap_lon').value);
     if(!/^[A-Z0-9]{3,4}$/.test(id)||!(Math.abs(la)<=90&&Math.abs(lo)<=180)){toast('Enter an airport code and decimal lat/lon');return}const u=lgApUser();u[id]=[la,lo];LS.set('logap',u);toast('Added '+id);lgData()};
@@ -2955,7 +3024,7 @@ function schRender(){
   if(SCH.view==='roster'){rosterRender(v,seg);return}
   if(SCH.view==='brief'){v.innerHTML=seg;briefRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
-  let h=seg+flicaPendingHTML();
+  let h=seg+flicaPendingHTML()+flicaStaleHTML();
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
   h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
   if(SCH.flica)h+=flicaWizardHTML();
@@ -3064,6 +3133,7 @@ function briefSpeech(B){
   S.push(it.length?`There ${it.length>1?'are':'is'} ${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
   for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing at ${lhm(l.off,tzA)} local${l.on?', '+sayDur((l.on-l.off)/60000)+' in the air':''}.`);
     if(l.fp&&l.fp.found&&l.fp.altFt)S.push(`Filed at ${l.fp.altFt>=18000?'flight level '+Math.round(l.fp.altFt/100):l.fp.altFt.toLocaleString('en-CA')+' feet'}${l.fp.speedKt?', '+l.fp.speedKt+' knots':''}${l.fp.eteMin?', '+sayDur(l.fp.eteMin)+' en route':''}.`);
+    {const I=inboundInfo(l);if(I&&I.inMs&&!I.b.inActual&&!I.b.cancelled)S.push(`Your aircraft is coming from ${apSay(B,I.b.from)}, due in at ${lhm(I.inMs,APTZ[x.from]||tz)} local${I.b.arrDelayMin>=5?', '+I.b.arrDelayMin+' minutes late':''}${I.turn!=null&&I.turn>=0?', a '+sayDur(I.turn)+' turn':''}.`)}
     for(const[a,lab]of[[x.from,'Departure'],[x.to,'Arrival']]){const m=B.met[a];if(m)S.push(`${lab==='Departure'?'At':'In'} ${apSay(B,a)} right now: ${sayWind(m)}${visFmt(m.visib)!=null?'visibility '+visFmt(m.visib)+' miles, ':''}${(cloudStr(m.clouds)||'').replace(/^Clear$/i,'')||'clear skies'}${m.temp!=null?', temperature '+m.temp:''}.`)}
     if(l.on){const tzB=APTZ[x.to]||tz,fa=tafAt(B.taf[x.to],l.on);
       if(fa&&fa.base)S.push(`Forecast for your arrival in ${apSay(B,x.to)} at ${lhm(l.on,tzB)} local: ${tafSay(fa.base)}${fa.temp.map(f=>`, ${/^PROB/.test(f.fcstChange||'')?'with a '+String(f.fcstChange).replace(/\D/g,'')+' percent chance of':'with at times'} ${tafSay(f)}`).join('')}.`);
@@ -3143,6 +3213,15 @@ async function fpLoad(legs){if(!APP_RELAY||FP.off)return;const now=Date.now();
       if(r.status===429&&j.limit){l.fp={capped:j.error};return}
       if(r.ok&&j.found)l.fp=j;else if(r.ok)l.fp={none:true}}catch(e){}}))}
 /* a pilot report within 4,000 ft of the filed cruise level */
+/* the aircraft's inbound flight from the filed-flight-plan lookup: where it's coming from, when it gets in, the turn left */
+function inboundInfo(l){const b=l.fp&&l.fp.inbound;if(!b||(b.to&&b.to!==l.x.from))return null;
+  const inMs=Date.parse(b.in||b.on||'')||null,turn=inMs?Math.round((l.off-inMs)/60000):null;
+  const state=b.cancelled?'cancelled':b.diverted?'diverted':b.inActual?'arrived':b.onActual?'landed':b.offActual?'airborne':'not yet departed';
+  return{b,inMs,turn,state}}
+function inboundHTML(l){const I=inboundInfo(l);if(!I)return'';const{b,inMs,turn,state}=I,tzA=APTZ[l.x.from]||DSET.homeTz;
+  const col=b.cancelled||b.diverted||(turn!=null&&turn<0)?'var(--IFR)':(turn!=null&&turn<30)||(b.arrDelayMin>=15)?'var(--warn)':'inherit';
+  return`<div style="margin-top:10px"><b class="small">Your aircraft</b> <span class="small muted">FlightAware</span>
+    <div class="small" style="color:${col}">${esc(b.ident||'Inbound')} from ${esc(b.from||'?')} · ${esc(state)}${inMs?` · ${b.inActual?'in':'due in'} ${esc(lhm(inMs,tzA))} local (${esc(zhm(inMs))})`:''}${b.arrDelayMin>=5?` · ${b.arrDelayMin} min late`:''}${turn!=null&&!b.inActual?` · ${turn<0?'arrives after your departure':fHM(turn)+' turn'}`:''}${b.progress!=null&&state==='airborne'?` · ${b.progress}% of the way`:''}</div></div>`}
 const fpNear=(l,list)=>l.fp&&l.fp.altFt?list.filter(z=>z.p.fltLvl!=null&&Math.abs(+z.p.fltLvl*100-l.fp.altFt)<=4000):[];
 const fpAlt=ft=>ft>=18000?'FL'+String(Math.round(ft/100)).padStart(3,'0'):ft.toLocaleString('en-CA')+' ft';
 async function briefBuild(g){
@@ -3223,6 +3302,12 @@ function briefItems(B){
     if(t.length)add(t.some(z=>z.v>=3)?'bad':'warn',`${t.some(z=>z.v>=3)?'Severe':'Moderate'} turbulence reported near your filed ${fpAlt(l.fp.altFt)} on ${l.x.from}–${l.x.to}.`);
     if(ic2.length)add(ic2.some(z=>z.v>=3)?'bad':'warn',`${ic2.some(z=>z.v>=3)?'Severe':'Moderate'} icing reported near your filed ${fpAlt(l.fp.altFt)} on ${l.x.from}–${l.x.to}.`);
     if(l.fp.dest&&l.fp.dest!==l.x.to)add('warn',`The filed flight plan for ${l.x.fno} goes to ${l.fp.dest}, not ${l.x.to}.`)}
+  for(const l of B.legs){const I=inboundInfo(l);if(!I||I.b.inActual)continue;const b=I.b,id=b.ident||'The inbound flight';
+    if(b.cancelled)add('bad',`${id} from ${b.from}, your aircraft for ${l.x.fno||l.x.from+'–'+l.x.to}, is cancelled.`);
+    else if(b.diverted)add('bad',`${id} from ${b.from}, your aircraft for ${l.x.fno||l.x.from+'–'+l.x.to}, has diverted.`);
+    else if(I.turn!=null&&I.turn<0)add('bad',`Your aircraft (${id} from ${b.from}) is due in ${fHM(-I.turn)} after your ${l.x.fno||''} departure time.`);
+    else if(I.turn!=null&&I.turn<30)add('warn',`Tight turn: your aircraft (${id} from ${b.from}) is due in ${I.turn} min before your ${l.x.fno||''} departure.`);
+    else if(b.arrDelayMin>=15)add('warn',`Your aircraft (${id} from ${b.from}) is running ${b.arrDelayMin} min late.`)}
   return items.sort((a,b)=>(a.lvl==='bad'?0:1)-(b.lvl==='bad'?0:1))}
 function briefHTML(B){
   const{d,r,legs,met,taf,nts}=B,tz=DSET.homeTz,items=briefItems(B),now=Date.now();
@@ -3254,7 +3339,7 @@ function briefHTML(B){
       <div class="small tm" style="margin-top:4px">${lhm(l.off,tzA)} ${tzAbbr(tzA,l.off)} → ${l.on?lhm(l.on,tzB)+' '+tzAbbr(tzB,l.on):'?'} · ${zhm(l.off)}–${l.on?zhm(l.on):'?'}${l.on?' · '+fHM((l.on-l.off)/60000):''}${l.nm?' · '+l.nm+' NM':''}</div>
       ${l.fp&&l.fp.found?`<div style="margin-top:10px"><b class="small">Filed flight plan</b> <span class="small muted">FlightAware</span>
         <div class="small">${l.fp.altFt?`<b>${esc(fpAlt(l.fp.altFt))}</b>`:''}${l.fp.speedKt?` · ${l.fp.speedKt} kt`:''}${l.fp.eteMin?` · ETE ${fHM(l.fp.eteMin)}`:''}${l.fp.distNm?` · ${l.fp.distNm} NM`:''}${l.fp.type?` · ${esc(l.fp.type)}`:''}${l.fp.reg?` · ${esc(l.fp.reg)}`:''}${l.fp.dest&&l.fp.dest!==x.to?` · <span style="color:var(--warn)">filed to ${esc(l.fp.dest)}</span>`:''}</div>
-        ${l.fp.route?`<div class="mono small" style="overflow-wrap:anywhere;margin-top:2px">${esc(l.fp.route)}</div>`:''}</div>`:l.fp&&l.fp.later?'<div class="small muted" style="margin-top:8px">Filed flight plan: shows up here from 3 h before departure.</div>':l.fp&&l.fp.none?'<div class="small muted" style="margin-top:8px">No filed flight plan found on FlightAware yet.</div>':l.fp&&l.fp.nokey?'<div class="small" style="margin-top:8px">Filed flight plan: add your own <b>free</b> FlightAware key to see the filed route and cruise level here. <button class="btn sm" data-fahelp="1">How to get it (free)</button></div>':l.fp&&l.fp.capped?`<div class="small muted" style="margin-top:8px">Filed flight plan: ${esc(l.fp.capped)}</div>`:l.fp&&l.fp.badKey?'<div class="small" style="margin-top:8px;color:var(--warn)">FlightAware refused your key. Check it in More → Filed flight plans. <button class="btn sm" data-fahelp="1">Help</button></div>':''}
+        ${l.fp.route?`<div class="mono small" style="overflow-wrap:anywhere;margin-top:2px">${esc(l.fp.route)}</div>`:''}</div>${inboundHTML(l)}`:l.fp&&l.fp.later?'<div class="small muted" style="margin-top:8px">Filed flight plan: shows up here from 3 h before departure.</div>':l.fp&&l.fp.none?'<div class="small muted" style="margin-top:8px">No filed flight plan found on FlightAware yet.</div>':l.fp&&l.fp.nokey?'<div class="small" style="margin-top:8px">Filed flight plan: add your own <b>free</b> FlightAware key to see the filed route and cruise level here. <button class="btn sm" data-fahelp="1">How to get it (free)</button></div>':l.fp&&l.fp.capped?`<div class="small muted" style="margin-top:8px">Filed flight plan: ${esc(l.fp.capped)}</div>`:l.fp&&l.fp.badKey?'<div class="small" style="margin-top:8px;color:var(--warn)">FlightAware refused your key. Check it in More → Filed flight plans. <button class="btn sm" data-fahelp="1">Help</button></div>':''}
       <div style="margin-top:10px"><b class="small">En route</b>
         <div class="small">${l.pireps==null?'<span class="muted">PIREPs unavailable.</span>':`Turbulence: ${tb.length?[...new Set(tb.map(z=>`${['','LGT','MOD','SEV','EXTM'][z.v]}${z.p.fltLvl!=null?' FL'+z.p.fltLvl:''}`))].slice(0,6).join(', '):'none reported'} · Icing: ${ic.length?[...new Set(ic.map(z=>`${['','LGT','MOD','SEV'][z.v]}${z.p.fltLvl!=null?' FL'+z.p.fltLvl:''}`))].slice(0,6).join(', '):'none reported'} <span class="muted">(${l.pireps.length} PIREPs, 3 h)</span>`}</div>
         ${l.fp&&l.fp.altFt&&l.pireps?(()=>{const t=fpNear(l,tb),i=fpNear(l,ic);return`<div class="small" style="margin-top:2px">At your filed ${esc(fpAlt(l.fp.altFt))} (±4,000 ft): ${t.length||i.length?[t.length?`turbulence ${[...new Set(t.map(z=>['','LGT','MOD','SEV','EXTM'][z.v]))].join('/')}`:'',i.length?`icing ${[...new Set(i.map(z=>['','LGT','MOD','SEV'][z.v]))].join('/')}`:''].filter(Boolean).join(', '):'no turbulence or icing reported'}.</div>`})():''}
@@ -3513,7 +3598,7 @@ function rosterRender(v,seg){
   const lays=Object.values(cell).filter(c=>c.lay).length,dhs=legsM.filter(x=>x.dh).length;
   const FM=LS.get('flicaMonths',{}),missing=!FM[m]&&m>=today.slice(0,7);
   if(!SCH.rsel||SCH.rsel.slice(0,7)!==m)SCH.rsel=today.slice(0,7)===m?today:(Object.keys(cell).find(d=>cell[d].legs.length||cell[d].evs.length)||first);
-  let h=seg+flicaPendingHTML();
+  let h=seg+flicaPendingHTML()+flicaStaleHTML();
   if(SCH.flica)h+=flicaWizardHTML();
   h+=`<div class="card"><div class="rmon"><button class="btn sm" id="rPrev" aria-label="Previous month">‹</button><h3>${esc(monName(m))}</h3><button class="btn sm" id="rNext" aria-label="Next month">›</button></div>`;
   if(missing)h+=`<div class="row small" style="gap:8px;padding:8px 10px;margin-bottom:10px;border:1px dashed var(--line-strong);border-radius:var(--r-sm)"><span style="flex:1">${esc(monName(m))} isn't in Go Fly yet.</span><button class="btn sm pri" id="rGet">Get from FLICA</button></div>`;
@@ -3702,6 +3787,7 @@ function dutyRender(v){
     <div><label>Home base</label><input id="ds_ap" value="${esc(DSET.homeAp)}" autocapitalize="characters"></div><div><label>Home time zone</label><select id="ds_tz">${DUTY_TZ.map(([z,n])=>`<option value="${z}" ${tz0===z?'selected':''}>${n}</option>`).join('')}</select></div>
     <div><label>Report before 1st departure (min)</label><input id="ds_rep" inputmode="numeric" value="${DSET.reportMin}"></div><div><label>Release after last on-block (min)</label><input id="ds_rel" inputmode="numeric" value="${DSET.releaseMin}"></div></div></details></div>`;
   h+=`<div class="small muted" style="margin:0 4px 40px">Planning aid based on CARs Part VII Division III (airline operations)${DSET.rules==='ca2'?', with the WestJet/Swoop–ALPA CA2 (2023–2026) planning limits from your own comparison of Sections 8 and 10 laid on top: check the contract and the CARs before relying on a number':''}. Your operator's approved limits and the CARs govern. Rolling flight-time and hours-of-work limits aren't tracked here.</div>`;
+  try{const rh=rollingHTML();h=h.replace(/(<div class="small muted" style="margin:0 4px 40px">)/,rh+'$1')}catch(e){window.errNote&&window.errNote('rolling limits: '+e.message,'duty')}
   v.insertAdjacentHTML('beforeend',h);dutyWire()}
 function dutyResultHTML(d,r){
   const tz0=DSET.homeTz;
@@ -3754,8 +3840,39 @@ setInterval(()=>{$$('[data-dutycd]').forEach(e=>{const t=+e.dataset.dutycd;e.tex
 window.dutyDashHTML=()=>{const c=dutyCurrent();if(!c)return'';const{d,r}=c,now=Date.now(),tz=DSET.homeTz,on=now>=d.report;
   const rem=(r.limitEnd-now)/60000;
   return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)}${DSET.rules==='ca2'?' (CA2)':''} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm pri" id="dBrief">Flight briefing</button><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
-window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm,DSET};
-window.briefTest={tafAt,tafLine,tafSay,saySpeak,sayDur,briefItems};
+/* rolling CARs limits: flight time §700.27 (112 h / 28 d, 300 h / 90 d, 1,000 h / 365 d, all flying counts, so the whole logbook)
+   and hours of work §700.29 (60 h / 7 d, or 70 h with 120 h off incl. 5 local nights in 504 h; 192 h / 28 d; 2,200 h / 365 d) from the schedule.
+   Days are calendar days in the home time zone; flown time comes from the logbook, flights after the last logged day from the schedule. */
+const ROLL_FT=[[28,112],[90,300],[365,1000]],ROLL_WK=[[7,60],[28,192],[365,2200]];
+function rollingLimits(nowMs){
+  const now=nowMs||Date.now(),tz=DSET.homeTz,dayOf=ms=>ldate(ms,tz),today=dayOf(now);
+  const addDays=(d,n)=>new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))+n*864e5).toISOString().slice(0,10);
+  const ft={},wk={};let lastLog='',firstSch='',lastSch=today;
+  const flights=(typeof LG!=='undefined'&&LG.flights)||[];
+  for(const f of flights){if(!f.date)continue;const h=f.block!=null?+f.block:(f.out&&f.in?minsBetween(f.out,f.in)/60:0);if(!(h>0))continue;ft[f.date]=(ft[f.date]||0)+h;if(f.date>lastLog)lastLog=f.date}
+  let schFt=0;
+  for(const g of dutyGroups()){const d=dutyFromGroup(g),last=g[g.length-1],rel=(last.on||last.off)+DSET.releaseMin*60000,rd=dayOf(d.report);
+    wk[rd]=(wk[rd]||0)+(rel-d.report)/3600e3;if(!firstSch||rd<firstSch)firstSch=rd;if(rd>lastSch)lastSch=rd;
+    for(const l of g){if(l.x.dh||!l.on)continue;const dd=dayOf(l.off);if(lastLog&&dd<=lastLog)continue;ft[dd]=(ft[dd]||0)+(l.on-l.off)/3600e3;schFt++}}
+  for(const x of SCH.items){if(x.from&&x.to||x.allDay||!x.dep||!x.arr)continue;const k=typeof evKind==='function'?evKind(x):'oth';if(k==='off'||k==='vac')continue;
+    const st=schStart(x),m=minsBetween(x.dep,x.arr);if(!m)continue;const dd=dayOf(st);wk[dd]=(wk[dd]||0)+m/60;if(!firstSch||dd<firstSch)firstSch=dd;if(dd>lastSch)lastSch=dd}
+  const end=lastSch>addDays(today,60)?addDays(today,60):lastSch;
+  const sumTo=(map,e,n)=>{let t=0;for(let i=0;i<n;i++)t+=map[addDays(e,-i)]||0;return t};
+  const row=(map,n,max,partialFrom)=>{const cur=sumTo(map,today,n);let peak=cur,peakDay=today;for(let e=addDays(today,1);e<=end;e=addDays(e,1)){const v=sumTo(map,e,n);if(v>peak){peak=v;peakDay=e}}
+    return{n,max,cur,peak,peakDay,partial:!!(partialFrom&&addDays(today,1-n)<partialFrom)}};
+  return{today,lastLog,schFt,firstSch,end,ft:ROLL_FT.map(([n,m])=>row(ft,n,m)),wk:ROLL_WK.map(([n,m])=>row(wk,n,m,firstSch||today))}}
+function rollingHTML(){const R=rollingLimits(),hm=h=>fHM(h*60);
+  const cell=(v,max)=>{const p=v/max,c=p>=1?'var(--IFR)':p>=.9?'var(--warn)':'inherit';return`<b style="color:${c}">${hm(v)}</b>`};
+  const tr=(lab,x)=>`<tr><td>${lab}</td><td>${cell(x.cur,x.max)}${x.partial?' <span class="muted small" title="Your schedule doesn\'t go back that far">*</span>':''}</td><td>${x.peakDay>R.today?cell(x.peak,x.max)+` <span class="muted small">${esc(fmtD(x.peakDay))}</span>`:'<span class="muted">–</span>'}</td><td>${x.max.toLocaleString('en-CA')} h</td></tr>`;
+  return`<div class="card" id="rollCard"><h3>Rolling limits · CARs</h3>
+  <table><tr><th></th><th>Now</th><th>Peak with your schedule</th><th>Limit</th></tr>
+  <tr><td colspan="4" class="small muted" style="padding-top:6px"><b>Flight time</b> (§700.27) · your whole logbook${R.schFt?`, plus ${R.schFt} scheduled leg${R.schFt>1?'s':''} after ${R.lastLog?esc(fmtD(R.lastLog)):'today'}`:''}</td></tr>
+  ${R.ft.map(x=>tr(x.n+' days',x)).join('')}
+  <tr><td colspan="4" class="small muted" style="padding-top:8px"><b>Hours of work</b> (§700.29) · duties and timed work days in your schedule</td></tr>
+  ${R.wk.map(x=>tr(x.n+' days',x)).join('')}</table>
+  <div class="small muted" style="margin-top:6px">Rolling calendar days in your home time zone, today included. Duty = report to ${DSET.releaseMin} min after the last on-block, as in the calculator's Settings. The 7-day work limit is 70 h instead of 60 h when your operator gives 120 consecutive hours off, including 5 local nights, in any 504 hours. ${R.wk.some(x=>x.partial)?'* Your schedule only goes back to '+esc(fmtD(R.firstSch||R.today))+', so earlier work isn\'t counted. ':''}Planning aid only: check against your company records and the regulation.</div></div>`}
+window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm,DSET,rollingLimits};
+window.briefTest={tafAt,tafLine,tafSay,saySpeak,sayDur,briefItems,inboundInfo};
 window.openDuty=()=>{SCH.view='duty';showSection('sched')};
 /* =====================================================================
    CHECKS - licence, medical and training expiries (synced; push reminders)
@@ -4236,6 +4353,7 @@ async function flicaReceive(p){
   const seenK=new Set(),uniq=items.filter(x=>{const k=[x.date,x.from,x.to,x.dep,x.title].join('|');if(seenK.has(k))return false;seenK.add(k);return true});
   const FM=LS.get('flicaMonths',{}),months=[...new Set(uniq.map(x=>x.date.slice(0,7)))].sort();
   SCH.pending={items:uniq,months:months.map(m=>({m,have:!!FM[m],pick:!FM[m],legs:uniq.filter(x=>x.date.startsWith(m)&&x.from).length,n:uniq.filter(x=>x.date.startsWith(m)).length})),fromText,notes,raw:p};
+  for(const x of SCH.pending.months)if(x.have){const nw=uniq.filter(y=>y.date.startsWith(x.m)),lo=nw.map(y=>y.date).sort()[0],hi=nw.map(y=>y.date).sort().pop();x.diff=flicaDiff(SCH.items.filter(y=>y.src==='flica'&&y.date>=lo&&y.date<=hi),nw)}
   /* months that now come with legs and crew are ticked even if Go Fly already has them, so the better copy replaces the old one */
   if(det.length){const dm=new Set(det.map(x=>x.date.slice(0,7)));SCH.pending.months.forEach(x=>{if(dm.has(x.m))x.pick=true})}
   if(SCH.pending.months.length&&!SCH.pending.months.some(x=>x.pick))SCH.pending.months.forEach(x=>x.pick=true);
@@ -4247,7 +4365,7 @@ function flicaPendingHTML(){
   if(!P.items.length)return`<div class="card err"><h3>Nothing to import from FLICA</h3><p class="small" style="margin-top:0">The bookmark ran, but didn't find your schedule. On FLICA, open <b>Schedules</b> and the month you want (or <b>Tools → FLICA Calendar</b>), then tap the bookmark again from that page.</p>${P.notes.length?`<div class="small muted">${P.notes.map(esc).join('<br>')}</div>`:''}<div class="btnrow" style="margin-top:8px"><button class="btn sm" id="flSnap">Save details for troubleshooting</button><button class="btn sm" id="flDismiss">Dismiss</button></div><div class="small muted" style="margin-top:6px">The saved file lists the FLICA addresses the bookmark tried (tokens removed), the layout of FLICA's export and schedule pages (form field names and lengths, never their values) and the pages' text with crew names and employee numbers masked. It has no password, cookies or login tokens, but it does show your trips, dates and times. Send it to whoever maintains Go Fly to tune the bookmark.</div></div>`;
   return`<div class="card" style="border-color:var(--acc)"><h3>Import from FLICA</h3>
     ${P.fromText?'<div class="small" style="color:var(--warn);margin-bottom:6px">Read from FLICA\'s page text rather than an export file. Check the legs before relying on them.</div>':''}
-    ${P.months.map((x,i)=>`<label class="row" style="padding:6px 0;border-top:1px solid var(--line);gap:8px"><input type="checkbox" data-flm="${i}" ${x.pick?'checked':''} style="width:auto"><b style="min-width:92px">${esc(monName(x.m))}</b><span class="small muted">${x.legs} legs · ${x.n-x.legs} other</span><span class="small" style="margin-left:auto;color:${x.have?'var(--mut)':'var(--VFR)'}">${x.have?'update':'new'}</span></label>`).join('')}
+    ${P.months.map((x,i)=>`<label class="row" style="padding:6px 0;border-top:1px solid var(--line);gap:8px"><input type="checkbox" data-flm="${i}" ${x.pick?'checked':''} style="width:auto"><b style="min-width:92px">${esc(monName(x.m))}</b><span class="small muted">${x.legs} legs · ${x.n-x.legs} other</span><span class="small" style="margin-left:auto;color:${x.have?'var(--mut)':'var(--VFR)'}">${x.have?'update':'new'}</span></label>${x.have&&x.diff?flicaDiffHTML(x.diff):''}`).join('')}
     ${P.notes.length?`<div class="small muted" style="margin-top:6px">${P.notes.map(esc).join('<br>')}</div>`:''}
     <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="flDo">Import</button><button class="btn" id="flDismiss">Cancel</button></div>
     <div class="small muted" style="margin-top:6px">Importing a month replaces that month's earlier FLICA entries and keeps anything you added by hand.</div></div>`;
@@ -4259,9 +4377,36 @@ function flicaPendingWire(){
   if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');const R=flicaRedact,rt=x=>Array.isArray(x)?x.map(o=>o&&typeof o==='object'?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==='string'?R(v):v])):R(o)):[];
     a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:rt(P.raw.tried),diag:rt(P.raw.diag),texts:rt(P.raw.texts),files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
-    let n=0;for(const m of pick){const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
-    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs`)};
+    let n=0,ch=0;for(const m of pick){const pm=P.months.find(x=>x.m===m);if(pm&&pm.diff)ch+=pm.diff.n;const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
+    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs${ch?` · ${ch} change${ch>1?'s':''}`:''}`)};
 }
+/* what changed since the last FLICA import of a month: legs matched on date + flight-number digits + airports, other entries on date + title */
+function flicaKey(x){return x.from&&x.to?[x.date,String(x.fno||'').replace(/\D/g,''),x.from,x.to].join('|'):[x.date,String(x.title||'').trim().toUpperCase()].join('|')}
+function flicaDiff(oldI,newI){
+  const om=new Map(),nm=new Map();for(const x of oldI)om.set(flicaKey(x),x);for(const x of newI)nm.set(flicaKey(x),x);
+  const added=[],removed=[],changed=[];
+  for(const [k,x] of nm){const o=om.get(k);if(!o){added.push(x);continue}
+    const what=[];if((o.dep||'')!==(x.dep||'')||(o.arr||'')!==(x.arr||''))what.push('times');if(!!o.dh!==!!x.dh)what.push(x.dh?'now a deadhead':'no longer a deadhead');
+    const oc=(o.crew||[]).join('|'),nc=(x.crew||[]).join('|');if(oc&&nc&&oc!==nc)what.push('crew');
+    if(what.length)changed.push({o,x,what})}
+  for(const [k,x] of om)if(!nm.has(k))removed.push(x);
+  const byDate=(a,b)=>(a.date+(a.dep||'')).localeCompare(b.date+(b.dep||''));
+  added.sort(byDate);removed.sort(byDate);changed.sort((a,b)=>byDate(a.x,b.x));
+  return{added,removed,changed,n:added.length+removed.length+changed.length}}
+function flicaLabel(x){const t=x.dep?(x.lt?hm2(x.dep):x.dep+'Z')+(x.arr?'–'+(x.lt?hm2(x.arr):x.arr+'Z'):''):'';
+  return esc(fmtD(x.date))+' · '+(x.from&&x.to?esc([x.fno,x.from+'–'+x.to].filter(Boolean).join(' '))+(x.dh?' (DH)':''):esc(x.title||'Entry'))+(t?' · '+esc(t):'')}
+function flicaDiffHTML(d){
+  if(!d.n)return'<div class="small muted" style="padding:2px 0 6px 28px">No changes since your last import.</div>';
+  const li=(c,txt)=>`<div class="small" style="padding:2px 0;color:${c}">${txt}</div>`;
+  return`<div style="padding:2px 0 8px 28px">${d.added.map(x=>li('var(--VFR)','+ '+flicaLabel(x))).join('')}${d.removed.map(x=>li('var(--IFR)','− '+flicaLabel(x))).join('')}${d.changed.map(c=>li('var(--warn)','~ '+flicaLabel(c.x)+' <span class="muted">('+esc(c.what.join(', '))+(c.what.includes('times')&&c.o.dep?', was '+esc(c.o.lt?hm2(c.o.dep):c.o.dep+'Z'):'')+')</span>')).join('')}</div>`}
+window.flicaDiff=flicaDiff;window.flicaTest={receive:p=>flicaReceive(p)};
+/* how long since FLICA was last synced, for the stale-schedule reminder */
+function flicaAgeDays(){const FM=LS.get('flicaMonths',{});let last='';for(const k in FM){const a=String(FM[k]&&FM[k].at||'');if(a>last)last=a}
+  if(!last)return null;const t=Date.parse(last.replace(' ','T'));return isFinite(t)?(Date.now()-t)/864e5:null}
+function flicaStaleHTML(){const a=flicaAgeDays();if(a==null||a<3||SCH.pending)return'';const d=Math.floor(a);
+  return`<div class="card" id="flStale" style="border-color:var(--warn)"><div class="row" style="gap:10px;align-items:center"><div style="flex:1"><b>Last FLICA sync ${d} days ago</b><div class="small muted">Sync again to catch schedule changes. Go Fly shows you what changed before anything is saved.</div></div><button class="btn sm" data-flsync>FLICA sync</button></div></div>`}
+window.flicaAgeDays=flicaAgeDays;
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-flsync]');if(!b)return;SCH.flica=true;if(SCH.view!=='roster')SCH.view='board';showSection('sched');schRender();setTimeout(()=>{const w=document.querySelector('#schView .card[style*="acc"]')||document.getElementById('schView');w&&w.scrollIntoView({behavior:'smooth',block:'start'})},60)});
 /* receive from the bookmark: small schedules come in the link itself, big ones by message after Go Fly says it's ready */
 /* receive from the bookmark, only by postMessage from the FLICA tab that opened Go Fly (origin *.flica.net, source = opener).
    Old bookmarks sent small schedules in the link itself (#flicadata=); any website could make such a link, so it is ignored now. */

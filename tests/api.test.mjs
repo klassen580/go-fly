@@ -259,6 +259,32 @@ test('tts: a used-up Workers AI allowance says so', async () => {
 });
 
 /* ---------- filed flight plan (FlightAware AeroAPI) ---------- */
+test('fplan: also looks up the inbound aircraft, counted as a second lookup, and skips it at the cap', async () => {
+  const real = globalThis.fetch; const urls = [];
+  globalThis.fetch = async (u, o) => {
+    if (String(u) === `${ISS}/cdn-cgi/access/certs`) return real(u, o);
+    urls.push(String(u));
+    if (/\/flights\/WJA130-1765000000-schedule-0001$/.test(String(u))) return new Response(JSON.stringify({ flights: [
+      { ident: 'WJA130', ident_iata: 'WS130', origin: { code_icao: 'CYVR' }, destination: { code_icao: 'CYYC' }, status: 'En Route / Delayed', actual_off: '2026-12-10T12:10:00Z',
+        estimated_on: '2026-12-10T13:35:00Z', estimated_in: '2026-12-10T13:42:00Z', scheduled_in: '2026-12-10T13:20:00Z', progress_percent: 61, arrival_delay: 1320 }] }));
+    return new Response(JSON.stringify({ flights: [{ ident: 'WJA131', origin: { code_icao: 'CYYC' }, destination: { code_icao: 'CYVR' }, scheduled_out: '2026-12-10T15:00:00Z',
+      departure_delay: 900, filed_altitude: 360, inbound_fa_flight_id: 'WJA130-1765000000-schedule-0001' }] }));
+  };
+  try {
+    const off = Date.parse('2026-12-10T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key' });
+    const r = await call(`fplan?fno=WS131&dep=CYYC&off=${off}`, { token: await sign(claims()), env });
+    assert.equal(r.status, 200); assert.equal(urls.length, 2);
+    assert.equal(r.json.depDelayMin, 15);
+    assert.deepEqual([r.json.inbound.ident, r.json.inbound.from, r.json.inbound.progress, r.json.inbound.arrDelayMin, r.json.inbound.offActual, r.json.inbound.onActual], ['WS130', 'CYVR', 61, 22, true, false]);
+    const mk = 'faUse:' + new Date().toISOString().slice(0, 7);
+    assert.equal((await call('fa/key', { token: await sign(claims()), env })).json.used, 2, 'the inbound lookup counts too');
+    DB.raw.prepare('UPDATE p_kv SET v=? WHERE owner=? AND k=?').run('249', OWNER, mk);
+    urls.length = 0;
+    const r2 = await call(`fplan?fno=WS131&dep=CYYC&off=${off + 3600e3}`, { token: await sign(claims()), env });
+    assert.equal(r2.status, 200); assert.equal(urls.length, 1, 'at the cap the inbound flight is not asked for'); assert.equal(r2.json.inbound, undefined);
+  } finally { globalThis.fetch = real; }
+});
+
 test('fplan: owner only, needs the key, picks the flight from that airport, caches', async () => {
   const real = globalThis.fetch; let calls = 0, sentUrl = '', sentKey = '';
   globalThis.fetch = async (u, o) => {

@@ -331,6 +331,52 @@ await test('briefing helpers: forecast at ETA, NOTAM clean-up, three flight cate
   await ctx.close();
 });
 
+await test('schedule changes, stale-sync reminder, rolling CARs limits, printable logbook, inbound aircraft', async () => {
+  const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), stale = day(-5);
+  const log = [{ id: 'R1', date: day(-5), fno: 'WS101', type: 'B38M', reg: 'C-FAAA', from: 'CYYC', to: 'CYVR', block: 8, pic: 8 },
+    { id: 'R2', date: day(-40), fno: 'WS102', type: 'B38M', reg: 'C-FAAB', from: 'CYVR', to: 'CYYC', block: 100, sic: 100, night: 25, other: 'Jane Smith' }];
+  const sched = [{ id: 'S1', src: 'flica', date: day(1), from: 'CYYC', to: 'CYEG', dep: '1500', arr: '1700', fno: '201' }];
+  const { ctx, page, errors } = await world({ init: ([l, sc, at]) => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify(l)); localStorage.setItem('gfw_sched', JSON.stringify(sc));
+    localStorage.setItem('gfw_flicaMonths', JSON.stringify({ [at.slice(0, 7)]: { at: at + ' 10:00Z', legs: 1, n: 1 } })); } } catch (e) { } }, initArg: [log, sched, stale] });
+  await page.goto(GO + '/'); await page.waitForTimeout(500);
+  // what changed since the last import
+  const d = await page.evaluate(() => window.flicaDiff(
+    [{ date: '2026-12-10', fno: '131', from: 'CYYC', to: 'CYVR', dep: '0700', arr: '0800', lt: true }, { date: '2026-12-11', fno: '133', from: 'CYYC', to: 'CYEG', dep: '0900', lt: true }, { date: '2026-12-12', title: 'SOF', allDay: true }],
+    [{ date: '2026-12-10', fno: 'WS131', from: 'CYYC', to: 'CYVR', dep: '0715', arr: '0815', lt: true }, { date: '2026-12-12', title: 'sof', allDay: true }, { date: '2026-12-13', fno: '140', from: 'CYYC', to: 'KLAS', dep: '1000', lt: true, dh: true }]));
+  check(d.added.length === 1 && d.added[0].fno === '140', 'diff: added leg'); check(d.removed.length === 1 && d.removed[0].fno === '133', 'diff: removed leg');
+  check(d.changed.length === 1 && d.changed[0].what.join() === 'times', 'diff: time change found, the same office day is not a change: ' + JSON.stringify(d.changed.map(c => c.what)));
+  // stale reminder on the Schedule board and the Dashboard
+  await page.evaluate(() => showSection('sched')); await page.waitForTimeout(300);
+  check(/Last FLICA sync 5 days ago/.test(await page.locator('#schView').innerText()), 'stale FLICA reminder on the Board');
+  await page.evaluate(() => showSection('home')); await page.waitForTimeout(500);
+  check(/Last FLICA sync 5 days ago/.test(await page.locator('#dashBody').innerText()), 'stale FLICA reminder on the Dashboard');
+  // rolling CARs limits: whole logbook for flight time, plus scheduled legs after the last logged day
+  const R = await page.evaluate(() => window.dutyTest.rollingLimits());
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  check(near(R.ft[0].cur, 8) && near(R.ft[1].cur, 108) && near(R.ft[2].cur, 108), 'flight time now (28/90/365): ' + R.ft.map(x => x.cur).join(' / '));
+  check(near(R.ft[0].peak, 10) && R.ft[0].peakDay > R.today && R.schFt === 1, 'peak includes the scheduled leg: ' + R.ft[0].peak);
+  check(R.wk[0].max === 60 && R.wk[1].max === 192 && R.ft[0].max === 112 && R.ft[1].max === 300 && R.ft[2].max === 1000, 'CARs numbers');
+  check(near(R.wk[0].peak, 3.25), 'hours of work peak = report 60 min before + 2 h + release 15 min: ' + R.wk[0].peak);
+  await page.evaluate(() => { showSection('sched'); }); await page.evaluate(() => { const b = [...document.querySelectorAll('#schSeg [data-sv]')].find(x => x.dataset.sv === 'duty'); b && b.click(); }); await page.waitForTimeout(300);
+  check(/Rolling limits/i.test(await page.locator('#rollCard').innerText()), 'rolling limits card in Duty time');
+  // printable logbook
+  const P = await page.evaluate(() => window.lgPrintHTML());
+  check(P.n === 2 && P.pages === 1, 'print: 2 flights on 1 page');
+  check(/Total to date/.test(P.html) && /108\.0/.test(P.html) && /FLIGHT EXPERIENCE SUMMARY/.test(P.html), 'print: totals and summary');
+  check(/Jane Smith/.test(P.html) && /<td>Self<\/td>/.test(P.html), 'print: PIC / co-pilot columns');
+  await page.evaluate(() => showSection('log')); await page.waitForTimeout(200);
+  await page.evaluate(() => { const b = [...document.querySelectorAll('#lgSeg button')].find(x => x.dataset.v === 'data'); b && b.click(); }); await page.waitForTimeout(200);
+  await page.click('#lgPrint'); await page.waitForTimeout(200);
+  check((await page.locator('#lgPrintView .lgp-page').count()) === 2, 'print view shows the summary and one logbook page');
+  await page.click('#lgpX'); check(!(await page.$('#lgPrintView')), 'print view closes');
+  // inbound aircraft
+  const I = await page.evaluate(() => { const off = Date.parse('2026-12-10T15:00:00Z'); return window.briefTest.inboundInfo({ x: { from: 'CYYC' }, off, fp: { inbound: { to: 'CYYC', from: 'CYVR', in: '2026-12-10T14:42:00Z', offActual: true } } }); });
+  check(I && I.turn === 18 && I.state === 'airborne', 'inbound: 18 min turn, airborne');
+  check(!(await page.evaluate(() => window.briefTest.inboundInfo({ x: { from: 'CYYC' }, off: 0, fp: { inbound: { to: 'CYEG' } } }))), 'inbound to another airport is ignored');
+  check(!errors.length, 'gaps: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('Update logbook from FLICA: only after a sync on or after the 1st; times update, nothing is duplicated', async () => {
   const d = new Date(), pm = new Date(Date.UTC(d.getFullYear(), d.getMonth() - 1, 1)), M = pm.toISOString().slice(0, 7), lastDay = new Date(Date.UTC(d.getFullYear(), d.getMonth(), 0)).toISOString().slice(0, 10);
   const crew = ['CA Jane Smith', 'FO Pat Pilot (you)'];   // airports use zones with no clock changes (Regina UTC-6, Phoenix UTC-7), so the result doesn't depend on the browser's time zone data
