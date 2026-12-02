@@ -49,6 +49,7 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 - The browser keeps everything in `localStorage` under `gfw_*` keys and syncs to D1.
 
 ## Rules
+- Flight categories are VFR / MVFR / IFR only: `catOf` (index.html and `_alerts.js`) never returns LIFR, NOAA METARs' `fltCat` LIFR is turned into IFR in `aw()` (`noLifr`), and `chip()` shows any leftover LIFR as IFR. Thresholds: IFR ceiling < 1,000 ft or vis < 3 SM; MVFR ceiling ≤ 3,000 ft or vis ≤ 5 SM.
 - Never push to `main` casually: it is production. Work on a branch; the owner merges.
 - All D1 queries use bound parameters (`.bind()`); keep it that way.
 - Anything from feeds (NOAA, NAV CANADA, FAA, ADS-B), files the user imports, or synced data must go through `esc()` before `innerHTML`, and through `jsq()` inside inline `onclick="..."`. Leaflet `bindTooltip`/`bindPopup` strings are HTML too.

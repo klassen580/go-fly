@@ -30,7 +30,7 @@ export function flightTimes(it, tz) {
 /* ---------- flight category ---------- */
 function visNum(v) { if (v == null || v === '') return null; if (typeof v === 'number') return v; let s = String(v).replace(/[P+SM]/g, '').trim(); const fr = x => { const [a, b] = x.split('/'); return +a / +b; }; if (s.includes(' ')) { const [a, b] = s.split(' '); return +a + fr(b); } if (s.includes('/')) return fr(s); const n = parseFloat(s); return isNaN(n) ? null : n; }
 function ceilingOf(clouds, vv) { let c = null; for (const x of clouds || []) if (['BKN', 'OVC', 'OVX'].includes(x.cover) && x.base != null) c = c == null ? x.base : Math.min(c, x.base); if (vv != null && (c == null || vv < c)) c = vv; return c; }
-function catOf(vis, ceil) { const v = vis == null ? 99 : vis, c = ceil == null ? 99999 : ceil; if (v < 1 || c < 500) return 'LIFR'; if (v < 3 || c < 1000) return 'IFR'; if (v <= 5 || c <= 3000) return 'MVFR'; return 'VFR'; }
+function catOf(vis, ceil) { const v = vis == null ? 99 : vis, c = ceil == null ? 99999 : ceil; if (v < 3 || c < 1000) return 'IFR'; /* Go Fly shows VFR / MVFR / IFR only (no LIFR) */ if (v <= 5 || c <= 3000) return 'MVFR'; return 'VFR'; }
 const RANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
 /* worst forecast category in the TAF within ±1 h of time t (ms) */
 function tafAt(taf, t) {
@@ -115,7 +115,7 @@ export async function runCheckFor(env, owner, nowMs = Date.now()) {
   const [tafs, metars] = await Promise.all([getJSON('taf', { ids }), getJSON('metar', { ids, hours: 2 })]);
   const TAF = {}; for (const t of tafs) TAF[t.icaoId] = t;
   const MET = {}; for (const m of metars) if (!MET[m.icaoId] || m.obsTime > MET[m.icaoId].obsTime) MET[m.icaoId] = m;
-  const metCat = m => m ? (m.fltCat || catOf(visNum(m.visib), ceilingOf(m.clouds, m.vertVis))) : null;
+  const metCat = m => m ? ((m.fltCat === 'LIFR' ? 'IFR' : m.fltCat) || catOf(visNum(m.visib), ceilingOf(m.clouds, m.vertVis))) : null;
 
   // 1) morning brief (once a day, at the chosen local time)
   const lp = tzParts(nowMs, prefs.tz), localDay = `${lp.y}-${two(lp.mo)}-${two(lp.d)}`, mins = lp.h * 60 + lp.mi, mm = +prefs.morning.slice(0, 2) * 60 + +prefs.morning.slice(3);

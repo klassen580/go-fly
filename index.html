@@ -25,7 +25,7 @@
   --navy:#172B3A;--parchment:#EFE5CF;--brass:#B99A58;--brass-lt:#D2B77F;--hangar:#46594C;--signal:#A63D36;
   --instrument:#222526;--ivory:#F8F2E5;--paper:#E1D5BB;--leather:#594332;
   /* operational colours (do not theme) */
-  --VFR:#27c46b;--MVFR:#3b82f6;--IFR:#ef4444;--LIFR:#d946ef;--warn:#C77700;
+  --VFR:#27c46b;--MVFR:#3b82f6;--IFR:#ef4444;--LIFR:#ef4444;--warn:#C77700;
   /* type */
   --f-head:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
   --f-ui:"IBM Plex Sans",-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
@@ -691,7 +691,7 @@ function visFmt(v){if(v==null||v==='')return null;const s=String(v).trim();if(!/
   for(const d of[2,4,8,16]){const k=Math.round(f*d);if(Math.abs(f-k/d)<0.006&&k>0&&k<d)return(w?w+' ':'')+k+'/'+d}return String(+n.toFixed(2))}
 function visNum(v){if(v==null||v==='')return null;if(typeof v==='number')return v;let s=String(v).replace(/[P+SM]/g,'').trim();const fr=x=>{const[a,b]=x.split('/');return parseFloat(a)/parseFloat(b)};if(s.includes(' ')){const[a,b]=s.split(' ');return parseFloat(a)+fr(b)}if(s.includes('/'))return fr(s);const n=parseFloat(s);return isNaN(n)?null:n}
 function ceilingOf(clouds,vv){let c=null;for(const x of clouds||[]){if(['BKN','OVC','OVX'].includes(x.cover)&&x.base!=null)c=c==null?x.base:Math.min(c,x.base)}if(vv!=null&&(c==null||vv<c))c=vv;return c}
-function catOf(vis,ceil){const v=vis==null?99:vis,c=ceil==null?99999:ceil;if(v<1||c<500)return'LIFR';if(v<3||c<1000)return'IFR';if(v<=5||c<=3000)return'MVFR';return'VFR'}
+function catOf(vis,ceil){const v=vis==null?99:vis,c=ceil==null?99999:ceil;if(v<3||c<1000)return'IFR';if(v<=5||c<=3000)return'MVFR';return'VFR'}
 function windStr(d,s,g){if(s==null)return'–';if(s===0)return'Calm';const dir=(d==null||d==='VRB')?'VRB':String(d).padStart(3,'0')+'°';return dir+' @ '+s+(g?' G'+g:'')+' kt'}
 function cloudStr(clouds){const c=(clouds||[]).filter(x=>x.cover&&!['CLR','SKC','CAVOK'].includes(x.cover));if(!c.length)return'Clear';return c.map(x=>x.cover+' '+(x.base!=null?x.base.toLocaleString('en-CA'):'')).join(' · ')}
 const WX={'-':'Light ','+':'Heavy ',VC:'Vicinity ',MI:'Shallow ',PR:'Partial ',BC:'Patches ',DR:'Drifting ',BL:'Blowing ',SH:'Showers ',TS:'Thunderstorm ',FZ:'Freezing ',DZ:'Drizzle ',RA:'Rain ',SN:'Snow ',SG:'Snow grains ',IC:'Ice crystals ',PL:'Ice pellets ',GR:'Hail ',GS:'Small hail ',UP:'Unknown precip ',BR:'Mist ',FG:'Fog ',FU:'Smoke ',VA:'Volcanic ash ',DU:'Dust ',SA:'Sand ',HZ:'Haze ',PY:'Spray ',PO:'Dust whirls ',SQ:'Squalls ',FC:'Funnel cloud ',SS:'Sandstorm ',DS:'Duststorm '};
@@ -1015,7 +1015,9 @@ async function fcvResolve(legs,onProgress){
     l.inMs=l.outMs&&l.block!=null?l.outMs+l.block*60000:(l.arr&&tza?localToUtcMs(l.date,l.arr,tza):null);
     if(l.outMs&&l.inMs&&l.inMs<l.outMs)l.inMs+=864e5}
   return{tz,missing:aps.filter(a=>!tz[a])}}
-const aw=(path,params,ttl=40000)=>routed(AW+path+'?'+new URLSearchParams({...params,format:'json'}).toString(),ttl,'aw');
+/* Go Fly uses three categories, VFR / MVFR / IFR: NOAA's LIFR is shown as IFR */
+const noLifr=d=>{if(Array.isArray(d))for(const m of d)if(m&&m.fltCat==='LIFR')m.fltCat='IFR';return d};
+const aw=(path,params,ttl=40000)=>{const p=routed(AW+path+'?'+new URLSearchParams({...params,format:'json'}).toString(),ttl,'aw');return path==='metar'&&p&&p.then?p.then(noLifr):p};
 /* NAV CANADA CFPS weather feed (unofficial JSON): one product per request */
 const nc=(alpha,site,extra={},ttl=60000)=>routed(NC+'?'+new URLSearchParams({site,alpha,...extra}).toString(),ttl,'nc').then(j=>(j&&j.data)||[]);
 const ts=s=>Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(s)?s:s+'Z');
@@ -1029,7 +1031,7 @@ function locate(){return new Promise((res,rej)=>{if(!navigator.geolocation)retur
    WEATHER TAB
    ===================================================================== */
 const tile=(k,v,s,c='')=>`<div class="tile ${c}"><div class="k">${k}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
-const chip=c=>c?`<span class="chip ${esc(c)}">${esc(c)}</span>`:'';
+const chip=c=>{if(c==='LIFR')c='IFR';return c?`<span class="chip ${esc(c)}">${esc(c)}</span>`:''};
 function netError(e){return`<div class="card err"><h3>Can't reach weather data</h3><p style="margin-top:0">${esc(e&&e.message||'Network error')}. Check your connection and tap ↻ to retry. If you were signed out, reload the app and sign in again.</p><button class="btn pri" onclick="location.reload()">Reload</button></div>`}
 
 async function loadStation(id,quiet){
@@ -1577,7 +1579,7 @@ async function loadRadar(){
 function showFrame(i){M.idx=i;M.frames.forEach((f,k)=>f.layer.setOpacity(k===i?.65:0));$('#rSlider').value=i;const f=M.frames[i];if(f){const m=Math.round((f.time-Date.now()/1000)/60);$('#rTime').textContent=hz(f.time)+' ('+(m>=-1?'now':m+'m')+')'}}
 function radarLoop(){clearTimeout(M.timer);if(!M.play||!M.frames.length||S.tab!=='map')return;const last=M.idx===M.frames.length-1;M.timer=setTimeout(()=>{showFrame((M.idx+1)%M.frames.length);radarLoop()},last?1800:600)}
 
-const CATCOL={VFR:'#27c46b',MVFR:'#3b82f6',IFR:'#ef4444',LIFR:'#d946ef'};
+const CATCOL={VFR:'#27c46b',MVFR:'#3b82f6',IFR:'#ef4444',LIFR:'#ef4444'};
 /* zoomed out: a North and Central America overview of flight categories. The METAR feed returns at most 400 stations
    per request, so the view is split into boxes (cached 10 min), then thinned to the worst category in each grid cell. */
 async function loadMetarOverview(z){const seq=M.ovSeq=(M.ovSeq||0)+1;
@@ -3072,8 +3074,8 @@ function briefItems(B){
     const dep=briefTaf(taf[l.x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[l.x.to],l.on-3600e3,l.on+3600e3):{cat:null};
     if(arr.none&&!taf[l.x.to])add('warn',`${l.x.to}: no TAF found for the ${leg} arrival.`);
     else if(arr.expired)add('warn',`${l.x.to}: current TAF doesn't cover your ETA yet.`);
-    if(arr.cat==='LIFR'||arr.cat==='IFR')add(arr.cat==='LIFR'?'bad':'warn',`${l.x.to} ${arr.cat} forecast around ETA: ${arr.line}.`,tty(l.x.to+' TAF',taf[l.x.to]&&taf[l.x.to].rawTAF));
-    if(dep.cat==='LIFR'||dep.cat==='IFR')add(dep.cat==='LIFR'?'bad':'warn',`${l.x.from} ${dep.cat} forecast around departure: ${dep.line}.`,tty(l.x.from+' TAF',taf[l.x.from]&&taf[l.x.from].rawTAF));
+    if(arr.cat==='LIFR'||arr.cat==='IFR')add('bad',`${l.x.to} ${arr.cat} forecast around ETA: ${arr.line}.`,tty(l.x.to+' TAF',taf[l.x.to]&&taf[l.x.to].rawTAF));
+    if(dep.cat==='LIFR'||dep.cat==='IFR')add('bad',`${l.x.from} ${dep.cat} forecast around departure: ${dep.line}.`,tty(l.x.from+' TAF',taf[l.x.from]&&taf[l.x.from].rawTAF));
     for(const a of[l.x.from,l.x.to]){const m=met[a];if(m){const rv=metarRvr(m.rawOb);const lo=rv.length?Math.min(...rv.map(rvrFt)):null;if(lo!=null&&lo<2600)add(lo<1200?'bad':'warn',`${a} RVR down to ${lo.toLocaleString('en-CA')} ft now.`,tty(a+' METAR',m.rawOb))}}
     for(const[k,a,when]of[[l.xwDep,l.x.from,'departure'],[l.xwArr,l.x.to,'arrival']])if(k&&(k.overXw||k.overTw))add('bad',`${a} ${when}: best runway ${k.rwy} gives ${k.overXw?'crosswind '+k.xw+' kt':''}${k.overXw&&k.overTw?' and ':''}${k.overTw?'tailwind '+k.tw+' kt':''}, over your ${XW_TYPE[l.ac]||''} limit (${k.w.lab}).`,tty(a+' METAR',met[a]&&met[a].rawOb));
     if(l.tb&&l.tb.length){const w=Math.max(...l.tb.map(x=>x.v));if(w>=2)add(w>=3?'bad':'warn',`${['','Light','Moderate','Severe','Extreme'][w]} turbulence reported on ${leg}${(()=>{const f=l.tb.filter(x=>x.v===w).map(x=>x.p.fltLvl).filter(v=>v!=null);return f.length?' ('+[...new Set(f)].slice(0,3).map(flAlt).join(', ')+')':''})()}.`,pir(l.tb.filter(x=>x.v>=2)))}
@@ -4282,7 +4284,7 @@ async function renderCard(){
   ${prefs?`<div class="fg" style="margin-top:10px"><label class="row small full"><input type="checkbox" id="apOn" style="width:auto" ${prefs.enabled?'checked':''}> Weather alerts for flights in my Schedule</label>
     <div><label>Morning brief at</label><input id="apMorn" type="time" value="${esc(prefs.morning)}"></div>
     <div><label>Time zone</label><select id="apTz">${TZS.map(t=>`<option ${t===prefs.tz?'selected':''}>${t}</option>`).join('')}</select></div>
-    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR or LIFR around my departure or arrival</label><label class="row small full"><input type="checkbox" id="apBrief" style="width:auto" ${prefs.brief!==false?'checked':''}> Remind me to review the flight briefing about 2 h before report</label></div>
+    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR around my departure or arrival</label><label class="row small full"><input type="checkbox" id="apBrief" style="width:auto" ${prefs.brief!==false?'checked':''}> Remind me to review the flight briefing about 2 h before report</label></div>
     <button class="btn sm" id="apSave" style="margin-top:6px">Save alert settings</button><div class="small muted" style="margin-top:4px">Checks run every 15 minutes${prefs.lastCheck?' · last ran '+new Date(prefs.lastCheck).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}.</div>`:''}
   ${alerts.length?`<h3 style="margin-top:14px">Recent alerts</h3>${alerts.map(a=>`<div style="padding:5px 0;border-top:1px solid var(--line)"><b>${esc(a.title)}</b> <span class="muted">${new Date(a.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><div>${esc(a.body)}</div></div>`).join('')}`:''}`;
   const on=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
