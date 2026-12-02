@@ -5,7 +5,7 @@
 
 import { runCheck } from '../_alerts.js';
 import { familyView, sha256hex, newFamilyKey } from '../_family.js';
-import { ensureSchema, pilotRole, ownerEmail, EMAIL_RE, pGet, pSet, pDel, gGet, gSet, gDel } from '../_pilots.js';
+import { ensureSchema, pilotRole, ownerEmail, EMAIL_RE, pGet, pSet, pDel, sGet, sSet, gGet, gSet, gDel } from '../_pilots.js';
 
 const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks', 'crew']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -218,7 +218,7 @@ export async function onRequest(ctx) {
   if (path === 'fplan') {
     if (m !== 'GET') return json({ error: 'Not allowed' }, 405);
     // each pilot's own free AeroAPI Personal key (p_kv faKey); the owner may also use the site secret
-    const faKey = (await pGet(env, owner, 'faKey')) || (owner === ownerEmail(env) ? env.FLIGHTAWARE_API_KEY : '');
+    const faKey = (await sGet(env, owner, 'faKey')) || (owner === ownerEmail(env) ? env.FLIGHTAWARE_API_KEY : '');
     if (!faKey) return json({ error: 'Add your free FlightAware key to see filed flight plans', setup: false }, 503);
     const fno = String(url.searchParams.get('fno') || '').toUpperCase().replace(/\s/g, ''), dep = String(url.searchParams.get('dep') || '').toUpperCase(), off = +url.searchParams.get('off');
     if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(fno) || !/^[A-Z0-9]{4}$/.test(dep) || !(off > 1e12 && off < 4e12)) return json({ error: 'Bad flight' }, 400);
@@ -241,7 +241,9 @@ export async function onRequest(ctx) {
     const v = f ? { found: true, route: s(f.route, 600), altFt: f.filed_altitude != null ? +f.filed_altitude * 100 : null, speedKt: f.filed_airspeed != null ? +f.filed_airspeed : null,
       eteMin: f.filed_ete != null ? Math.round(+f.filed_ete / 60) : null, distNm: f.route_distance != null ? +f.route_distance : null, type: s(f.aircraft_type, 8), reg: s(f.registration, 10),
       origin: s(f.origin.code_icao || f.origin.code, 4), dest: s(f.destination && (f.destination.code_icao || f.destination.code), 4), out: s(f.estimated_out || f.scheduled_out, 25), status: s(f.status, 60) } : { found: false };
-    try { await pSet(env, owner, key, JSON.stringify({ at: Date.now(), v })); } catch (e) { }
+    try { await pSet(env, owner, key, JSON.stringify({ at: Date.now(), v }));
+      // tidy up: this pilot's saved answers older than a day
+      await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND k LIKE 'fp:%' AND CAST(json_extract(v, '$.at') AS INTEGER) < ?").bind(owner, Date.now() - 864e5).run(); } catch (e) { }
     return json(v);
   }
   // the pilot's own FlightAware AeroAPI key: GET → {set}, POST {key} saves (empty removes); the key is never sent back
@@ -250,7 +252,7 @@ export async function onRequest(ctx) {
       let p; try { p = await request.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
       const k = String((p && p.key) || '').trim();
       if (k && !/^[A-Za-z0-9_\-]{20,100}$/.test(k)) return json({ error: "That doesn't look like a FlightAware API key" }, 400);
-      if (!k) await pDel(env, owner, 'faKey'); else await pSet(env, owner, 'faKey', k);
+      if (!k) await pDel(env, owner, 'faKey'); else await sSet(env, owner, 'faKey', k);
       return json({ set: !!k, site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY });
     }
     return json({ set: !!(await pGet(env, owner, 'faKey')), site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY });
@@ -380,7 +382,7 @@ export async function onRequest(ctx) {
       const k = String(p.key || '').trim();
       if (k && !/^[A-Za-z0-9_\-.]{16,200}$/.test(k)) return json({ error: "That doesn't look like an API key" }, 400);
       if (!k) await pDel(env, owner, 'atisKey');
-      else await pSet(env, owner, 'atisKey', k);
+      else await sSet(env, owner, 'atisKey', k);
       return json({ set: !!k || (admin && !!env.ATIS_RELAY_KEY) });
     }
     return json({ set: !!((await pGet(env, owner, 'atisKey')) || (admin && env.ATIS_RELAY_KEY)) });
@@ -389,7 +391,7 @@ export async function onRequest(ctx) {
     const icao = (url.searchParams.get('icao') || '').toUpperCase();
     if (!/^(K[A-Z0-9]{3}|P[A-Z]{3})$/.test(icao)) return json({ error: 'US airports only' }, 400);
     // each pilot uses their own free ATIS Relay key; the site-wide key (if set) is the admin's only
-    const key = (await pGet(env, owner, 'atisKey')) || (admin ? env.ATIS_RELAY_KEY : '');
+    const key = (await sGet(env, owner, 'atisKey')) || (admin ? env.ATIS_RELAY_KEY : '');
     if (!key) return json({ error: 'No ATIS Relay key', nokey: true }, 503);
     const H = { 'X-Api-Key': key, 'User-Agent': 'GoFly/1.0 (personal flight app)', Accept: 'application/json' };
     try {

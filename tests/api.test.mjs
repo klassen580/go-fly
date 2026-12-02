@@ -270,7 +270,7 @@ test('fplan: owner only, needs the key, picks the flight from that airport, cach
         route: 'CALGARY4 YYC J500 PIGLU KEVLA.VAST2', filed_altitude: 360, filed_airspeed: 452, filed_ete: 4800, route_distance: 368, aircraft_type: 'B38M', registration: 'C-FNWD', status: 'Scheduled' }] }), { headers: { 'Content-Type': 'application/json' } });
   };
   try {
-    const off = Date.parse('2026-12-10T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key' });
+    const off = Date.parse('2026-12-10T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key', KEYS_SECRET: 'test-secret-for-key-encryption' });
     const q = `fplan?fno=WS131&dep=CYYC&off=${off}`;
     const r = await call(q, { token: await sign(claims()), env });
     assert.equal(r.status, 200);
@@ -291,9 +291,35 @@ test('fplan: owner only, needs the key, picks the flight from that airport, cach
     assert.equal(r3.status, 200); assert.equal(sentKey, 'Pilot2OwnFreeKey_abcdefghij'); assert.equal(r3.json.cached, undefined, "not served from the owner's cache");
     assert.equal(calls, 2);
     assert.ok(!JSON.stringify((await call('fa/key', { token: t2, env })).json).includes('Pilot2OwnFreeKey'), 'key never sent back');
+    // the key is encrypted in the database (the test env has a secret), bound to the pilot, and old plain values still work
+    const rowOf = (o, k) => DB.raw.prepare('SELECT v FROM p_kv WHERE owner=? AND k=?').get(o, k)?.v;
+    const stored = rowOf('pilot2@example.com', 'faKey');
+    assert.match(stored, /^enc:v1:/); assert.ok(!stored.includes('Pilot2OwnFreeKey'), 'not stored in plain text');
+    DB.raw.prepare('INSERT INTO p_kv (owner, k, v) VALUES (?, ?, ?)').run(OWNER, 'faKey', stored);       // copied to another pilot: unreadable
+    sentKey = ''; await call(`fplan?fno=WS131&dep=CYYC&off=${off + 3600e3}`, { token: await sign(claims()), env });
+    assert.equal(sentKey, 'fa-test-key', "a row copied from another pilot is ignored (falls back to the owner's site key)");
+    DB.raw.prepare('DELETE FROM p_kv WHERE owner=? AND k=?').run(OWNER, 'faKey');
+    DB.raw.prepare('UPDATE p_kv SET v=? WHERE owner=? AND k=?').run('LegacyPlainKey_abcdefghijkl', 'pilot2@example.com', 'faKey');   // saved before encryption
+    sentKey = ''; await call(`fplan?fno=WS131&dep=CYYC&off=${off + 7200e3}`, { token: t2, env });
+    assert.equal(sentKey, 'LegacyPlainKey_abcdefghijkl'); assert.match(rowOf('pilot2@example.com', 'faKey'), /^enc:v1:/, 're-saved encrypted on first use');
+    // saved answers older than a day are cleared on the next lookup
+    DB.raw.prepare('INSERT INTO p_kv (owner, k, v) VALUES (?, ?, ?)').run('pilot2@example.com', 'fp:OLD:CYYC:2026-01-01T00', JSON.stringify({ at: Date.now() - 2 * 864e5, v: {} }));
+    await call(`fplan?fno=WS131&dep=CYYC&off=${off + 10800e3}`, { token: t2, env });
+    assert.equal(rowOf('pilot2@example.com', 'fp:OLD:CYYC:2026-01-01T00'), undefined, 'old answer removed');
+    assert.ok(DB.raw.prepare("SELECT COUNT(*) n FROM p_kv WHERE owner=? AND k LIKE 'fp:%'").get('pilot2@example.com').n >= 1, 'fresh answers kept');
     await call('fa/key', { token: t2, env, method: 'POST', headers: J, body: JSON.stringify({ key: '' }) });
     assert.equal((await call('fa/key', { token: t2, env })).json.set, false, 'removed');
     assert.equal((await call('fplan?fno=WS131&dep=CY&off=1', { token: await sign(claims()), env })).status, 400);
     assert.equal((await call(q, { env })).status, 401);
   } finally { globalThis.fetch = real; }
+});
+
+test('_headers: a Content-Security-Policy and the basic security headers ship with the static pages', async () => {
+  const { readFileSync } = await import('node:fs');
+  const h = readFileSync(new URL('../_headers', import.meta.url), 'utf8');
+  const csp = (h.match(/Content-Security-Policy: (.*)/) || [])[1] || '';
+  for (const d of ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", 'connect-src ', 'script-src ']) assert.ok(csp.includes(d), 'missing ' + d);
+  assert.ok(!/script-src[^;]*(\*|https:(?!\/\/))/.test(csp), 'scripts only from named hosts');
+  assert.ok(!/connect-src[^;]* https:(?!\/\/)/.test(csp) && !/connect-src[^;]* \*( |;|$)/.test(csp), 'data requests only to named hosts');
+  for (const x of ['X-Content-Type-Options: nosniff', 'X-Frame-Options: DENY', 'Referrer-Policy: no-referrer']) assert.ok(h.includes(x), 'missing ' + x);
 });

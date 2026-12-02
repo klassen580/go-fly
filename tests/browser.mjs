@@ -72,14 +72,14 @@ function makeApi() {
 }
 
 const browser = await chromium.launch();
-async function world({ scheme = 'light', api = makeApi(), init } = {}) {
+async function world({ scheme = 'light', api = makeApi(), init, initArg } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, colorScheme: scheme, serviceWorkers: 'block', acceptDownloads: true });
   const errors = [];
   ctx.on('page', p => {
     p.on('pageerror', e => errors.push(p.url().slice(0, 40) + ' pageerror: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|net::ERR_/.test(m.text())) errors.push('console.error: ' + m.text().slice(0, 200)); });
   });
-  if (init) await ctx.addInitScript(init);
+  if (init) await ctx.addInitScript(init, initArg);
   await ctx.route('**/*', async route => {
     const req = route.request(), u = new URL(req.url());
     if (u.origin === GO) {
@@ -248,6 +248,99 @@ await test('fun stats never show "24 h"; the theme follows the device until pick
   const ends = await page.evaluate(() => apEnds({ magdec: '14E', runways: [{ id: '16/34', alignment: '174' }, { id: '11/29', alignment: '40' }, '08/26'] }));
   check(JSON.stringify(ends.map(e => [e.name, e.hdgTrue, e.src])) === JSON.stringify([['16', 174, 'alignment'], ['34', 354, 'alignment'], ['11', 124, 'number'], ['29', 304, 'number'], ['08', 94, 'number'], ['26', 274, 'number']]), 'runway ends: ' + JSON.stringify(ends));
   check(!errors.length, 'misc: ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await test('duty calculator: CARs table, and the CA2 planning limits on top of it', async () => {
+  const { ctx, page, errors } = await world();
+  await page.goto(GO + '/'); await page.waitForTimeout(300);
+  const r = await page.evaluate(() => {
+    const { dutyCalc, zoned, DSET } = window.dutyTest, tz = 'America/Edmonton'; DSET.homeTz = tz; DSET.homeAp = 'CYYC';
+    const mk = (rep, n, o = {}) => { const R = zoned('2026-12-10', rep, tz); let t = R + 3600e3; const L = [];
+      for (let i = 0; i < n; i++) { const blk = (o.blk || 60) * 60000; L.push({ from: 'CYYC', to: i === n - 1 ? (o.to || 'CYYC') : 'CYVR', off: t, on: t + blk, pos: !!(o.dhLast && i === n - 1) }); t += blk + 50 * 60000; }
+      return { key: 'x', report: R, legs: L, aug: 0, fac: '1', split: o.split ? { s: R + o.split[0] * 3600e3, e: R + o.split[1] * 3600e3 } : null, accTz: null }; };
+    const run = (rules, ...a) => { DSET.rules = rules; const x = dutyCalc(mk(...a)); return { max: x.max, ext: x.ext, basis: x.basis, rest: x.restH, bad: !!x.ca2bad, lim: (x.limitEnd - mk(...a).report) / 3600e3 }; };
+    const out = {};
+    for (const [k, ...a] of [['d1400', '1400', 2], ['d1800', '1800', 3], ['d2330', '2330', 2], ['d0700', '0700', 4], ['e5', '1800', 5], ['m5', '0600', 5], ['six', '0900', 6],
+      ['wocl', '2200', 2, { blk: 150 }], ['woclDh', '2200', 2, { blk: 150, dhLast: true }], ['away', '0700', 4, { to: 'CYVR', blk: 150 }], ['split', '0600', 2, { split: [3, 6] }], ['split5', '0600', 2, { split: [3, 9] }]])
+      out[k] = { car: run('car', ...a), ca2: run('ca2', ...a) };
+    DSET.rules = 'car'; return out; });
+  const eq = (a, b, m) => check(a === b, `duty ${m}: got ${a}, want ${b}`);
+  // CARs 700.28(4): 13:00-16:59 12.5 h, 17:00-21:59 12 h, 23:00-23:59 10 h, 07:00-12:59 13 h (1-4 flights); 5-6 flights one hour less
+  eq(r.d1400.car.max, 12.5, 'CARs 14:00'); eq(r.d1800.car.max, 12, 'CARs 18:00'); eq(r.d2330.car.max, 10, 'CARs 23:30'); eq(r.d0700.car.max, 13, 'CARs 07:00'); eq(r.e5.car.max, 11, 'CARs 5 flights 18:00');
+  // CA2 8-11.02 planning: 12 / 11 / 9 h; mornings unchanged
+  eq(r.d1400.ca2.max, 12, 'CA2 14:00'); eq(r.d1800.ca2.max, 11, 'CA2 18:00'); eq(r.d2330.ca2.max, 9, 'CA2 23:30'); eq(r.d0700.ca2.max, 13, 'CA2 07:00');
+  eq(r.d1400.ca2.basis, 'CA2 8-11.02', 'CA2 basis'); eq(r.d1400.ca2.lim, 12, 'CA2 latest on-block follows the lower limit');
+  // 5 sectors: only 05:00-16:59; nothing past 5
+  eq(r.e5.ca2.bad, true, 'CA2 5 sectors in the evening flagged'); eq(r.m5.ca2.bad, false, 'CA2 5 sectors in the morning allowed'); eq(r.m5.ca2.max, r.m5.car.max, 'CA2 5 sectors morning = CARs');
+  eq(r.six.ca2.bad, true, 'CA2 6 sectors flagged'); eq(r.six.car.bad, false, 'CARs never flags');
+  // 8-11.03: starts before the WOCL and runs past 02:30: 11 h, or 12 h when the last leg is a deadhead
+  eq(r.wocl.ca2.max, 10, 'CA2 22:00 planning (10 h is below the 11 h WOCL cap)'); eq(r.woclDh.ca2.max <= 12, true, 'CA2 WOCL with deadhead');
+  // 8-7.03(d): away from base, a duty over 12 h needs rest as long as the duty; CARs stays 10 h
+  eq(r.away.car.rest, 10, 'CARs away rest'); eq(r.away.ca2.rest > 12, true, 'CA2 away rest matches a >12 h duty');
+  // split duty: CARs credits a 3 h break; CA2 8-12 needs 5 h
+  eq(r.split.car.ext > 0, true, 'CARs split credit'); eq(r.split.ca2.ext, 0, 'CA2 no credit under 5 h'); eq(r.split5.ca2.ext > 0, true, 'CA2 credit with a 6 h break');
+  // the toggle on the card switches and is remembered
+  await page.evaluate(() => window.openDuty()); await page.waitForTimeout(300);
+  check((await page.textContent('#duRules')).includes('CARs'), 'toggle should start on CARs'); await page.click('#duRules'); await page.waitForTimeout(200);
+  check((await page.textContent('#duRules')).includes('CA2'), 'toggle did not switch'); check((await local(page, 'dutyset')).rules === 'ca2', 'rules choice not saved');
+  check(!errors.length, 'duty: ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await test('briefing helpers: forecast at ETA, NOTAM clean-up, three flight categories, fractions, spoken wording', async () => {
+  const { ctx, page, errors } = await world();
+  await page.goto(GO + '/'); await page.waitForTimeout(300);
+  const r = await page.evaluate(() => { const t0 = 1800000000, h = 3600, { tafAt, saySpeak, sayDur } = window.briefTest;
+    const taf = { validTimeFrom: t0, validTimeTo: t0 + 24 * h, fcsts: [{ timeFrom: t0, timeTo: t0 + 6 * h, wdir: 280, wspd: 10, visib: '6+', clouds: [{ cover: 'OVC', base: 1500 }] },
+      { timeFrom: t0 + 2 * h, timeTo: t0 + 4 * h, fcstChange: 'TEMPO', visib: '2', wxString: '-SHRA BR', clouds: [{ cover: 'OVC', base: 800 }] },
+      { timeFrom: t0 + 6 * h, timeTo: t0 + 24 * h, fcstChange: 'FM', wdir: 300, wspd: 15, visib: '6+', clouds: [{ cover: 'SCT', base: 4000 }] }] };
+    const a = tafAt(taf, (t0 + 3 * h) * 1000), b = tafAt(taf, (t0 + 8 * h) * 1000), c = tafAt(taf, (t0 + 30 * h) * 1000);
+    const nt = ntParse(ntText(JSON.stringify({ raw: '(C5694/26 NOTAMR C5691/26\nQ) CZVR/QMRLC/IV/NBO/A/000/999/4912N12311W005\nA) CYVR B) 2611162000 C) 2612152359 EST\nE) RWY 08L/26R CLSD.\nSECOND LINE)', english: null })));
+    return { a: [a.cat, a.base.wspd, a.temp.length, a.temp[0].cat], b: [b.cat, b.base.wspd, b.temp.length], c: !!c.expired,
+      nt: [nt.id, nt.loc, nt.est, nt.body, new Date(nt.from).toISOString()], plain: ntText('CYYC plain text'),
+      cats: [catOf(0.125, 200), catOf(2, 5000), catOf(4, 5000), catOf(10, 2500), catOf(10, 9000), catOf(null, null)], chip: chip('LIFR'),
+      vis: [0.13, 0.06, 0.38, 0.75, 1.5, 2.25, 3, '10+'].map(visFmt),
+      say: saySpeak('CYVR IFR forecast around ETA: TEMPO 2 1/2 SM Light Showers Rain, Mist OVC 800.', { legs: [{ x: { from: 'CYYC', to: 'CYVR' } }], met: {}, taf: {}, nts: {}, apInfo: { CYVR: { name: 'VANCOUVER INTL' } } }), dur: [sayDur(720), sayDur(85), sayDur(60)] }; });
+  const J = JSON.stringify, is = (a, b, m) => check(J(a) === J(b), `${m}: got ${J(a)}`);
+  is(r.a, ['MVFR', 10, 1, 'IFR'], 'forecast at ETA inside a TEMPO'); is(r.b, ['VFR', 15, 0], 'forecast after the FM group'); is(r.c, true, 'TAF ends before ETA');
+  is(r.nt, ['C5694/26', 'CYVR', true, 'RWY 08L/26R CLSD.\nSECOND LINE', '2026-11-16T20:00:00.000Z'], 'NOTAM parsed'); is(r.plain, 'CYYC plain text', 'plain NOTAM text untouched');
+  is(r.cats, ['IFR', 'IFR', 'MVFR', 'MVFR', 'VFR', 'VFR'], 'three categories, no LIFR'); check(r.chip.includes('>IFR<') && !r.chip.includes('LIFR'), 'a leftover LIFR must show as IFR');
+  is(r.vis, ['1/8', '1/16', '3/8', '3/4', '1 1/2', '2 1/4', '3', '10+'], 'visibility fractions');
+  check(/^Vancouver is forecast IFR around your arrival, with at times 2 and a half miles in light rain showers and mist, OVC at 800 feet\.$/.test(r.say), 'spoken wording: ' + r.say);
+  is(r.dur, ['12 hours', '1 hour 25 minutes', '1 hour'], 'spoken durations');
+  check(!errors.length, 'helpers: ' + errors.join(' | '));
+  await ctx.close();
+});
+
+await test('Update logbook from FLICA: only after a sync on or after the 1st; times update, nothing is duplicated', async () => {
+  const d = new Date(), pm = new Date(Date.UTC(d.getFullYear(), d.getMonth() - 1, 1)), M = pm.toISOString().slice(0, 7), lastDay = new Date(Date.UTC(d.getFullYear(), d.getMonth(), 0)).toISOString().slice(0, 10);
+  const crew = ['CA Jane Smith', 'FO Pat Pilot (you)'];   // airports use zones with no clock changes (Regina UTC-6, Phoenix UTC-7), so the result doesn't depend on the browser's time zone data
+  const sched = [{ id: 'a', src: 'flica', date: M + '-20', from: 'CYYC', to: 'CYVR', dep: '0700', arr: '0745', fno: '131', lt: true, trip: 'C301', title: 'C301', crew },
+    { id: 'b', src: 'flica', date: M + '-20', from: 'CYVR', to: 'CYYC', dep: '0900', arr: '1120', fno: '132', lt: true, trip: 'C301', title: 'C301', crew },
+    { id: 'c', src: 'flica', date: M + '-21', from: 'CYYC', to: 'CYEG', dep: '1000', arr: '1045', fno: '3101', lt: true, dh: true, trip: 'C302', title: 'C302', crew: [] }];
+  const log = [{ id: 'L1', date: M + '-20', fno: 'WS131', type: 'B38M', reg: 'C-FABC', from: 'CYYC', to: 'CYVR', out: '1400', in: '1530', block: 1.5, sic: 1.5, pos: 'FO', remarks: 'Flight Crew View' }];
+  const { ctx, page, errors } = await world({ init: ([s, l, m, at]) => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_sched', JSON.stringify(s)); localStorage.setItem('gfw_log', JSON.stringify(l));
+    localStorage.setItem('gfw_aptz', JSON.stringify({ CYYC: 'America/Regina', CYVR: 'America/Phoenix', CYEG: 'America/Regina' })); localStorage.setItem('gfw_flicaMonths', JSON.stringify({ [m]: { at: at + ' 10:00Z', legs: 3, n: 3 } })); } } catch (e) { } }, initArg: [sched, log, M, lastDay] });
+  await page.goto(GO + '/'); await page.waitForTimeout(400);
+  const roster = async () => { await page.evaluate(() => showSection('sched')); await page.waitForTimeout(200);
+    await page.evaluate(() => { const b = [...document.querySelectorAll('#schSeg [data-sv]')].find(x => x.dataset.sv === 'roster'); b && b.click(); }); await page.waitForTimeout(200);
+    await page.click('#rPrev'); await page.waitForTimeout(200); };
+  await roster();
+  check(!(await page.$('#rLog')), 'Update logbook offered before a sync on/after the 1st'); check(/sync FLICA on or after/.test(await page.locator('#schView').innerText()), 'no hint to sync after the 1st');
+  await page.evaluate(m => localStorage.setItem('gfw_flicaMonths', JSON.stringify({ [m]: { at: new Date().toISOString().slice(0, 10) + ' 10:00Z', legs: 3, n: 3 } })), M);
+  await page.reload(); await page.waitForTimeout(400); await roster();
+  check(!!(await page.$('#rLog')), 'Update logbook missing after a sync on/after the 1st');
+  await page.click('#rLog'); await page.waitForSelector('#lgImpGo', { timeout: 8000 });
+  const prev = (await page.locator('#lgImp').innerText()).replace(/\s+/g, ' ');
+  check(/1 new flight/.test(prev) && /1 with new times/.test(prev) && /1 deadhead skipped/.test(prev), 'preview: ' + prev.slice(0, 160));
+  await page.click('#lgImpGo'); await page.waitForTimeout(400);
+  const L = await local(page, 'log'), a = L.find(f => f.id === 'L1'), b = L.find(f => f.id !== 'L1');
+  check(L.length === 2, 'logbook should hold 2 flights, has ' + L.length);
+  check(a && a.out === '1300' && a.in === '1445' && Math.abs(a.block - 1.75) < 0.01 && a.reg === 'C-FABC' && a.remarks === 'Flight Crew View' && a.fno === 'WS131', 'matched flight: FLICA times in, aircraft and remarks kept: ' + JSON.stringify(a));
+  check(b && b.fno === 'WS132' && b.from === 'CYVR' && b.out === '1600' && b.in === '1720' && b.pos === 'FO' && b.sic > 1.3 && !b.pic && /Jane Smith/.test(b.other || '') && !/Pat Pilot/.test(b.other || ''), 'new flight: ' + JSON.stringify(b));
+  check(!L.some(f => f.to === 'CYEG'), 'deadhead was logged');
+  check(!errors.length, 'logbook from FLICA: ' + errors.join(' | '));
   await ctx.close();
 });
 

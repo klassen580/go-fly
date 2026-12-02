@@ -47,6 +47,33 @@ export async function allPilots(env) {
 export const pGet = async (env, owner, k) => (await env.DB.prepare('SELECT v FROM p_kv WHERE owner=? AND k=?').bind(owner, k).first())?.v ?? null;
 export const pSet = (env, owner, k, v) => env.DB.prepare('INSERT INTO p_kv (owner, k, v) VALUES (?, ?, ?) ON CONFLICT(owner, k) DO UPDATE SET v=excluded.v').bind(owner, k, String(v)).run();
 export const pDel = (env, owner, k) => env.DB.prepare('DELETE FROM p_kv WHERE owner=? AND k=?').bind(owner, k).run();
+/* pilots' third-party API keys (FlightAware, ATIS relay) are encrypted in the database: AES-256-GCM, with a key derived (HKDF)
+   from a Pages secret that never leaves Cloudflare, and bound to the pilot and the field so a row can't be copied to another.
+   Stored as enc:v1:<iv>:<ciphertext> (base64url). A value saved before this (plain text) is still read, and re-saved encrypted.
+   If the secret changes, old values can't be read: the pilot enters the key again. With no secret at all (tests) it stays plain. */
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const te = new TextEncoder();
+async function boxKey(env) {
+  const m = env.KEYS_SECRET || env.VAPID_PRIVATE_JWK || env.CRON_KEY; if (!m) return null;
+  const base = await crypto.subtle.importKey('raw', te.encode(String(m)), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('gofly-pilot-keys'), info: te.encode('v1') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+export async function sSet(env, owner, k, v) {
+  const key = await boxKey(env); if (!key) return pSet(env, owner, k, v);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(owner + '\n' + k) }, key, te.encode(String(v)));
+  return pSet(env, owner, k, `enc:v1:${b64u(iv)}:${b64u(ct)}`);
+}
+export async function sGet(env, owner, k) {
+  const raw = await pGet(env, owner, k); if (raw == null || raw === '') return null;
+  const m = /^enc:v1:([A-Za-z0-9_-]+):([A-Za-z0-9_-]+)$/.exec(raw);
+  const key = await boxKey(env);
+  if (!m) { if (key) { try { await sSet(env, owner, k, raw); } catch (e) { } } return raw; }
+  if (!key) return null;
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(m[1]), additionalData: te.encode(owner + '\n' + k) }, key, unb64u(m[2]))); }
+  catch (e) { return null; }
+}
 /* global key/value (nothing personal) */
 export const gGet = async (env, k) => (await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind(k).first())?.v ?? null;
 export const gSet = (env, k, v) => env.DB.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v)).run();

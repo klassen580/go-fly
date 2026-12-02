@@ -599,7 +599,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
         <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
         <details class="small" id="sayList" style="margin-top:6px"><summary style="cursor:pointer">Voices this device offers Go Fly</summary><div id="sayListBody" class="small" style="margin-top:6px"></div></details>
-        <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android (Chrome shows one voice per accent, e.g. "English United States"): Settings → Accessibility → Text-to-speech output → gear next to Speech Services by Google → Install voice data → English (United States), and pick the voice you like; Go Fly's "English United States" then speaks with it. Close and reopen Go Fly after changing it.</div></div>
+        <div class="small muted" style="margin-top:4px">Your phone's own voice is the default: free, and it works offline. Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them), but the free daily allowance is small and shared by all pilots: about two briefings a day, then Go Fly switches back to the phone voice until 00:00 UTC. Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android (Chrome shows one voice per accent, e.g. "English United States"): Settings → Accessibility → Text-to-speech output → gear next to Speech Services by Google → Install voice data → English (United States), and pick the voice you like; Go Fly's "English United States" then speaks with it. Close and reopen Go Fly after changing it.</div></div>
       <div class="card" id="faCard">
         <h3>Filed flight plans</h3>
         <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b> in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge; Go Fly uses a small part of that).</p>
@@ -842,7 +842,7 @@ function sayUtter(t){const u=new SpeechSynthesisUtterance(t),v=sayVoice();if(v){
 /* Go Fly voices: natural speech made by Cloudflare Workers AI (Deepgram Aura-2) through /api/tts, signed-in pilots on the hosted app only.
    Played with Web Audio (resumed inside the tap, so iPhone and iPad allow it after the network wait). Falls back to the device voice. */
 const SAY_CLOUD={'cf:thalia':'Thalia (female)','cf:orion':'Orion (male)'};
-function sayCloudVoice(){const v=LS.get('sayVoice',APP_RELAY?'cf:thalia':'');return APP_RELAY&&navigator.onLine!==false&&SAY_CLOUD[v]?v.slice(3):null}
+function sayCloudVoice(){const v=LS.get('sayVoice','');return APP_RELAY&&navigator.onLine!==false&&SAY_CLOUD[v]?v.slice(3):null}
 /* one <audio> element, started inside the tap with a short silent clip so the phone lets it play the voice afterwards.
    An <audio> element is media, like a video: it plays with the iPhone's ringer switch off (Web Audio would be silenced). */
 const SAYC={run:0,el:null,url:null};
@@ -889,7 +889,7 @@ function sayListRender(){const b=$('#sayListBody');if(!b)return;const ss=window.
   $$('#sayListBody [data-sayi]').forEach(x=>x.onclick=()=>{const v=en[+x.dataset.sayi];ss.cancel();const u=new SpeechSynthesisUtterance('Calgary, wind two seven zero at twelve knots, visibility fifteen miles, broken at five thousand feet.');u.voice=v;u.lang=v.lang;u.rate=+LS.get('sayRate',1);ss.speak(u)})}
 function sayWire(){const sel=$('#sayVoice'),rt=$('#sayRate'),rv=$('#sayRateV'),tb=$('#sayTest');if(!sel)return;const ss=window.speechSynthesis;
   if(!ss&&!APP_RELAY){sel.disabled=tb.disabled=true;sel.innerHTML='<option>Not available on this device</option>';return}
-  const fill=()=>{const vs=sayVoices(),cur=LS.get('sayVoice',APP_RELAY?'cf:thalia':''),best=vs[0];sel.innerHTML=(APP_RELAY?`<optgroup label="Go Fly voices (natural, needs internet)">${Object.entries(SAY_CLOUD).map(([k,n])=>`<option value="${k}" ${k===cur?'selected':''}>${n}</option>`).join('')}</optgroup><optgroup label="This device">`:'')+`<option value="" ${cur===''?'selected':''}>Best on this device${best?' ('+esc(best.name)+')':''}</option>`+vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?'selected':''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')+(APP_RELAY?'</optgroup>':'')};
+  const fill=()=>{const vs=sayVoices(),cur=LS.get('sayVoice',''),best=vs[0];sel.innerHTML=(APP_RELAY?`<optgroup label="This device (free, works offline)">`:'')+`<option value="" ${cur===''?'selected':''}>Best on this device${best?' ('+esc(best.name)+')':''}</option>`+vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?'selected':''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')+(APP_RELAY?`</optgroup><optgroup label="Go Fly voices (natural; about 2 briefings a day for everyone, needs internet)">${Object.entries(SAY_CLOUD).map(([k,n])=>`<option value="${k}" ${k===cur?'selected':''}>${n}</option>`).join('')}</optgroup>`:'')};
   fill();if(ss&&ss.onvoiceschanged!==undefined)ss.onvoiceschanged=()=>{fill();sayListRender()};setTimeout(fill,800);
   if($('#sayList'))$('#sayList').ontoggle=()=>{if($('#sayList').open)sayListRender()};
   rt.value=LS.get('sayRate',1);rv.textContent=(+rt.value).toFixed(2)+'×';
@@ -934,7 +934,7 @@ const WHATSNEW={v:'2026-12-02',title:'New in Go Fly',items:[
   ['⚖️','CARs or CA2 duty limits','The duty calculator has a CARs ⇄ CA2 button: switch to the WestJet/Swoop–ALPA contract planning limits (planning table, overnight duties, rest, split duty).'],
   ['🗓','Roster in colour, Sunday first','Flying blue, days off green, office red, training and instructing light yellow. After the 1st of the month, sync FLICA and tap Update logbook to log last month with its final times.'],
   ['👪','Family link calendar','Your family page now has a two-month calendar: flying, away, instructing, office, SIM/GS, on call, days off and leave. No crew, flight numbers or notes.'],
-  ['🗣','Natural briefing voices','Thalia and Orion read your briefing (More → Sound), and the spoken briefing now sounds like a person: airport names, "broken at 800 feet", fractions. On Android, pick your phone voice in Text-to-speech settings.'],
+  ['🗣','A briefing that sounds like a person','The spoken briefing uses airport names, "broken at 800 feet" and fractions. It reads with your phone\'s voice (on Android, pick a better one in Text-to-speech settings); Thalia and Orion are optional natural voices under More → Sound, limited to about two briefings a day.'],
   ['✈','Cleaner weather','NOTAMs are easy to read, visibility shows as fractions (1/8 SM), and flight categories are simply VFR, MVFR and IFR.'],
   ['🔗','FLICA backup','If Send to Go Fly loses the link, tap Copy for Go Fly on FLICA, then Paste from FLICA in Go Fly.']]};
 function whatsNewShow(force){
@@ -959,7 +959,7 @@ setTimeout(()=>whatsNewShow(),1200);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.57';
+const APP_VER='2.58';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3703,6 +3703,7 @@ window.dutyDashHTML=()=>{const c=dutyCurrent();if(!c)return'';const{d,r}=c,now=D
   const rem=(r.limitEnd-now)/60000;
   return`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Duty</h3><div class="dcount ${on&&rem<60?'warn':''}"><span class="lab">${on?'FDP remaining':'Report in'}</span><b data-dutycd="${on?r.limitEnd:d.report}">${fHM(Math.abs((on?r.limitEnd:d.report)-now)/60000)}</b><span class="small">Max FDP ${fHM(r.max*60+r.ext)}${DSET.rules==='ca2'?' (CA2)':''} · latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}</span></div><div class="btnrow" style="margin-top:8px"><button class="btn sm pri" id="dBrief">Flight briefing</button><button class="btn sm" id="dDuty">Duty details</button></div></div>`};
 window.dutyTest={dutyMaxFor,dutyCalc,zoned,lhm,DSET};
+window.briefTest={tafAt,tafLine,tafSay,saySpeak,sayDur,briefItems};
 window.openDuty=()=>{SCH.view='duty';showSection('sched')};
 /* =====================================================================
    CHECKS - licence, medical and training expiries (synced; push reminders)
