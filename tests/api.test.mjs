@@ -274,7 +274,7 @@ test('fplan: owner only, needs the key, picks the flight from that airport, cach
     const q = `fplan?fno=WS131&dep=CYYC&off=${off}`;
     const r = await call(q, { token: await sign(claims()), env });
     assert.equal(r.status, 200);
-    assert.match(sentUrl, /^https:\/\/aeroapi\.flightaware\.com\/aeroapi\/flights\/WS131\?ident_type=designator&start=2026-12-10T09:00:00Z&end=2026-12-10T21:00:00Z$/);
+    assert.match(sentUrl, /^https:\/\/aeroapi\.flightaware\.com\/aeroapi\/flights\/WS131\?ident_type=designator&max_pages=1&start=2026-12-10T09:00:00Z&end=2026-12-10T21:00:00Z$/);
     assert.equal(sentKey, 'fa-test-key');
     assert.equal(r.json.route, 'CALGARY4 YYC J500 PIGLU KEVLA.VAST2'); assert.equal(r.json.altFt, 36000); assert.equal(r.json.speedKt, 452); assert.equal(r.json.eteMin, 80); assert.equal(r.json.reg, 'C-FNWD');
     const r2 = await call(q, { token: await sign(claims()), env });
@@ -307,6 +307,17 @@ test('fplan: owner only, needs the key, picks the flight from that airport, cach
     await call(`fplan?fno=WS131&dep=CYYC&off=${off + 10800e3}`, { token: t2, env });
     assert.equal(rowOf('pilot2@example.com', 'fp:OLD:CYYC:2026-01-01T00'), undefined, 'old answer removed');
     assert.ok(DB.raw.prepare("SELECT COUNT(*) n FROM p_kv WHERE owner=? AND k LIKE 'fp:%'").get('pilot2@example.com').n >= 1, 'fresh answers kept');
+    // monthly cap: real lookups are counted per pilot, saved answers aren't, and the cap stops the call before FlightAware is asked
+    const mk = 'faUse:' + new Date().toISOString().slice(0, 7), u0 = (await call('fa/key', { token: t2, env })).json;
+    assert.equal(u0.limit, 250); assert.equal(u0.used, +rowOf('pilot2@example.com', mk)); assert.ok(u0.used >= 3);
+    await call(`fplan?fno=WS131&dep=CYYC&off=${off + 10800e3}`, { token: t2, env });   // saved answer
+    assert.equal((await call('fa/key', { token: t2, env })).json.used, u0.used, 'a saved answer is free');
+    DB.raw.prepare('UPDATE p_kv SET v=? WHERE owner=? AND k=?').run('250', 'pilot2@example.com', mk);
+    DB.raw.prepare('INSERT INTO p_kv (owner, k, v) VALUES (?, ?, ?)').run('pilot2@example.com', 'faUse:2020-01', '99');
+    const before = calls, capped = await call(`fplan?fno=WS999&dep=CYYC&off=${off}`, { token: t2, env });
+    assert.equal(capped.status, 429); assert.equal(capped.json.limit, true); assert.equal(calls, before, 'FlightAware not asked once the cap is reached');
+    assert.equal((await call(`fplan?fno=WS998&dep=CYYC&off=${off}`, { token: await sign(claims()), env })).status, 200, "another pilot's count is separate");
+    assert.match(sentUrl, /max_pages=1/);
     await call('fa/key', { token: t2, env, method: 'POST', headers: J, body: JSON.stringify({ key: '' }) });
     assert.equal((await call('fa/key', { token: t2, env })).json.set, false, 'removed');
     assert.equal((await call('fplan?fno=WS131&dep=CY&off=1', { token: await sign(claims()), env })).status, 400);

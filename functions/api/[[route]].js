@@ -119,6 +119,9 @@ export function parseRvr(html, id) {
 }
 
 const TTS_VOICES = ['thalia', 'orion'], TTS_MAX = 1800, TTS_DAY = 40000;
+/* FlightAware lookups per pilot per calendar month (UTC). One lookup is one result set (max_pages=1). 250 keeps a pilot under
+   the Personal tier's free US$5 as long as a lookup costs 2 cents or less. */
+const FA_MONTH_MAX = 250;
 /* ---------- routes ---------- */
 export async function onRequest(ctx) {
   const { request, env } = ctx;
@@ -226,9 +229,15 @@ export async function onRequest(ctx) {
     const key = `fp:${fno}:${dep}:${new Date(off).toISOString().slice(0, 13)}`;
     try { const c = JSON.parse((await pGet(env, owner, key)) || 'null'); if (c && Date.now() - c.at < 20 * 60e3) return json({ ...c.v, cached: true }); } catch (e) { }
     const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+    // Go Fly's own monthly cap per pilot (FlightAware has no spending limit): counted before each real lookup, in one atomic
+    // statement, so even simultaneous requests can't pass it. Saved answers (above) don't count.
+    const mon = 'faUse:' + new Date().toISOString().slice(0, 7);
+    const cnt = await env.DB.prepare("INSERT INTO p_kv (owner, k, v) VALUES (?, ?, '1') ON CONFLICT(owner, k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING v").bind(owner, mon).first();
+    if (+(cnt && cnt.v) > FA_MONTH_MAX) return json({ error: `You've used this month's ${FA_MONTH_MAX} FlightAware lookups. Go Fly stops here so your free allowance can't be passed; it starts again on the 1st.`, limit: true }, 429);
+    if (+(cnt && cnt.v) === 1) { try { await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND k LIKE 'faUse:%' AND k<>?").bind(owner, mon).run(); } catch (e) { } }
     let j;
     try {
-      const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
+      const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&max_pages=1&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
       if (r.status === 401 || r.status === 403) return json({ error: 'FlightAware refused your key. Check it in More → Filed flight plans.', badKey: true }, 502);
       if (r.status === 429) return json({ error: 'FlightAware rate limit' }, 429);
       if (!r.ok) return json({ error: 'FlightAware ' + r.status }, 502);
@@ -255,7 +264,7 @@ export async function onRequest(ctx) {
       if (!k) await pDel(env, owner, 'faKey'); else await sSet(env, owner, 'faKey', k);
       return json({ set: !!k, site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY });
     }
-    return json({ set: !!(await pGet(env, owner, 'faKey')), site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY });
+    return json({ set: !!(await pGet(env, owner, 'faKey')), site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY, used: Math.min(FA_MONTH_MAX, +((await pGet(env, owner, 'faUse:' + new Date().toISOString().slice(0, 7))) || 0)), limit: FA_MONTH_MAX });
   }
 
 
