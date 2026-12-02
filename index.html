@@ -599,7 +599,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
         <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
         <details class="small" id="sayList" style="margin-top:6px"><summary style="cursor:pointer">Voices this device offers Go Fly</summary><div id="sayListBody" class="small" style="margin-top:6px"></div></details>
-        <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android: Settings → Text-to-speech → Google, and install a high-quality voice. Then pick it here.</div></div>
+        <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android (Chrome shows one voice per accent, e.g. "English United States"): Settings → Accessibility → Text-to-speech output → gear next to Speech Services by Google → Install voice data → English (United States), and pick the voice you like; Go Fly's "English United States" then speaks with it. Close and reopen Go Fly after changing it.</div></div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
@@ -826,7 +826,9 @@ function sndWire(){const on=$('#sndOn'),vol=$('#sndVol'),t=$('#sndTest'),pl=$('#
 /* ---------- briefing voice: the device's own voices; pick one, or let Go Fly pick the most natural-sounding English one ---------- */
 const SAYQ=v=>{const n=(v.name+' '+v.voiceURI).toLowerCase();let q=0;if(/natural|neural|premium|enhanced|wavenet|studio|journey/.test(n))q+=6;if(/siri/.test(n))q+=5;if(/google/.test(n))q+=3;if(/microsoft.*online/.test(n))q+=4;
   if(/en[-_]ca/i.test(v.lang))q+=2;else if(/en[-_](us|gb|au)/i.test(v.lang))q+=1;if(/compact|eloquence|espeak|fred|albert|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|bahh/.test(n))q-=8;if(v.localService===false)q+=1;return q};
-function sayVoices(){const ss=window.speechSynthesis;if(!ss)return[];return ss.getVoices().filter(v=>/^en/i.test(v.lang)).sort((a,b)=>SAYQ(b)-SAYQ(a)||a.name.localeCompare(b.name))}
+/* order: better-quality voices first, then the phone's own English, then US, Canadian, British (Android lists one voice per accent, as en_US etc.) */
+const sayLoc=v=>{const l=String(v.lang||'').replace('_','-').toLowerCase(),me=String(navigator.language||'').toLowerCase();return l===me?0:['en-us','en-ca','en-gb','en-au'].indexOf(l)+1||9};
+function sayVoices(){const ss=window.speechSynthesis;if(!ss)return[];return ss.getVoices().filter(v=>/^en/i.test(v.lang)).sort((a,b)=>SAYQ(b)-SAYQ(a)||sayLoc(a)-sayLoc(b)||a.name.localeCompare(b.name))}
 function sayVoice(){const vs=sayVoices(),want=LS.get('sayVoice','');return(want&&vs.find(v=>v.voiceURI===want))||vs[0]||null}
 function sayUtter(t){const u=new SpeechSynthesisUtterance(t),v=sayVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-CA';u.rate=+LS.get('sayRate',1);u.pitch=1;return u}
 /* Go Fly voices: natural speech made by Cloudflare Workers AI (Deepgram Aura-2) through /api/tts, signed-in pilots on the hosted app only.
@@ -872,7 +874,7 @@ function sayCloud(parts,voice,onDone){sayCloudStop();sayUnlock();const a=sayEl()
 /* every voice the browser hands to Go Fly, with a play button each: shows what the phone actually offers web apps */
 function sayListRender(){const b=$('#sayListBody');if(!b)return;const ss=window.speechSynthesis;
   if(!ss){b.textContent='This browser has no speech voices.';return}
-  const all=ss.getVoices(),en=all.filter(v=>/^en/i.test(v.lang)).sort((a,c)=>SAYQ(c)-SAYQ(a)||a.name.localeCompare(c.name));
+  const all=ss.getVoices(),en=sayVoices();
   const mode=matchMedia('(display-mode: standalone)').matches||navigator.standalone?'home-screen app':'browser tab';
   b.innerHTML=`<div class="muted" style="margin-bottom:4px">${all.length} voice${all.length===1?'':'s'} in total, ${en.length} English, in this ${mode}. Tap ▶ to hear one, then pick it above.</div>`+
     en.map((v,i)=>`<div class="row" style="gap:6px;padding:3px 0;border-top:1px solid var(--line)"><button class="btn sm" data-sayi="${i}" style="padding:2px 8px">▶</button><span style="flex:1">${esc(v.name)} <span class="muted">· ${esc(v.lang)}${v.localService===false?' · online':''}</span><br><span class="muted mono" style="font-size:10.5px;overflow-wrap:anywhere">${esc(v.voiceURI)}</span></span></div>`).join('');
@@ -925,7 +927,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.50';
+const APP_VER='2.51';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
