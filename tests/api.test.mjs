@@ -251,3 +251,9 @@ test('tts: signed-in pilots only, POST JSON, two voices, length and daily caps',
   assert.ok(n > 0 && n <= 23, 'capped at about 40,000 characters a day');
   assert.equal((await call('tts', { token: t, env: ENV(), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"text":"hi"}' })).status, 503, 'no AI binding');
 });
+
+test('tts: a used-up Workers AI allowance says so', async () => {
+  const AI = { run: async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
+  const r = await call('tts', { token: await sign(claims()), env: ENV({ AI }), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi' }) });
+  assert.equal(r.status, 429); assert.match(r.json.error, /allowance is used up/);
+});

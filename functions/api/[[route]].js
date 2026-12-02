@@ -236,7 +236,11 @@ export async function onRequest(ctx) {
         body = Uint8Array.from(atob(a), c => c.charCodeAt(0));
       }
       return new Response(body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    } catch (e) { return json({ error: 'Voice service unavailable' }, 502); }
+    } catch (e) {
+      // 4006: the account's free Workers AI allowance for the day is used up (resets 00:00 UTC)
+      if (/4006|daily free allocation|neurons/i.test(String(e && e.message || ''))) return json({ error: "Today's free Go Fly voice allowance is used up (it resets at 00:00 UTC)", limit: true }, 429);
+      return json({ error: 'Voice service unavailable' }, 502);
+    }
   }
 
   // admin: approve or remove pilots (the site owner can't be removed; removing keeps data unless purge is set)
