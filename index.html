@@ -606,6 +606,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <div class="small" id="faState" style="margin-bottom:6px">–</div>
         <div class="row" style="gap:6px"><input id="faKeyIn" placeholder="Paste your FlightAware AeroAPI key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn pri" id="faSave">Save</button></div>
         <div class="btnrow" style="margin-top:8px"><button class="btn" id="faHow">How to get your free key</button><button class="btn" id="faDel" style="display:none">Remove my key</button></div>
+        <div class="row small" style="gap:6px;margin-top:8px;align-items:center"><label for="fnoPre" style="flex:1">Airline code for your flight numbers (FLICA's 131 → <span id="fnoEx">WS131</span>)</label><input id="fnoPre" style="width:70px" maxlength="3" autocapitalize="characters" placeholder="WS"></div>
       </div>
       <div class="card">
         <h3>Data connection</h3>
@@ -648,6 +649,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
       <div class="card small muted">
         <h3>About</h3>
         <div class="btnrow" style="margin:0 0 8px"><button class="btn sm" id="wnAgain">What's new in Go Fly</button></div>
+        <div id="errBox" style="margin:0 0 8px"></div>
         <p style="margin-top:0"><b>Not for flight planning or navigation.</b> This is a convenience viewer for public data. Get official briefings and NOTAMs from NAV CANADA / FAA / your flight service before flight.</p>
         <p>Data: NOAA Aviation Weather Center (METAR, TAF, PIREP, SIGMET, airports, Canadian GFA images) · NAV CANADA CFPS weather feed (Canadian NOTAM, PIREP; an unofficial, undocumented feed that can change without notice) · Open-Meteo (model winds aloft, freezing level) · <a href="https://www.rainviewer.com" target="_blank" rel="noopener">Weather data by RainViewer</a> · Environment and Climate Change Canada (GeoMet radar) · adsb.lol / airplanes.live / OpenSky (ADS-B) · OpenStreetMap &amp; CARTO basemaps · Leaflet.</p>
         <p style="margin-bottom:0">METAR winds are true; ATIS and tower winds are magnetic. Station PIREPs combine NAV CANADA and NOAA; map PIREPs are NOAA only (NAV CANADA reports carry no coordinates).</p>
@@ -928,7 +930,10 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-02b',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-02c',title:'New in Go Fly',items:[
+  ['💾','Logbook backup reminder','If you haven\'t saved a copy of your logbook in 30 days, the Dashboard offers a one-tap backup file. Your logbook is still synced; this is an extra copy you keep.'],
+  ['✈️','Your airline\'s flight-number prefix','Filed flight plans and Update logbook use the prefix from your own logbook (or set it under More → Filed flight plans), so it isn\'t only WS.'],
+  ['🧰','Problem report','More → About lists recent errors on this device, with a Copy button to send to Derek.'],
   ['🛑','FlightAware can\'t run up a bill','Go Fly now stops at 250 filed-flight-plan lookups a month for each pilot and starts again on the 1st, so your free FlightAware allowance can\'t be passed. More → Filed flight plans shows how many you\'ve used.'],
   ['🔒','Safer behind the scenes','Your FlightAware and ATIS keys are now stored encrypted, and Go Fly only loads code and data from the services it uses. If a map, radar or traffic view ever looks blank after this update, tell Derek.'],
   ['📱','Your phone\'s voice reads the briefing','The phone voice is now the default: free, and it works offline. Thalia and Orion are still under More → Sound, limited to about two briefings a day for everyone.'],
@@ -954,15 +959,30 @@ function whatsNewShow(force){
   const close=()=>{LS.set('whatsNew',WHATSNEW.v);o.remove()};
   o.onclick=e=>{if(e.target===o)close()};$('#wnClose').onclick=close;$('#wnOk').onclick=close;
   document.addEventListener('keydown',function k(e){if(e.key==='Escape'){close();document.removeEventListener('keydown',k)}})}
+/* recent errors: many lookups fail quietly on purpose (a feed down, offline), so unexpected ones are kept here to find later.
+   Last 20, this device only, shown under More → About → Recent problems. No data from the page is stored, only the message. */
+const ERRS={list:(()=>{try{return JSON.parse(localStorage.getItem('gfw_errs')||'[]')}catch(e){return[]}})()};
+function errNote(msg,where){try{const m=String(msg||'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200);if(!m||/ResizeObserver|Script error\.?$|AbortError|The user aborted/.test(m))return;
+  const last=ERRS.list[0];if(last&&last.m===m&&Date.now()-last.t<60000){last.n=(last.n||1)+1}else ERRS.list.unshift({t:Date.now(),m,w:String(where||'').slice(0,40),v:typeof APP_VER!=='undefined'?APP_VER:''});
+  ERRS.list=ERRS.list.slice(0,20);localStorage.setItem('gfw_errs',JSON.stringify(ERRS.list));errRender()}catch(e){}}
+window.addEventListener('error',e=>errNote(e.message,(e.filename||'').split('/').pop()+':'+(e.lineno||'')));
+window.addEventListener('unhandledrejection',e=>errNote(e.reason&&(e.reason.message||e.reason),'promise'));
+window.errNote=errNote;
+function errRender(){const b=$('#errBox');if(!b)return;const L=ERRS.list;
+  b.innerHTML=L.length?`<details><summary class="small" style="cursor:pointer">Recent problems on this device (${L.length})</summary><div class="small mono" style="margin-top:6px;overflow-wrap:anywhere">${L.map(x=>`<div style="padding:3px 0;border-top:1px solid var(--line)">${esc(new Date(x.t).toISOString().slice(5,16).replace('T',' '))}Z ${x.n>1?'×'+x.n+' ':''}<span class="muted">${esc(x.v)} ${esc(x.w)}</span><br>${esc(x.m)}</div>`).join('')}</div>
+    <div class="btnrow" style="margin-top:6px"><button class="btn sm" id="errCopy">Copy for Derek</button><button class="btn sm" id="errClr">Clear</button></div></details>`:'<span class="small muted">No problems recorded on this device.</span>';
+  const c=$('#errCopy');if(c)c.onclick=()=>{const t=L.map(x=>`${new Date(x.t).toISOString()} v${x.v} ${x.w} ${x.n>1?'x'+x.n+' ':''}${x.m}`).join('\n');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied'),()=>toast('Copy blocked'))};
+  const k=$('#errClr');if(k)k.onclick=()=>{ERRS.list=[];localStorage.removeItem('gfw_errs');errRender()}}
 function whatsNewRender(){const b=$('#whatsNew');if(b)b.innerHTML=''}
 setTimeout(()=>{heroApply();whatsNewRender()},0);
 setTimeout(()=>whatsNewShow(),1200);
 {const b=$('#wnAgain');if(b)b.onclick=()=>whatsNewShow(true)}
+errRender();
 
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.58';
+const APP_VER='2.59';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1935,7 +1955,7 @@ async function renderDash(){
   else nf=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="small muted">No upcoming flights in your Schedule.</div><div class="btnrow" style="margin-top:10px"><button class="btn sm pri" id="dSched">Open Schedule</button></div></div>`;
   body.innerHTML=`<div id="dLaunch"></div><div class="card" id="dStnCard" style="position:relative;overflow:hidden"><svg class="compass-bg" viewBox="0 0 100 100"><use href="#i-rose"/></svg><h3>Station · ${esc(id)}</h3><div id="dStn" class="small muted">Loading weather…</div></div>
     <div class="dash-side">${window.dutyDashHTML?window.dutyDashHTML():''}<div class="card"><h3>Space weather</h3><div id="dSpace" class="small muted">Loading…</div></div>
-    ${nf}${window.checksDashHTML?window.checksDashHTML():''}</div>
+    ${nf}${window.checksDashHTML?window.checksDashHTML():''}${window.backupDashHTML?window.backupDashHTML():''}</div>
     <div class="card wide"><h3>Favourites board</h3><div id="dFav" class="fboard small muted">Loading…</div></div>
     <div class="card wide" id="dAlertCard" style="display:none"><h3>Recent alerts</h3><div id="dAlerts"></div></div>`;
   launchCard();
@@ -2747,7 +2767,7 @@ window.lgFromFlica=async(month,legs,label)=>{
   const fam=t=>/DH8|Q4|DHC.?8/i.test(t||'')?'Q':/73|7M|MAX|B3[89]/i.test(t||'')?'7':'';
   const typeFor=l=>{const want=l.fam;const f=LG.flights.find(x=>x.type&&x.fno&&fam(x.type)===want);return f?f.type:(want==='Q'?'DH8D':'B737')};
   /* flight numbers like the logbook's own (FLICA gives 131, the logbook may say WS131) */
-  const pre=(LG.flights.find(x=>/^[A-Z]{2,3}\s?\d/i.test(x.fno||''))||{fno:''}).fno.match(/^[A-Z]{2,3}/i);const px=pre?pre[0].toUpperCase():'';
+  const pre=(LG.flights.find(x=>/^[A-Z]{2,3}\s?\d/i.test(x.fno||''))||{fno:''}).fno.match(/^[A-Z]{2,3}/i);const px=typeof window.fnoPrefix==='function'?window.fnoPrefix():pre?pre[0].toUpperCase():'';
   const fnoD=f=>String(f||'').replace(/^[A-Z]{2,3}\s?/i,'').replace(/\D/g,'').replace(/^0+/,'');
   const rows=[];let noTz=0;
   for(const l of fl){
@@ -2823,11 +2843,22 @@ function dl(name,text,mime){const b=new Blob([text],{type:mime});const a=documen
 const csvCell=v=>{v=v==null?'':String(v);return/[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function lgCSV(){const h=LF.map(f=>f[1]);const rows=[...LG.flights].reverse().map(f=>LF.map(([k,,kind])=>csvCell(kind==='dur'&&f[k]!=null?Math.round(f[k]*100)/100:f[k])).join(','));return[h.join(','),...rows].join('\r\n')}
 const stamp=()=>new Date().toISOString().slice(0,10);
+/* a full logbook backup file (the same .json Import restores); remembers when, for the monthly reminder */
+function lgBackupNow(){dl(`gofly-logbook-${stamp()}.json`,JSON.stringify({app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),settings:LG.set,bf:LG.bf,airports:lgApUser(),flights:LG.flights}),'application/json');
+  const st=new Date().toISOString().slice(0,16).replace('T',' ')+'Z';LS.set('logbak',st);return st}
+/* Dashboard reminder once a backup is over 30 days old (or never made) and there are flights to lose */
+window.backupDashHTML=()=>{if(!LG.flights.length)return'';const last=Date.parse(String(LS.get('logbak','')).replace(' ','T'))||0,days=last?Math.floor((Date.now()-last)/864e5):null;
+  if(days!=null&&days<30)return'';if(+LS.get('logbakSnooze',0)>Date.now())return'';
+  return`<div class="card" id="bakCard"><h3>Logbook backup</h3><div class="small">${days==null?'You haven\'t saved a copy of your logbook yet.':`Your last backup was ${days} days ago.`} Go Fly syncs your logbook to your account, but a file of your own (in Files, Drive or email) is the safety net if anything ever goes wrong.</div>
+    <div class="btnrow" style="margin-top:8px"><button class="btn pri" id="bakNow">Download backup</button><button class="btn" id="bakLater">Remind me in a week</button></div></div>`};
+document.addEventListener('click',e=>{const t=e.target;if(!t||!t.id)return;
+  if(t.id==='bakNow'){lgBackupNow();toast('Backup downloaded. Keep it somewhere safe.');const c=$('#bakCard');if(c)c.remove()}
+  if(t.id==='bakLater'){LS.set('logbakSnooze',Date.now()+7*864e5);const c=$('#bakCard');if(c)c.remove()}});
 function lgData(){
   const set=LG.set;
   $('#lgView').innerHTML=`<div id="lgImp"></div>
   <div class="card"><h3>Back up</h3>
-    <p class="small muted" style="margin-top:0">Your logbook lives only in this browser on this device${LG.flights.length?` (${LG.flights.length.toLocaleString('en-CA')} flights)`:''}. Clearing website data or deleting the home-screen app erases it, so keep a backup in Files, Drive or email.</p>
+    <p class="small muted" style="margin-top:0">Your logbook${LG.flights.length?` (${LG.flights.length.toLocaleString('en-CA')} flights)`:''} is kept on this device and synced to your Go Fly account when you're signed in. Keep your own backup file in Files, Drive or email too; Go Fly reminds you on the Dashboard once a month.</p>
     <div class="btnrow"><button class="btn pri" id="lgBak">Download backup (.json)</button><button class="btn" id="lgExp">Export CSV</button></div>
     <div class="small muted" style="margin-top:6px" id="lgLastBak">Last backup: ${LS.get('logbak','')?esc(LS.get('logbak','')):'never'}</div></div>
   <div class="card"><h3>Import</h3>
@@ -2854,7 +2885,7 @@ function lgData(){
   <div style="height:70px"></div>`;
   $('#lgFmt').value=set.fmt;$('#lgBasis').value=set.basis;
   $('#lgFmt').onchange=e=>{set.fmt=e.target.value;lgPersist()};$('#lgBasis').onchange=e=>{set.basis=e.target.value;lgPersist()};
-  $('#lgBak').onclick=()=>{dl(`gofly-logbook-${stamp()}.json`,JSON.stringify({app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),settings:LG.set,bf:LG.bf,airports:lgApUser(),flights:LG.flights}),'application/json');const st=new Date().toISOString().slice(0,16).replace('T',' ')+'Z';LS.set('logbak',st);$('#lgLastBak').textContent='Last backup: '+st};
+  $('#lgBak').onclick=()=>{const st=lgBackupNow();$('#lgLastBak').textContent='Last backup: '+st};
   $('#lgExp').onclick=()=>{if(!LG.flights.length){toast('No flights to export');return}dl(`gofly-logbook-${stamp()}.csv`,lgCSV(),'text/csv')};
   $('#apAdd').onclick=()=>{const id=$('#ap_id').value.trim().toUpperCase(),la=parseFloat($('#ap_lat').value),lo=parseFloat($('#ap_lon').value);
     if(!/^[A-Z0-9]{3,4}$/.test(id)||!(Math.abs(la)<=90&&Math.abs(lo)<=180)){toast('Enter an airport code and decimal lat/lon');return}const u=lgApUser();u[id]=[la,lo];LS.set('logap',u);toast('Added '+id);lgData()};
@@ -3075,6 +3106,8 @@ async function faCardLoad(){const st=$('#faState');if(!st)return;
     $('#faDel').style.display=j.set?'':'none'}catch(e){st.textContent='Could not check: '+e.message}}
 function faCardWire(){if(!$('#faCard'))return;
   $('#faHow').onclick=()=>faHelp();
+  const pre=$('#fnoPre'),ex=()=>{$('#fnoEx').textContent=fnoPrefix()+'131'};pre.value=LS.get('fnoPrefix','');pre.placeholder=fnoPrefix();ex();
+  pre.onchange=()=>{const v=pre.value.trim().toUpperCase();if(v&&!/^[A-Z0-9]{2,3}$/.test(v)){toast('Use the 2 or 3 letter airline code, e.g. WS or WR');pre.value=LS.get('fnoPrefix','');return}LS.set('fnoPrefix',v);ex();toast(v?'Flight numbers will use '+v:'Using the code from your logbook')};
   $('#faSave').onclick=async()=>{const k=$('#faKeyIn').value.trim();if(!k){toast('Paste your key first');return}
     try{await window.goflyApi('fa/key',{method:'POST',body:JSON.stringify({key:k})});$('#faKeyIn').value='';toast('FlightAware key saved');FP.off=false;faCardLoad()}catch(e){toast(e.message)}};
   $('#faDel').onclick=async()=>{try{await window.goflyApi('fa/key',{method:'POST',body:JSON.stringify({key:''})});toast('Key removed');faCardLoad()}catch(e){toast(e.message)}};
@@ -3083,10 +3116,16 @@ faCardWire();
 /* filed flight plan from FlightAware (owner only; /api/fplan): from 3 h before off-block until 1 h after.
    A fresh briefing asks again; the server keeps each answer 20 min, so refreshing doesn't cost extra queries. */
 const FP={off:false};
+/* the airline code put in front of bare FLICA flight numbers (131 → WS131): the pilot's own setting, else the code their logbook
+   uses most, else WS */
+function fnoPrefix(){const v=String(LS.get('fnoPrefix','')).toUpperCase();if(/^[A-Z0-9]{2,3}$/.test(v))return v;
+  try{const c={};for(const f of (typeof LG!=='undefined'&&LG.flights)||[]){const m=/^([A-Z]{2,3})\s?\d/i.exec(f.fno||'');if(m)c[m[1].toUpperCase()]=(c[m[1].toUpperCase()]||0)+1}
+    const best=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];if(best)return best[0]}catch(e){}return'WS'}
+window.fnoPrefix=fnoPrefix;
 async function fpLoad(legs){if(!APP_RELAY||FP.off)return;const now=Date.now();
   await Promise.all(legs.map(async l=>{const x=l.x;if(x.dh||!x.fno||!/^\d|^[A-Z]{2}\d/i.test(x.fno)||x.src==='demo')return;
     if(l.off-now>3*3600e3){l.fp={later:true};return}if(now-l.off>3600e3)return;
-    const fno=/^\d/.test(x.fno)?'WS'+x.fno:String(x.fno).toUpperCase();
+    const fno=/^\d/.test(x.fno)?fnoPrefix()+x.fno:String(x.fno).toUpperCase();
     try{const r=await fetch(`/api/fplan?fno=${encodeURIComponent(fno)}&dep=${encodeURIComponent(x.from)}&off=${l.off}`,{credentials:'same-origin',redirect:'manual'});
       const j=await r.json().catch(()=>({}));
       if(r.status===503&&j.setup===false){l.fp={nokey:true};return}
@@ -3417,7 +3456,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'){const el=e.target.cl
 const TRIPC=['#3b82f6','#B99A58','#0f9d8a','#c2410c','#7c3aed','#be185d','#4d7c0f','#0369a1'];
 const tripColor=k=>{let h=0;for(const c of String(k))h=(h*31+c.charCodeAt(0))|0;return TRIPC[Math.abs(h)%TRIPC.length]};
 const KINDS={ins:['Instructing','rgba(253,224,71,.55)'],ofc:['Office','rgba(239,68,68,.5)'],off:['Off','rgba(34,197,94,.5)'],rsv:['Reserve','rgba(234,138,0,.5)'],trn:['Training','rgba(253,224,71,.55)'],vac:['Leave','rgba(20,184,166,.45)'],oth:['Other','rgba(127,127,127,.45)']};
-function evKind(x){const t=' '+((x.title||'')+' '+(x.kind||'')+' '+(x.notes||'')).toUpperCase()+' ';
+function evKind(x){const t=' '+((x.title||'')+' '+(x.kind||'')+' '+(x.label||'')+' '+(x.notes||'')).toUpperCase()+' ';
   if(/^H$/i.test(String(x.title||x.kind||'').trim()))return'off'; /* "H" days aren't days worked */
   if(/\b(SOF|OC[123])\b/.test(t))return'ofc';
   if(/\b(ING[A-Z0-9]*|T7[A-D])\b/.test(t))return'ins';

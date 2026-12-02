@@ -30,7 +30,7 @@ export function flightTimes(it, tz) {
 /* ---------- flight category ---------- */
 function visNum(v) { if (v == null || v === '') return null; if (typeof v === 'number') return v; let s = String(v).replace(/[P+SM]/g, '').trim(); const fr = x => { const [a, b] = x.split('/'); return +a / +b; }; if (s.includes(' ')) { const [a, b] = s.split(' '); return +a + fr(b); } if (s.includes('/')) return fr(s); const n = parseFloat(s); return isNaN(n) ? null : n; }
 function ceilingOf(clouds, vv) { let c = null; for (const x of clouds || []) if (['BKN', 'OVC', 'OVX'].includes(x.cover) && x.base != null) c = c == null ? x.base : Math.min(c, x.base); if (vv != null && (c == null || vv < c)) c = vv; return c; }
-function catOf(vis, ceil) { const v = vis == null ? 99 : vis, c = ceil == null ? 99999 : ceil; if (v < 3 || c < 1000) return 'IFR'; /* Go Fly shows VFR / MVFR / IFR only (no LIFR) */ if (v <= 5 || c <= 3000) return 'MVFR'; return 'VFR'; }
+export function catOf(vis, ceil) { const v = vis == null ? 99 : vis, c = ceil == null ? 99999 : ceil; if (v < 3 || c < 1000) return 'IFR'; /* Go Fly shows VFR / MVFR / IFR only (no LIFR) */ if (v <= 5 || c <= 3000) return 'MVFR'; return 'VFR'; }
 const RANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
 /* worst forecast category in the TAF within ±1 h of time t (ms) */
 function tafAt(taf, t) {

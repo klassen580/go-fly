@@ -64,6 +64,13 @@ Personal aviation weather / traffic / logbook / schedule web app. One admin (the
 - No `package.json` at the repo root (Pages would install it). Tests live in `tests/` and run with plain Node.
 - If the Pages output directory is the repo root, every committed file (README, CLAUDE.md, tests/) is served as a static file behind Access, so never commit secrets.
 
+## Upkeep helpers
+- Category and day-kind rules exist twice (browser `catOf`/`evKind` in index.html, server `catOf` in `_alerts.js` and `dayKind`/`isBlankDay` in `_family.js`); `tests/rules.test.mjs` extracts the browser copies and checks they agree. Change both and keep the test passing.
+- Errors: `errNote(msg, where)` (script 0, also `window.errNote`) keeps the last 20 uncaught errors and rejections in `gfw_errs` (URLs scrubbed, repeats merged); More → About (`errRender`, `#errBox`) shows them with Copy and Clear. Never put payload data in these notes.
+- Backup reminder: `lgBackupNow()` downloads the logbook JSON and sets `gfw_logbak`; the Dashboard card (`backupDashHTML`) shows after 30 days without one when there are flights; Later sets `gfw_logbakSnooze` for 7 days.
+- Flight-number prefix: `fnoPrefix()` (script 2, also `window.fnoPrefix`) is `gfw_fnoPrefix` (More → Filed flight plans), else the most common prefix in the logbook, else WS; used by `fpLoad` and `lgFromFlica`.
+- index.html is one large file on purpose for now: splitting it would change the service worker's cached file list and the `/flica-grab` markers, so do it only as its own planned change.
+
 ## Checks
 - `node --test tests/*.test.mjs`: API auth, family-page and multi-pilot isolation tests (no deps; `tests/d1.mjs` runs D1 on Node's built-in SQLite).
 - `node tests/smoke.mjs`: headless Chromium smoke test (needs Playwright; in CI it's installed outside the checkout). Both run in `.github/workflows/check.yml`.
