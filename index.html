@@ -927,7 +927,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.51';
+const APP_VER='2.52';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2470,7 +2470,7 @@ function lgDatalists(){
 /* aircraft type you last logged with this registration */
 function lgTypeForReg(reg){reg=String(reg||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!reg)return'';const f=LG.flights.find(x=>x.type&&String(x.reg||'').toUpperCase().replace(/[^A-Z0-9]/g,'')===reg);return f?f.type:''}
 function lgFormRender(){
-  const F=LGF.f,roles=[['pic','PIC'],['sic','SIC'],['picus','PICUS'],['dual','Dual']];
+  const F=LGF.f,roles=[['pic','PIC'],['sic','SIC'],['dual','Dual']];
   $('#lgForm').innerHTML=`
   <div class="row" style="margin-bottom:10px"><button class="btn" id="lfCancel">Cancel</button><div style="flex:1;text-align:center;font-weight:700">${LGF.isNew?'New flight':'Edit flight'}</div><button class="btn pri" id="lfSave">Save</button></div>
   <div class="card"><h3>Flight</h3><div class="fg">
@@ -2484,7 +2484,7 @@ function lgFormRender(){
     <div class="small muted" style="margin-top:6px">Block and air time fill in from the times. Durations accept 2.3 or 2:18.</div></div>
   <div class="card"><h3>Role</h3>
     <div class="seg">${roles.map(([k,n])=>`<button class="chipb ${F._role===k?'on':''}" data-role="${k}">${n}</button>`).join('')}</div>
-    <div class="fg c4">${fi('pic','PIC')}${fi('sic','SIC')}${fi('picus','PICUS')}${fi('dual','Dual')}</div>
+    <div class="fg c3">${fi('pic','PIC')}${fi('sic','SIC')}${fi('dual','Dual')}</div>
     <div class="small muted" style="margin-top:6px">Picking a role fills that column with the block time.</div></div>
   <div class="card"><h3>Night, takeoffs &amp; landings</h3>
     <div class="btnrow" style="margin-bottom:8px"><button class="btn sm" id="lfPF">I was pilot flying</button><button class="btn sm" id="lfNight">🌙 Calculate night</button></div>
@@ -2554,7 +2554,7 @@ function lgQuickRender(){
     ${ac.length?`<div class="seg" style="flex-wrap:wrap;margin-bottom:8px">${ac.map((a,i)=>`<button class="chipb ${a.type===F.type&&a.reg===F.reg?'on':''}" data-ac="${i}">${esc([a.type,a.reg].filter(Boolean).join(' · '))}</button>`).join('')}</div>`:''}
     <div class="fg">${inp('type','Type','B38M',cap+' list="dl_type"')}${inp('reg','Registration','C-FXXX',cap+' list="dl_reg"')}</div></div>
   <div class="card"><h3>Your role</h3>
-    <div class="seg" style="flex-wrap:wrap">${[['pic','PIC'],['sic','SIC'],['picus','PICUS'],['dual','Dual']].map(([k,n])=>`<button class="chipb ${F._role===k?'on':''}" data-qrole="${k}">${n}</button>`).join('')}</div>
+    <div class="seg" style="flex-wrap:wrap">${[['pic','PIC'],['sic','SIC'],['dual','Dual']].map(([k,n])=>`<button class="chipb ${F._role===k?'on':''}" data-qrole="${k}">${n}</button>`).join('')}</div>
     <div class="fg" style="margin-top:8px">${inp('pos','Crew position','CA / FO',cap+' list="dl_pos"')}</div>
     <h3 style="margin-top:12px">Pilot flying</h3><div class="small muted" style="margin:-4px 0 6px">Logs 1 takeoff and 1 landing</div>
     <div class="seg" style="flex-wrap:wrap">${[['','No'],['day','Day'],['night','Night']].map(([k,n])=>`<button class="chipb ${F._pf===k?'on':''}" data-qpf="${k}">${n}</button>`).join('')}</div></div>
