@@ -332,5 +332,6 @@ test('_headers: a Content-Security-Policy and the basic security headers ship wi
   for (const d of ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", 'connect-src ', 'script-src ']) assert.ok(csp.includes(d), 'missing ' + d);
   assert.ok(!/script-src[^;]*(\*|https:(?!\/\/))/.test(csp), 'scripts only from named hosts');
   assert.ok(!/connect-src[^;]* https:(?!\/\/)/.test(csp) && !/connect-src[^;]* \*( |;|$)/.test(csp), 'data requests only to named hosts');
+  assert.ok(!/connect-src[^;]* https:\/\/\*\.workers\.dev/.test(csp), 'proxies only on our own workers.dev subdomain');
   for (const x of ['X-Content-Type-Options: nosniff', 'X-Frame-Options: DENY', 'Referrer-Policy: no-referrer']) assert.ok(h.includes(x), 'missing ' + x);
 });

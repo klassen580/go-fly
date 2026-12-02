@@ -613,14 +613,14 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
         <p class="small" style="margin-top:0">Right now: <b id="routeNow">–</b></p>
         <label class="small muted">Your proxy URL (optional)</label>
-        <div class="row" style="margin:4px 0 8px"><input id="proxyUrl" placeholder="https://gofly-wx.yourname.workers.dev"><button class="btn" id="proxySave">Save</button></div>
+        <div class="row" style="margin:4px 0 8px"><input id="proxyUrl" placeholder="https://gofly-wx.goflywx.workers.dev"><button class="btn" id="proxySave">Save</button></div>
         <div class="btnrow"><button class="btn" id="proxyTest">Test connection</button><button class="btn" id="workerToggle">Show proxy code</button></div>
         <div id="testOut" class="small" style="margin-top:8px"></div>
         <div id="workerBox" style="display:none;margin-top:10px">
           <ol class="small muted" style="padding-left:18px;margin:0 0 8px">
             <li>Free account at cloudflare.com → Workers &amp; Pages → Create → Worker</li>
             <li>Paste the code below, Deploy, copy the *.workers.dev URL</li>
-            <li>Paste it in the box above and Save</li>
+            <li>Go Fly only talks to its own proxies for security, so send the URL to Derek: he adds it to Go Fly's list first.</li>
           </ol>
           <pre class="code" id="workerCode"></pre>
           <button class="btn sm" id="workerCopy" style="margin-top:6px">Copy code</button>
@@ -678,7 +678,9 @@ const jsq=s=>esc(JSON.stringify(String(s==null?'':s)));
 const two=n=>String(n).padStart(2,'0');
 const LS={get(k,d){try{const v=localStorage.getItem('gfw_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gfw_'+k,JSON.stringify(v))}catch(e){}}};
 const PROXY0='https://gofly-wx.goflywx.workers.dev';
-const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:LS.get('proxy','')||PROXY0,units:LS.get('units',{temp:'C',p:'inHg'}),
+// Only Go Fly's own Cloudflare workers are allowed (matches connect-src in _headers).
+const proxyOk=u=>/^https:\/\/[a-z0-9-]+\.goflywx\.workers\.dev\/?$/i.test(String(u||''));
+const S={tab:'wx',favs:LS.get('favs',['CYYC','CYBW','CYEG','CYQL']),proxy:proxyOk(LS.get('proxy',''))?LS.get('proxy',''):PROXY0,units:LS.get('units',{temp:'C',p:'inHg'}),
   cur:LS.get('cur','CYYC'),loc:LS.get('loc',null),auto:LS.get('auto',true),layers:LS.get('layers',{rv:true,eccc:false,metar:true,sigmet:false,pirep:false}),base:LS.get('base','dark')};
 
 /* ---------- toast / clock ---------- */
@@ -982,7 +984,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.59';
+const APP_VER='2.60';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1877,7 +1879,7 @@ function initMore(){
   $('#workerCode').textContent=WORKER;$('#proxyUrl').value=S.proxy;$('#uTemp').value=S.units.temp;$('#uP').value=S.units.p;$('#autoRef').checked=S.auto;
   $('#workerToggle').onclick=()=>{const b=$('#workerBox');const open=b.style.display==='none';b.style.display=open?'block':'none';$('#workerToggle').textContent=open?'Hide proxy code':'Show proxy code'};
   $('#workerCopy').onclick=async()=>{try{await navigator.clipboard.writeText(WORKER);toast('Copied')}catch(e){const r=document.createRange();r.selectNodeContents($('#workerCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Select + copy manually')}};
-  $('#proxySave').onclick=()=>{S.proxy=$('#proxyUrl').value.trim()||PROXY0;LS.set('proxy',S.proxy===PROXY0?'':S.proxy);$('#proxyUrl').value=S.proxy;S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
+  $('#proxySave').onclick=()=>{const v=$('#proxyUrl').value.trim().replace(/\/+$/,'');if(v&&!proxyOk(v)){toast('Only Go Fly\'s own proxies (….goflywx.workers.dev) are allowed. Ask Derek to add yours.');$('#proxyUrl').value=S.proxy;return}S.proxy=v||PROXY0;LS.set('proxy',S.proxy===PROXY0?'':S.proxy);$('#proxyUrl').value=S.proxy;S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
   $('#proxyTest').onclick=async()=>{
     const o=$('#testOut'),nm={app:'Go Fly server',own:'Cloudflare proxy',direct:'direct'};o.textContent='Testing…';cache.clear();
     const one=async(label,fn)=>{const t0=performance.now();try{await fn();return`<div><span style="color:var(--VFR)">✓ ${label}</span> via ${nm[S.routeBy[label==='NOAA (METAR/TAF)'?'aw':'nc']]||'?'} · ${Math.round(performance.now()-t0)} ms</div>`}catch(e){return`<div><span style="color:var(--IFR)">✗ ${label}</span> ${esc(e.message)}</div>`}};
