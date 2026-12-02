@@ -647,6 +647,7 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 
       <div class="card small muted">
         <h3>About</h3>
+        <div class="btnrow" style="margin:0 0 8px"><button class="btn sm" id="wnAgain">What's new in Go Fly</button></div>
         <p style="margin-top:0"><b>Not for flight planning or navigation.</b> This is a convenience viewer for public data. Get official briefings and NOTAMs from NAV CANADA / FAA / your flight service before flight.</p>
         <p>Data: NOAA Aviation Weather Center (METAR, TAF, PIREP, SIGMET, airports, Canadian GFA images) · NAV CANADA CFPS weather feed (Canadian NOTAM, PIREP; an unofficial, undocumented feed that can change without notice) · Open-Meteo (model winds aloft, freezing level) · <a href="https://www.rainviewer.com" target="_blank" rel="noopener">Weather data by RainViewer</a> · Environment and Climate Change Canada (GeoMet radar) · adsb.lol / airplanes.live / OpenSky (ADS-B) · OpenStreetMap &amp; CARTO basemaps · Leaflet.</p>
         <p style="margin-bottom:0">METAR winds are true; ATIS and tower winds are magnetic. Station PIREPs combine NAV CANADA and NOAA; map PIREPs are NOAA only (NAV CANADA reports carry no coordinates).</p>
@@ -925,16 +926,40 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
     catch(err){toast(err.message)}};
   if($('#heroDel'))$('#heroDel').onclick=()=>{LS.set('heroOwn','');if(LS.get('heroMode','')==='own')LS.set('heroMode','');heroApply()}}
 /* ---------- what's new (shown once per update) ---------- */
-const WHATSNEW={v:'2026-11-30b',items:['Fun stats: times around the Earth, days in the cockpit, milestones, firsts and “today in your logbook”, at the top of Logbook and under Logbook → Fun stats.','Version tag next to the clock flashes “Update ↻” when a newer Go Fly is out.','Pilots: Go Fly can now be shared. Each pilot gets their own private logbook, schedule, alerts and family link.','Header picture: choose the artwork or your own photo under More.','Crew: rate pilots you fly with (Awesome, Meh, Wiener) and add a note in Logbook → Crew; your briefing shows your history together. Private to you.','Logbook: quick + Add flight, a routes map that finds small strips, and corrected-file imports that update flights instead of duplicating them.']};
-function whatsNewRender(){const b=$('#whatsNew');if(!b)return;if(LS.get('whatsNew','')===WHATSNEW.v){b.innerHTML='';return}
-  b.innerHTML=`<div class="card" style="border-color:var(--brass)"><div class="row"><h3 style="flex:1;margin:0">What's new</h3><button class="btn sm" id="wnX">Got it</button></div><ul class="small" style="margin:8px 0 0 18px;padding:0">${WHATSNEW.items.map(t=>`<li style="margin-bottom:4px">${esc(t)}</li>`).join('')}</ul></div>`;
-  $('#wnX').onclick=()=>{LS.set('whatsNew',WHATSNEW.v);whatsNewRender()}}
+/* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
+   rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
+const WHATSNEW={v:'2026-12-02',title:'New in Go Fly',items:[
+  ['📋','Filed flight plans in your briefing','From about 3 hours before departure, each leg shows the filed route, cruise level, speed and en-route time, and checks turbulence and icing reports near your level. Add your own <b>free</b> FlightAware key under More → Filed flight plans (step-by-step help inside).'],
+  ['🌤','Destination weather now and at your ETA','The briefing shows the current weather in plain words and the forecast for your planned arrival time, and reads both aloud. Tap a key item (▾) to see the NOTAMs, TAF, METAR or pilot reports behind it.'],
+  ['⚖️','CARs or CA2 duty limits','The duty calculator has a CARs ⇄ CA2 button: switch to the WestJet/Swoop–ALPA contract planning limits (planning table, overnight duties, rest, split duty).'],
+  ['🗓','Roster in colour, Sunday first','Flying blue, days off green, office red, training and instructing light yellow. After the 1st of the month, sync FLICA and tap Update logbook to log last month with its final times.'],
+  ['👪','Family link calendar','Your family page now has a two-month calendar: flying, away, instructing, office, SIM/GS, on call, days off and leave. No crew, flight numbers or notes.'],
+  ['🗣','Natural briefing voices','Thalia and Orion read your briefing (More → Sound), and the spoken briefing now sounds like a person: airport names, "broken at 800 feet", fractions. On Android, pick your phone voice in Text-to-speech settings.'],
+  ['✈','Cleaner weather','NOTAMs are easy to read, visibility shows as fractions (1/8 SM), and flight categories are simply VFR, MVFR and IFR.'],
+  ['🔗','FLICA backup','If Send to Go Fly loses the link, tap Copy for Go Fly on FLICA, then Paste from FLICA in Go Fly.']]};
+function whatsNewShow(force){
+  /* not during the FLICA hand-off, and not in automated test browsers (navigator.webdriver) where it would cover the page */
+  if(!force&&(LS.get('whatsNew','')===WHATSNEW.v||/^#flica/.test(location.hash)||navigator.webdriver))return;
+  let o=$('#wnBox');if(o)o.remove();
+  o=document.createElement('div');o.id='wnBox';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-label',WHATSNEW.title);
+  o.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px';
+  o.innerHTML=`<div class="card" style="max-width:560px;width:100%;margin:0;border-color:var(--brass)">
+    <h3 style="display:flex;align-items:center">${esc(WHATSNEW.title)}<span style="flex:1"></span><span class="small mono muted" style="margin-right:8px">${esc(typeof APP_VER!=='undefined'?'v'+APP_VER:'')}</span><button class="btn sm" id="wnClose" aria-label="Close">✕</button></h3>
+    ${WHATSNEW.items.map(([ic,t,d])=>`<div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><div style="font-size:20px;line-height:1.2;width:26px;text-align:center" aria-hidden="true">${ic}</div><div><b>${esc(t)}</b><div class="small" style="margin-top:2px;line-height:1.5">${d}</div></div></div>`).join('')}
+    <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="wnOk">Got it</button></div></div>`;
+  document.body.append(o);
+  const close=()=>{LS.set('whatsNew',WHATSNEW.v);o.remove()};
+  o.onclick=e=>{if(e.target===o)close()};$('#wnClose').onclick=close;$('#wnOk').onclick=close;
+  document.addEventListener('keydown',function k(e){if(e.key==='Escape'){close();document.removeEventListener('keydown',k)}})}
+function whatsNewRender(){const b=$('#whatsNew');if(b)b.innerHTML=''}
 setTimeout(()=>{heroApply();whatsNewRender()},0);
+setTimeout(()=>whatsNewShow(),1200);
+{const b=$('#wnAgain');if(b)b.onclick=()=>whatsNewShow(true)}
 
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.56';
+const APP_VER='2.57';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
