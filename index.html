@@ -433,6 +433,9 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 .funGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.funGrid .funt{background:var(--card2);border-radius:10px;padding:10px 6px}
 .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.badge{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:3px 9px;font-size:12px;font-weight:600}.badge small{color:var(--mut);font-weight:400;margin-left:4px}
 @media (prefers-reduced-motion:reduce){.funban .funt{animation:none}}
+.mnav{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}.mnav a{padding:6px 12px;border:1px solid var(--line,#8884);border-radius:999px;font-size:13px;text-decoration:none;color:inherit}
+.card.about{display:block}
+.mgrp{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin:18px 4px 6px;scroll-margin-top:70px}
 </style>
 </head>
 <body>
@@ -587,19 +590,9 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
 
     <!-- MORE -->
     <section id="tab-more" class="tab">
-      <div class="card"><h3>Appearance</h3><div class="theme-pick"><button class="day" data-theme-pick="day">Heritage Day<small>Parchment · Navy · Brass</small></button><button class="night" data-theme-pick="night">Heritage Night<small>Instrument black · Amber · Brass</small></button></div>
-        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="spxOn" style="width:auto"> 🚀 SpaceX launch-day card on the Dashboard</label></div>
+      <div class="mnav"><a href="#mg-acct" data-mjump="mg-acct">Your account</a><a href="#mg-look" data-mjump="mg-look">Look &amp; sound</a><a href="#mg-help" data-mjump="mg-help">Help &amp; info</a></div>
+      <h2 class="mgrp" id="mg-acct">Your account</h2>
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
-      <div class="card" id="pilotCard" style="display:none"><h3>Pilots</h3><div id="pilotBody" class="small muted">Loading…</div></div>
-      <div class="card" id="heroCard"><h3>Header picture</h3><div id="heroBody"></div></div>
-      <div class="card" id="famCard"><h3>Family link</h3><div id="famBody" class="small muted">Loading…</div></div>
-      <div class="card" id="sndCard"><h3>Sound</h3><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sndOn"> Fly-by when you open Go Fly</label>
-        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Aircraft</span><select id="sndPlane" style="flex:1"><option value="p51">P-51 Mustang</option><option value="m20">Mooney M20C</option><option value="dc3">DC-3</option><option value="b737">Boeing 737</option><option value="f18">F/A-18 Hornet</option><option value="mix">A different one each time</option></select></div><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div>
-        <h3 style="margin-top:14px">Briefing voice</h3>
-        <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
-        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
-        <details class="small" id="sayList" style="margin-top:6px"><summary style="cursor:pointer">Voices this device offers Go Fly</summary><div id="sayListBody" class="small" style="margin-top:6px"></div></details>
-        <div class="small muted" style="margin-top:4px">Your phone's own voice is the default: free, and it works offline. Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them), but the free daily allowance is small and shared by all pilots: about two briefings a day, then Go Fly switches back to the phone voice until 00:00 UTC. Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android (Chrome shows one voice per accent, e.g. "English United States"): Settings → Accessibility → Text-to-speech output → gear next to Speech Services by Google → Install voice data → English (United States), and pick the voice you like; Go Fly's "English United States" then speaks with it. Close and reopen Go Fly after changing it.</div></div>
       <div class="card" id="faCard">
         <h3>Filed flight plans</h3>
         <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b> in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge). FlightAware has no spending limit of its own, so <b>Go Fly stops at 250 lookups a month</b> to keep you inside the free amount.</p>
@@ -607,6 +600,45 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <div class="row" style="gap:6px"><input id="faKeyIn" placeholder="Paste your FlightAware AeroAPI key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn pri" id="faSave">Save</button></div>
         <div class="btnrow" style="margin-top:8px"><button class="btn" id="faHow">How to get your free key</button><button class="btn" id="faDel" style="display:none">Remove my key</button></div>
         <div class="row small" style="gap:6px;margin-top:8px;align-items:center"><label for="fnoPre" style="flex:1">Airline code for your flight numbers (FLICA's 131 → <span id="fnoEx">WS131</span>)</label><input id="fnoPre" style="width:70px" maxlength="3" autocapitalize="characters" placeholder="WS"></div>
+      </div>
+      <div class="card" id="famCard"><h3>Family link</h3><div id="famBody" class="small muted">Loading…</div></div>
+      <div class="card" id="pilotCard" style="display:none"><h3>Pilots</h3><div id="pilotBody" class="small muted">Loading…</div></div>
+      <h2 class="mgrp" id="mg-look">Look &amp; sound</h2>
+      <div class="card"><h3>Appearance</h3><div class="theme-pick"><button class="day" data-theme-pick="day">Heritage Day<small>Parchment · Navy · Brass</small></button><button class="night" data-theme-pick="night">Heritage Night<small>Instrument black · Amber · Brass</small></button></div>
+        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="spxOn" style="width:auto"> 🚀 SpaceX launch-day card on the Dashboard</label></div>
+      <div class="card" id="heroCard"><h3>Header picture</h3><div id="heroBody"></div></div>
+      <div class="card" id="sndCard"><h3>Sound</h3><label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sndOn"> Fly-by when you open Go Fly</label>
+        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Aircraft</span><select id="sndPlane" style="flex:1"><option value="p51">P-51 Mustang</option><option value="m20">Mooney M20C</option><option value="dc3">DC-3</option><option value="b737">Boeing 737</option><option value="f18">F/A-18 Hornet</option><option value="mix">A different one each time</option></select></div><div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Volume</span><input type="range" id="sndVol" min="0.05" max="1" step="0.05" style="flex:1"><button class="btn sm" id="sndTest">Play</button></div><div class="small muted" style="margin-top:4px">Plays quietly on your first tap after opening (phones don't allow sound before that). Follows your phone's silent switch.</div>
+        <h3 style="margin-top:14px">Briefing voice</h3>
+        <div class="row" style="gap:8px;align-items:center"><select id="sayVoice" style="flex:1"><option value="">Best voice on this device</option></select><button class="btn sm" id="sayTest">Hear it</button></div>
+        <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
+        <details class="small" id="sayList" style="margin-top:6px"><summary style="cursor:pointer">Voices this device offers Go Fly</summary><div id="sayListBody" class="small" style="margin-top:6px"></div></details>
+        <div class="small muted" style="margin-top:4px">Your phone's own voice is the default: free, and it works offline. Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them), but the free daily allowance is small and shared by all pilots: about two briefings a day, then Go Fly switches back to the phone voice until 00:00 UTC. Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android (Chrome shows one voice per accent, e.g. "English United States"): Settings → Accessibility → Text-to-speech output → gear next to Speech Services by Google → Install voice data → English (United States), and pick the voice you like; Go Fly's "English United States" then speaks with it. Close and reopen Go Fly after changing it.</div></div>
+      <div class="card">
+        <h3>Units &amp; refresh</h3>
+        <div class="grid">
+          <div><label class="small muted">Temperature</label><select id="uTemp"><option value="C">°C</option><option value="F">°F</option></select></div>
+          <div><label class="small muted">Pressure</label><select id="uP"><option value="inHg">inHg (A-setting)</option><option value="hPa">hPa (QNH)</option></select></div>
+        </div>
+        <label class="row small" style="margin-top:10px"><input type="checkbox" id="autoRef" style="width:auto"> Auto-refresh every 5 min</label>
+      </div>
+      <h2 class="mgrp" id="mg-help">Help &amp; info</h2>
+      <div class="card small muted about">
+        <h3>About</h3>
+        <div class="btnrow" style="margin:0 0 8px"><button class="btn sm" id="wnAgain">What's new in Go Fly</button></div>
+        <div id="errBox" style="margin:0 0 8px"></div>
+        <p style="margin-top:0"><b>Not for flight planning or navigation.</b> This is a convenience viewer for public data. Get official briefings and NOTAMs from NAV CANADA / FAA / your flight service before flight.</p>
+        <p>Data: NOAA Aviation Weather Center (METAR, TAF, PIREP, SIGMET, airports, Canadian GFA images) · NAV CANADA CFPS weather feed (Canadian NOTAM, PIREP; an unofficial, undocumented feed that can change without notice) · Open-Meteo (model winds aloft, freezing level) · <a href="https://www.rainviewer.com" target="_blank" rel="noopener">Weather data by RainViewer</a> · Environment and Climate Change Canada (GeoMet radar) · adsb.lol / airplanes.live / OpenSky (ADS-B) · OpenStreetMap &amp; CARTO basemaps · Leaflet.</p>
+        <p style="margin-bottom:0">METAR winds are true; ATIS and tower winds are magnetic. Station PIREPs combine NAV CANADA and NOAA; map PIREPs are NOAA only (NAV CANADA reports carry no coordinates).</p>
+      </div>
+      <div class="card links">
+        <h3>Official sources &amp; more</h3>
+        <a href="https://flightplanning.navcanada.ca/" target="_blank" rel="noopener">NAV CANADA flight planning, GFA &amp; weather cameras ↗</a>
+        <a href="https://weather.gc.ca/radar/" target="_blank" rel="noopener">Environment Canada radar ↗</a>
+        <a href="https://aviationweather.gov/" target="_blank" rel="noopener">NOAA Aviation Weather Center ↗</a>
+        <a href="https://weathercams.faa.gov/" target="_blank" rel="noopener">FAA weather cameras ↗</a>
+        <a href="https://globe.adsb.lol/" target="_blank" rel="noopener">ADS-B globe (adsb.lol) ↗</a>
+        <a href="https://www.windy.com/" target="_blank" rel="noopener">Windy ↗</a>
       </div>
       <div class="card">
         <h3>Data connection</h3>
@@ -620,39 +652,11 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
           <ol class="small muted" style="padding-left:18px;margin:0 0 8px">
             <li>Free account at cloudflare.com → Workers &amp; Pages → Create → Worker</li>
             <li>Paste the code below, Deploy, copy the *.workers.dev URL</li>
-            <li>Go Fly only talks to its own proxies for security, so send the URL to Derek: he adds it to Go Fly's list first.</li>
+            <li>Go Fly only talks to its own proxies for security, so send the URL to whoever runs your Go Fly (the admin who approved you): they add it to Go Fly's list first.</li>
           </ol>
           <pre class="code" id="workerCode"></pre>
           <button class="btn sm" id="workerCopy" style="margin-top:6px">Copy code</button>
         </div>
-      </div>
-
-      <div class="card">
-        <h3>Units &amp; refresh</h3>
-        <div class="grid">
-          <div><label class="small muted">Temperature</label><select id="uTemp"><option value="C">°C</option><option value="F">°F</option></select></div>
-          <div><label class="small muted">Pressure</label><select id="uP"><option value="inHg">inHg (A-setting)</option><option value="hPa">hPa (QNH)</option></select></div>
-        </div>
-        <label class="row small" style="margin-top:10px"><input type="checkbox" id="autoRef" style="width:auto"> Auto-refresh every 5 min</label>
-      </div>
-
-      <div class="card links">
-        <h3>Official sources &amp; more</h3>
-        <a href="https://flightplanning.navcanada.ca/" target="_blank" rel="noopener">NAV CANADA flight planning, GFA &amp; weather cameras ↗</a>
-        <a href="https://weather.gc.ca/radar/" target="_blank" rel="noopener">Environment Canada radar ↗</a>
-        <a href="https://aviationweather.gov/" target="_blank" rel="noopener">NOAA Aviation Weather Center ↗</a>
-        <a href="https://weathercams.faa.gov/" target="_blank" rel="noopener">FAA weather cameras ↗</a>
-        <a href="https://globe.adsb.lol/" target="_blank" rel="noopener">ADS-B globe (adsb.lol) ↗</a>
-        <a href="https://www.windy.com/" target="_blank" rel="noopener">Windy ↗</a>
-      </div>
-
-      <div class="card small muted">
-        <h3>About</h3>
-        <div class="btnrow" style="margin:0 0 8px"><button class="btn sm" id="wnAgain">What's new in Go Fly</button></div>
-        <div id="errBox" style="margin:0 0 8px"></div>
-        <p style="margin-top:0"><b>Not for flight planning or navigation.</b> This is a convenience viewer for public data. Get official briefings and NOTAMs from NAV CANADA / FAA / your flight service before flight.</p>
-        <p>Data: NOAA Aviation Weather Center (METAR, TAF, PIREP, SIGMET, airports, Canadian GFA images) · NAV CANADA CFPS weather feed (Canadian NOTAM, PIREP; an unofficial, undocumented feed that can change without notice) · Open-Meteo (model winds aloft, freezing level) · <a href="https://www.rainviewer.com" target="_blank" rel="noopener">Weather data by RainViewer</a> · Environment and Climate Change Canada (GeoMet radar) · adsb.lol / airplanes.live / OpenSky (ADS-B) · OpenStreetMap &amp; CARTO basemaps · Leaflet.</p>
-        <p style="margin-bottom:0">METAR winds are true; ATIS and tower winds are magnetic. Station PIREPs combine NAV CANADA and NOAA; map PIREPs are NOAA only (NAV CANADA reports carry no coordinates).</p>
       </div>
     </section>
   </main>
@@ -677,6 +681,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const jsq=s=>esc(JSON.stringify(String(s==null?'':s)));
 const two=n=>String(n).padStart(2,'0');
 const LS={get(k,d){try{const v=localStorage.getItem('gfw_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gfw_'+k,JSON.stringify(v))}catch(e){}}};
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-mjump]');if(!a)return;e.preventDefault();const t=document.getElementById(a.dataset.mjump);if(t)t.scrollIntoView({behavior:'smooth',block:'start'})});
 const PROXY0='https://gofly-wx.goflywx.workers.dev';
 // Only Go Fly's own Cloudflare workers are allowed (matches connect-src in _headers).
 const proxyOk=u=>/^https:\/\/[a-z0-9-]+\.goflywx\.workers\.dev\/?$/i.test(String(u||''));
@@ -932,12 +937,14 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-02c',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-02d',title:'New in Go Fly',items:[
+  ['📚','Update logbook on any device','After you sync FLICA on one device, your other phones and tablets know too, so Update logbook works wherever you open Go Fly.'],
+  ['🧭','Tidier More page','Settings are grouped into Your account, Look & sound, and Help & info, with shortcuts at the top.'],
   ['💾','Logbook backup reminder','If you haven\'t saved a copy of your logbook in 30 days, the Dashboard offers a one-tap backup file. Your logbook is still synced; this is an extra copy you keep.'],
   ['✈️','Your airline\'s flight-number prefix','Filed flight plans and Update logbook use the prefix from your own logbook (or set it under More → Filed flight plans), so it isn\'t only WS.'],
-  ['🧰','Problem report','More → About lists recent errors on this device, with a Copy button to send to Derek.'],
+  ['🧰','Problem report','More → About lists recent errors on this device, with a Copy button so you can send them to the Go Fly admin.'],
   ['🛑','FlightAware can\'t run up a bill','Go Fly now stops at 250 filed-flight-plan lookups a month for each pilot and starts again on the 1st, so your free FlightAware allowance can\'t be passed. More → Filed flight plans shows how many you\'ve used.'],
-  ['🔒','Safer behind the scenes','Your FlightAware and ATIS keys are now stored encrypted, and Go Fly only loads code and data from the services it uses. If a map, radar or traffic view ever looks blank after this update, tell Derek.'],
+  ['🔒','Safer behind the scenes','Your FlightAware and ATIS keys are now stored encrypted, and Go Fly only loads code and data from the services it uses. If a map, radar or traffic view ever looks blank after this update, copy the problem report under More → About and send it to your Go Fly admin.'],
   ['📱','Your phone\'s voice reads the briefing','The phone voice is now the default: free, and it works offline. Thalia and Orion are still under More → Sound, limited to about two briefings a day for everyone.'],
   ['📋','Filed flight plans in your briefing','From about 3 hours before departure, each leg shows the filed route, cruise level, speed and en-route time, and checks turbulence and icing reports near your level. Add your own <b>free</b> FlightAware key under More → Filed flight plans (step-by-step help inside).'],
   ['🌤','Destination weather now and at your ETA','The briefing shows the current weather in plain words and the forecast for your planned arrival time, and reads both aloud. Tap a key item (▾) to see the NOTAMs, TAF, METAR or pilot reports behind it.'],
@@ -972,7 +979,7 @@ window.addEventListener('unhandledrejection',e=>errNote(e.reason&&(e.reason.mess
 window.errNote=errNote;
 function errRender(){const b=$('#errBox');if(!b)return;const L=ERRS.list;
   b.innerHTML=L.length?`<details><summary class="small" style="cursor:pointer">Recent problems on this device (${L.length})</summary><div class="small mono" style="margin-top:6px;overflow-wrap:anywhere">${L.map(x=>`<div style="padding:3px 0;border-top:1px solid var(--line)">${esc(new Date(x.t).toISOString().slice(5,16).replace('T',' '))}Z ${x.n>1?'×'+x.n+' ':''}<span class="muted">${esc(x.v)} ${esc(x.w)}</span><br>${esc(x.m)}</div>`).join('')}</div>
-    <div class="btnrow" style="margin-top:6px"><button class="btn sm" id="errCopy">Copy for Derek</button><button class="btn sm" id="errClr">Clear</button></div></details>`:'<span class="small muted">No problems recorded on this device.</span>';
+    <div class="btnrow" style="margin-top:6px"><button class="btn sm" id="errCopy">Copy report</button><button class="btn sm" id="errClr">Clear</button></div></details>`:'<span class="small muted">No problems recorded on this device.</span>';
   const c=$('#errCopy');if(c)c.onclick=()=>{const t=L.map(x=>`${new Date(x.t).toISOString()} v${x.v} ${x.w} ${x.n>1?'x'+x.n+' ':''}${x.m}`).join('\n');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied'),()=>toast('Copy blocked'))};
   const k=$('#errClr');if(k)k.onclick=()=>{ERRS.list=[];localStorage.removeItem('gfw_errs');errRender()}}
 function whatsNewRender(){const b=$('#whatsNew');if(b)b.innerHTML=''}
@@ -984,7 +991,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.60';
+const APP_VER='2.61';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -1879,7 +1886,7 @@ function initMore(){
   $('#workerCode').textContent=WORKER;$('#proxyUrl').value=S.proxy;$('#uTemp').value=S.units.temp;$('#uP').value=S.units.p;$('#autoRef').checked=S.auto;
   $('#workerToggle').onclick=()=>{const b=$('#workerBox');const open=b.style.display==='none';b.style.display=open?'block':'none';$('#workerToggle').textContent=open?'Hide proxy code':'Show proxy code'};
   $('#workerCopy').onclick=async()=>{try{await navigator.clipboard.writeText(WORKER);toast('Copied')}catch(e){const r=document.createRange();r.selectNodeContents($('#workerCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Select + copy manually')}};
-  $('#proxySave').onclick=()=>{const v=$('#proxyUrl').value.trim().replace(/\/+$/,'');if(v&&!proxyOk(v)){toast('Only Go Fly\'s own proxies (….goflywx.workers.dev) are allowed. Ask Derek to add yours.');$('#proxyUrl').value=S.proxy;return}S.proxy=v||PROXY0;LS.set('proxy',S.proxy===PROXY0?'':S.proxy);$('#proxyUrl').value=S.proxy;S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
+  $('#proxySave').onclick=()=>{const v=$('#proxyUrl').value.trim().replace(/\/+$/,'');if(v&&!proxyOk(v)){toast('Only Go Fly\'s own proxies (….goflywx.workers.dev) are allowed. Ask your Go Fly admin to add yours.');$('#proxyUrl').value=S.proxy;return}S.proxy=v||PROXY0;LS.set('proxy',S.proxy===PROXY0?'':S.proxy);$('#proxyUrl').value=S.proxy;S.routeBy={};LS.set('routeBy',{});cache.clear();toast(S.proxy?'Proxy saved':'Proxy cleared')};
   $('#proxyTest').onclick=async()=>{
     const o=$('#testOut'),nm={app:'Go Fly server',own:'Cloudflare proxy',direct:'direct'};o.textContent='Testing…';cache.clear();
     const one=async(label,fn)=>{const t0=performance.now();try{await fn();return`<div><span style="color:var(--VFR)">✓ ${label}</span> via ${nm[S.routeBy[label==='NOAA (METAR/TAF)'?'aw':'nc']]||'?'} · ${Math.round(performance.now()-t0)} ms</div>`}catch(e){return`<div><span style="color:var(--IFR)">✗ ${label}</span> ${esc(e.message)}</div>`}};
@@ -4322,8 +4329,11 @@ flicaInbound();
 (function(){
 const ON_WEB=location.protocol==='https:';
 const ARR={log:'log',logbf:'logbf',sched:'sched',checks:'checks',crew:'crew'};            // stores that are lists of {id}
-const ONE={logmeta:()=>({set:LS.get('logset',{}),ap:LS.get('logap',{})}),prefs:()=>({favs:LS.get('favs',[]),units:LS.get('units',{})})};
-const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_checks','gfw_crew','gfw_logset','gfw_logap','gfw_favs','gfw_units']);
+const ONE={logmeta:()=>({set:LS.get('logset',{}),ap:LS.get('logap',{})}),prefs:()=>({favs:LS.get('favs',[]),units:LS.get('units',{})}),
+  flicameta:()=>({months:LS.get('flicaMonths',{}),logged:LS.get('flicaLogged',{})})};   // when each FLICA month was imported / logged, so Update logbook works on every device
+// per month, keep whichever device's record is newer
+const fmMerge=(a,b,at)=>{const o={...(a||{})};for(const k in (b||{})){const x=o[k],y=b[k];if(!x||String(at?y&&y.at:y)>String(at?x.at:x))o[k]=y}return o};
+const WATCH=new Set(['gfw_log','gfw_logbf','gfw_sched','gfw_checks','gfw_crew','gfw_logset','gfw_logap','gfw_favs','gfw_units','gfw_flicaMonths','gfw_flicaLogged']);
 const Y={busy:false,me:null,state:'',last:LS.get('syncLastAt',''),timer:null,applying:false};
 const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h.toString(36)+':'+s.length};
 const snapGet=()=>LS.get('syncSnap',null),snapSet=v=>LS.set('syncSnap',v);
@@ -4340,7 +4350,8 @@ function writeLocal(store,map){ // map id->data
   if(ARR[store]){LS.set(ARR[store],[...map.values()]);return}
   const d=[...map.values()][0];if(!d)return;
   if(store==='logmeta'){if(d.set)LS.set('logset',d.set);if(d.ap)LS.set('logap',d.ap)}
-  if(store==='prefs'){if(Array.isArray(d.favs))LS.set('favs',d.favs);if(d.units)LS.set('units',d.units)}}
+  if(store==='prefs'){if(Array.isArray(d.favs))LS.set('favs',d.favs);if(d.units)LS.set('units',d.units)}
+  if(store==='flicameta'){LS.set('flicaMonths',fmMerge(LS.get('flicaMonths',{}),d.months,true));LS.set('flicaLogged',fmMerge(LS.get('flicaLogged',{}),d.logged,false))}}
 function applyServer(records,firstTime){
   const by={};for(const r of localRecords()){(by[r.store]=by[r.store]||new Map()).set(r.id,r.data)}
   const snap=snapGet()||{},changed=new Set();
@@ -4355,7 +4366,7 @@ function applyServer(records,firstTime){
   Y.applying=true;try{for(const st of changed)writeLocal(st,by[st])}finally{Y.applying=false}
   snapSet(snap);
   if(changed.has('log')||changed.has('logbf')||changed.has('logmeta'))window.lgReload&&window.lgReload();
-  if(changed.has('sched'))window.schReloadData&&window.schReloadData();
+  if(changed.has('sched')||changed.has('flicameta'))window.schReloadData&&window.schReloadData();
   if(changed.has('checks'))window.chkReload&&window.chkReload();
   if(changed.has('crew')){window.crewReload&&window.crewReload();window.crewBriefRefresh&&window.crewBriefRefresh()}
   if(changed.has('prefs')){S.favs=LS.get('favs',S.favs);S.units=LS.get('units',S.units);if(S.tab==='fav')loadFavs()}

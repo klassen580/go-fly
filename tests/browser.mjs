@@ -123,6 +123,24 @@ await test('route briefing escapes en-route station ids from the feed', async ()
   await ctx.close();
 });
 
+await test('FLICA import and logbook dates sync between a pilot\'s devices (newer per month wins)', async () => {
+  const api = makeApi();
+  const init = ([a, b]) => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_syncEmail', '"a@x.test"'); localStorage.setItem('gfw_flicaMonths', a); localStorage.setItem('gfw_flicaLogged', b); } } catch (e) {} };
+  const A = await world({ api, init, initArg: [JSON.stringify({ '2026-11': { at: '2026-12-01 15:00Z', legs: 30, n: 40 } }), JSON.stringify({ '2026-11': '2026-12-01' })] });
+  await A.page.goto(GO + '/'); await A.page.waitForTimeout(2500); await A.page.evaluate(() => window.GoSync.syncNow(true)); await A.page.waitForTimeout(800);
+  check((api.db['a@x.test'] || []).some(r => r.store === 'flicameta'), 'phone uploaded its FLICA import dates');
+  const B = await world({ api, init, initArg: [JSON.stringify({ '2026-10': { at: '2026-11-02 12:00Z', legs: 20, n: 30 }, '2026-11': { at: '2026-11-20 09:00Z', legs: 25, n: 35 } }), JSON.stringify({})] });
+  await B.page.goto(GO + '/'); await B.page.waitForTimeout(2500); await B.page.evaluate(() => window.GoSync.syncNow(true)); await B.page.waitForTimeout(800);
+  const fm = await local(B.page, 'flicaMonths'), fl = await local(B.page, 'flicaLogged');
+  check(fm && fm['2026-11'] && fm['2026-11'].at === '2026-12-01 15:00Z', 'tablet took the phone\'s newer November import: ' + JSON.stringify(fm));
+  check(fm && fm['2026-10'] && fm['2026-10'].at === '2026-11-02 12:00Z', 'tablet kept its own October import');
+  check(fl && fl['2026-11'] === '2026-12-01', 'logbook-updated date reached the tablet');
+  await A.page.evaluate(() => window.GoSync.syncNow(true)); await A.page.waitForTimeout(800);
+  check(((await local(A.page, 'flicaMonths')) || {})['2026-10'], 'phone got the tablet\'s October import back');
+  check(!A.errors.length && !B.errors.length, 'flicameta: ' + A.errors.concat(B.errors).join(' | '));
+  await A.ctx.close(); await B.ctx.close();
+});
+
 await test('a second pilot on the same browser never gets the first pilot\'s data, and can clear the device', async () => {
   const api = makeApi();
   api.db['b@x.test'] = [{ store: 'log', id: 'B1', data: JSON.stringify({ id: 'B1', date: '2026-10-01', fno: 'B-ONLY', from: 'CYYC', to: 'CYEG', block: 1 }), deleted: 0, updated: 1000 }];

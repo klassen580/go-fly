@@ -7,7 +7,7 @@ import { runCheck } from '../_alerts.js';
 import { familyView, sha256hex, newFamilyKey } from '../_family.js';
 import { ensureSchema, pilotRole, ownerEmail, EMAIL_RE, pGet, pSet, pDel, sGet, sSet, gGet, gSet, gDel } from '../_pilots.js';
 
-const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks', 'crew']);
+const STORES = new Set(['log', 'logbf', 'logmeta', 'sched', 'prefs', 'checks', 'crew', 'flicameta']);
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 /* ---------- Cloudflare Access JWT check ---------- */
