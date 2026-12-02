@@ -600,6 +600,13 @@ select.chipb{appearance:none;-webkit-appearance:none;padding-right:12px}
         <div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="small muted">Speed</span><input type="range" id="sayRate" min="0.8" max="1.25" step="0.05" style="flex:1"><span class="small mono" id="sayRateV"></span></div>
         <details class="small" id="sayList" style="margin-top:6px"><summary style="cursor:pointer">Voices this device offers Go Fly</summary><div id="sayListBody" class="small" style="margin-top:6px"></div></details>
         <div class="small muted" style="margin-top:4px">Thalia and Orion are Go Fly's own natural voices (made by Cloudflare's speech service, needs internet; they play like a video, so the ringer switch doesn't mute them). Device voices come from your phone. For a more natural one: iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Android (Chrome shows one voice per accent, e.g. "English United States"): Settings → Accessibility → Text-to-speech output → gear next to Speech Services by Google → Install voice data → English (United States), and pick the voice you like; Go Fly's "English United States" then speaks with it. Close and reopen Go Fly after changing it.</div></div>
+      <div class="card" id="faCard">
+        <h3>Filed flight plans</h3>
+        <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b> in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge; Go Fly uses a small part of that).</p>
+        <div class="small" id="faState" style="margin-bottom:6px">–</div>
+        <div class="row" style="gap:6px"><input id="faKeyIn" placeholder="Paste your FlightAware AeroAPI key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn pri" id="faSave">Save</button></div>
+        <div class="btnrow" style="margin-top:8px"><button class="btn" id="faHow">How to get your free key</button><button class="btn" id="faDel" style="display:none">Remove my key</button></div>
+      </div>
       <div class="card">
         <h3>Data connection</h3>
         <p class="small muted" style="margin-top:0">Weather, NAV CANADA and traffic data come through Go Fly's own server (no keys needed), with your Cloudflare proxy as a backup. You don't normally need to change anything here.</p>
@@ -927,7 +934,7 @@ setTimeout(()=>{heroApply();whatsNewRender()},0);
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.55';
+const APP_VER='2.56';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3011,6 +3018,40 @@ function briefSave(key,B){try{const nt={},ntN={};for(const a in B.nts){const n=B
   const lean={...B,nts:nt,ntN,legs:B.legs.map(l=>({...l,pireps:l.pireps?l.pireps.map(z=>({p:{fltLvl:z.p.fltLvl,tbInt1:z.p.tbInt1,icgInt1:z.p.icgInt1},r:{along:z.r.along}})):null,tb:(l.tb||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl},r:{along:z.r.along}})),ic:(l.ic||[]).map(z=>({v:z.v,p:{fltLvl:z.p.fltLvl}}))}))};
   const all=LS.get('brcache',{});all[key]={at:Date.now(),B:lean};const keep=Object.entries(all).sort((a,b)=>b[1].at-a[1].at).slice(0,3);LS.set('brcache',Object.fromEntries(keep))}catch(e){}}
 function briefLoad(key){const c=LS.get('brcache',{})[key];return c||null}
+/* each pilot's own free FlightAware AeroAPI key: the how-to pop-up, and the More card */
+function faHelp(){let o=$('#faHelpBox');if(o){o.remove()}
+  o=document.createElement('div');o.id='faHelpBox';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');
+  o.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px';
+  o.innerHTML=`<div class="card" style="max-width:560px;width:100%;margin:0">
+    <h3 style="display:flex;align-items:center">Your free FlightAware key<span style="flex:1"></span><button class="btn sm" id="faHelpX" aria-label="Close">✕</button></h3>
+    <p style="margin-top:0"><b>It's free.</b> FlightAware's AeroAPI <b>Personal</b> tier gives every account up to <b>$5 of lookups free each month</b>. Go Fly asks once per flight, about 2–3 hours before departure (and keeps the answer for 20 minutes), so a normal month of flying uses only a small part of that free amount. You won't pay anything unless you go over $5 in a month.</p>
+    <p class="small muted" style="margin-top:0">Why your own key? The free Personal licence is for one person's own use, so each pilot uses their own. Your key stays with your Go Fly account, is never shown to other pilots, and you can remove it any time.</p>
+    <ol style="padding-left:20px;line-height:1.65;margin:0 0 10px">
+      <li>Open <a href="https://www.flightaware.com/aeroapi/" target="_blank" rel="noopener">flightaware.com/aeroapi</a> on your phone or computer.</li>
+      <li>Under <b>Personal</b>, tap <b>Get started</b> (the free tier). Sign in to FlightAware, or make a free account if you don't have one.</li>
+      <li>Finish the AeroAPI sign-up. FlightAware may ask for a payment card to open the account; that's only used if you ever go over the free $5 in a month. If the account page offers a monthly spending limit, you can set it to $5 so it can never charge you.</li>
+      <li>In the AeroAPI portal (<a href="https://www.flightaware.com/aeroapi/portal/" target="_blank" rel="noopener">flightaware.com/aeroapi/portal</a>), open <b>API Keys</b> and tap <b>Create API key</b>. Any name works, for example <i>Go Fly</i>.</li>
+      <li>Copy the key (a long string of letters and numbers).</li>
+      <li>Back in Go Fly: <b>More → Filed flight plans</b>, paste it in the box and tap <b>Save</b>.</li>
+    </ol>
+    <p class="small" style="margin:0 0 10px">That's it. From then on, your briefing shows each leg's <b>filed route, cruise level, speed and en-route time</b> from about 3 hours before departure, and checks turbulence and icing reports near your filed level.</p>
+    <div class="btnrow"><button class="btn pri" id="faHelpGo">Go to Filed flight plans</button><button class="btn" id="faHelpOk">Close</button></div></div>`;
+  document.body.append(o);const close=()=>o.remove();
+  o.onclick=e=>{if(e.target===o)close()};$('#faHelpX').onclick=close;$('#faHelpOk').onclick=close;
+  $('#faHelpGo').onclick=()=>{close();showSection('more');setTimeout(()=>{const c=$('#faCard');if(c){c.scrollIntoView({block:'start'});const i=$('#faKeyIn');if(i)i.focus()}},150)};
+  document.addEventListener('keydown',function k(e){if(e.key==='Escape'){close();document.removeEventListener('keydown',k)}})}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-fahelp]');if(b){e.preventDefault();faHelp()}});
+async function faCardLoad(){const st=$('#faState');if(!st)return;
+  if(!APP_RELAY||!window.goflyApi){st.textContent='Sign in to Go Fly to use filed flight plans.';return}
+  try{const j=await window.goflyApi('fa/key');st.innerHTML=j.set?'<b style="color:var(--VFR)">Your key is saved.</b> Filed flight plans show up in your briefings.':j.site?'Using the site key (owner). You can add your own instead.':'No key yet. It\'s <b>free</b>: tap “How to get your free key”.';
+    $('#faDel').style.display=j.set?'':'none'}catch(e){st.textContent='Could not check: '+e.message}}
+function faCardWire(){if(!$('#faCard'))return;
+  $('#faHow').onclick=()=>faHelp();
+  $('#faSave').onclick=async()=>{const k=$('#faKeyIn').value.trim();if(!k){toast('Paste your key first');return}
+    try{await window.goflyApi('fa/key',{method:'POST',body:JSON.stringify({key:k})});$('#faKeyIn').value='';toast('FlightAware key saved');FP.off=false;faCardLoad()}catch(e){toast(e.message)}};
+  $('#faDel').onclick=async()=>{try{await window.goflyApi('fa/key',{method:'POST',body:JSON.stringify({key:''})});toast('Key removed');faCardLoad()}catch(e){toast(e.message)}};
+  const go=(n=0)=>{if(window.goflyApi)faCardLoad();else if(n<40)setTimeout(()=>go(n+1),250)};go()}
+faCardWire();
 /* filed flight plan from FlightAware (owner only; /api/fplan): from 3 h before off-block until 1 h after.
    A fresh briefing asks again; the server keeps each answer 20 min, so refreshing doesn't cost extra queries. */
 const FP={off:false};
@@ -3019,7 +3060,11 @@ async function fpLoad(legs){if(!APP_RELAY||FP.off)return;const now=Date.now();
     if(l.off-now>3*3600e3){l.fp={later:true};return}if(now-l.off>3600e3)return;
     const fno=/^\d/.test(x.fno)?'WS'+x.fno:String(x.fno).toUpperCase();
     try{const r=await fetch(`/api/fplan?fno=${encodeURIComponent(fno)}&dep=${encodeURIComponent(x.from)}&off=${l.off}`,{credentials:'same-origin',redirect:'manual'});
-      if(r.status===403||r.status===503){FP.off=true;return}const j=await r.json();if(r.ok&&j.found)l.fp=j;else if(r.ok)l.fp={none:true}}catch(e){}}))}
+      const j=await r.json().catch(()=>({}));
+      if(r.status===503&&j.setup===false){l.fp={nokey:true};return}
+      if(r.status===403){FP.off=true;return}
+      if(j.badKey){l.fp={badKey:true};return}
+      if(r.ok&&j.found)l.fp=j;else if(r.ok)l.fp={none:true}}catch(e){}}))}
 /* a pilot report within 4,000 ft of the filed cruise level */
 const fpNear=(l,list)=>l.fp&&l.fp.altFt?list.filter(z=>z.p.fltLvl!=null&&Math.abs(+z.p.fltLvl*100-l.fp.altFt)<=4000):[];
 const fpAlt=ft=>ft>=18000?'FL'+String(Math.round(ft/100)).padStart(3,'0'):ft.toLocaleString('en-CA')+' ft';
@@ -3132,7 +3177,7 @@ function briefHTML(B){
       <div class="small tm" style="margin-top:4px">${lhm(l.off,tzA)} ${tzAbbr(tzA,l.off)} → ${l.on?lhm(l.on,tzB)+' '+tzAbbr(tzB,l.on):'?'} · ${zhm(l.off)}–${l.on?zhm(l.on):'?'}${l.on?' · '+fHM((l.on-l.off)/60000):''}${l.nm?' · '+l.nm+' NM':''}</div>
       ${l.fp&&l.fp.found?`<div style="margin-top:10px"><b class="small">Filed flight plan</b> <span class="small muted">FlightAware</span>
         <div class="small">${l.fp.altFt?`<b>${esc(fpAlt(l.fp.altFt))}</b>`:''}${l.fp.speedKt?` · ${l.fp.speedKt} kt`:''}${l.fp.eteMin?` · ETE ${fHM(l.fp.eteMin)}`:''}${l.fp.distNm?` · ${l.fp.distNm} NM`:''}${l.fp.type?` · ${esc(l.fp.type)}`:''}${l.fp.reg?` · ${esc(l.fp.reg)}`:''}${l.fp.dest&&l.fp.dest!==x.to?` · <span style="color:var(--warn)">filed to ${esc(l.fp.dest)}</span>`:''}</div>
-        ${l.fp.route?`<div class="mono small" style="overflow-wrap:anywhere;margin-top:2px">${esc(l.fp.route)}</div>`:''}</div>`:l.fp&&l.fp.later?'<div class="small muted" style="margin-top:8px">Filed flight plan: shows up here from 3 h before departure.</div>':l.fp&&l.fp.none?'<div class="small muted" style="margin-top:8px">No filed flight plan found on FlightAware yet.</div>':''}
+        ${l.fp.route?`<div class="mono small" style="overflow-wrap:anywhere;margin-top:2px">${esc(l.fp.route)}</div>`:''}</div>`:l.fp&&l.fp.later?'<div class="small muted" style="margin-top:8px">Filed flight plan: shows up here from 3 h before departure.</div>':l.fp&&l.fp.none?'<div class="small muted" style="margin-top:8px">No filed flight plan found on FlightAware yet.</div>':l.fp&&l.fp.nokey?'<div class="small" style="margin-top:8px">Filed flight plan: add your own <b>free</b> FlightAware key to see the filed route and cruise level here. <button class="btn sm" data-fahelp="1">How to get it (free)</button></div>':l.fp&&l.fp.badKey?'<div class="small" style="margin-top:8px;color:var(--warn)">FlightAware refused your key. Check it in More → Filed flight plans. <button class="btn sm" data-fahelp="1">Help</button></div>':''}
       <div style="margin-top:10px"><b class="small">En route</b>
         <div class="small">${l.pireps==null?'<span class="muted">PIREPs unavailable.</span>':`Turbulence: ${tb.length?[...new Set(tb.map(z=>`${['','LGT','MOD','SEV','EXTM'][z.v]}${z.p.fltLvl!=null?' FL'+z.p.fltLvl:''}`))].slice(0,6).join(', '):'none reported'} · Icing: ${ic.length?[...new Set(ic.map(z=>`${['','LGT','MOD','SEV'][z.v]}${z.p.fltLvl!=null?' FL'+z.p.fltLvl:''}`))].slice(0,6).join(', '):'none reported'} <span class="muted">(${l.pireps.length} PIREPs, 3 h)</span>`}</div>
         ${l.fp&&l.fp.altFt&&l.pireps?(()=>{const t=fpNear(l,tb),i=fpNear(l,ic);return`<div class="small" style="margin-top:2px">At your filed ${esc(fpAlt(l.fp.altFt))} (±4,000 ft): ${t.length||i.length?[t.length?`turbulence ${[...new Set(t.map(z=>['','LGT','MOD','SEV','EXTM'][z.v]))].join('/')}`:'',i.length?`icing ${[...new Set(i.map(z=>['','LGT','MOD','SEV'][z.v]))].join('/')}`:''].filter(Boolean).join(', '):'no turbulence or icing reported'}.</div>`})():''}

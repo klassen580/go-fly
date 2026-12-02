@@ -217,17 +217,19 @@ export async function onRequest(ctx) {
   // GET /api/fplan?fno=WS131&dep=CYYC&off=<ms> -> {route, altFt, speedKt, eteMin, type, reg, origin, dest, out, status}
   if (path === 'fplan') {
     if (m !== 'GET') return json({ error: 'Not allowed' }, 405);
-    if (owner !== ownerEmail(env)) return json({ error: 'Filed flight plans are for the owner only', owner: false }, 403);
-    if (!env.FLIGHTAWARE_API_KEY) return json({ error: 'Flight plans not set up', setup: false }, 503);
+    // each pilot's own free AeroAPI Personal key (p_kv faKey); the owner may also use the site secret
+    const faKey = (await pGet(env, owner, 'faKey')) || (owner === ownerEmail(env) ? env.FLIGHTAWARE_API_KEY : '');
+    if (!faKey) return json({ error: 'Add your free FlightAware key to see filed flight plans', setup: false }, 503);
     const fno = String(url.searchParams.get('fno') || '').toUpperCase().replace(/\s/g, ''), dep = String(url.searchParams.get('dep') || '').toUpperCase(), off = +url.searchParams.get('off');
     if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(fno) || !/^[A-Z0-9]{4}$/.test(dep) || !(off > 1e12 && off < 4e12)) return json({ error: 'Bad flight' }, 400);
+    // cached per pilot: each pilot's lookups use their own key and licence
     const key = `fp:${fno}:${dep}:${new Date(off).toISOString().slice(0, 13)}`;
-    try { const c = JSON.parse((await gGet(env, key)) || 'null'); if (c && Date.now() - c.at < 20 * 60e3) return json({ ...c.v, cached: true }); } catch (e) { }
+    try { const c = JSON.parse((await pGet(env, owner, key)) || 'null'); if (c && Date.now() - c.at < 20 * 60e3) return json({ ...c.v, cached: true }); } catch (e) { }
     const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
     let j;
     try {
-      const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': env.FLIGHTAWARE_API_KEY, Accept: 'application/json' } });
-      if (r.status === 401 || r.status === 403) return json({ error: 'FlightAware refused the key' }, 502);
+      const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
+      if (r.status === 401 || r.status === 403) return json({ error: 'FlightAware refused your key. Check it in More → Filed flight plans.', badKey: true }, 502);
       if (r.status === 429) return json({ error: 'FlightAware rate limit' }, 429);
       if (!r.ok) return json({ error: 'FlightAware ' + r.status }, 502);
       j = await r.json();
@@ -239,8 +241,19 @@ export async function onRequest(ctx) {
     const v = f ? { found: true, route: s(f.route, 600), altFt: f.filed_altitude != null ? +f.filed_altitude * 100 : null, speedKt: f.filed_airspeed != null ? +f.filed_airspeed : null,
       eteMin: f.filed_ete != null ? Math.round(+f.filed_ete / 60) : null, distNm: f.route_distance != null ? +f.route_distance : null, type: s(f.aircraft_type, 8), reg: s(f.registration, 10),
       origin: s(f.origin.code_icao || f.origin.code, 4), dest: s(f.destination && (f.destination.code_icao || f.destination.code), 4), out: s(f.estimated_out || f.scheduled_out, 25), status: s(f.status, 60) } : { found: false };
-    try { await gSet(env, key, JSON.stringify({ at: Date.now(), v })); } catch (e) { }
+    try { await pSet(env, owner, key, JSON.stringify({ at: Date.now(), v })); } catch (e) { }
     return json(v);
+  }
+  // the pilot's own FlightAware AeroAPI key: GET → {set}, POST {key} saves (empty removes); the key is never sent back
+  if (path === 'fa/key') {
+    if (m === 'POST') {
+      let p; try { p = await request.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
+      const k = String((p && p.key) || '').trim();
+      if (k && !/^[A-Za-z0-9_\-]{20,100}$/.test(k)) return json({ error: "That doesn't look like a FlightAware API key" }, 400);
+      if (!k) await pDel(env, owner, 'faKey'); else await pSet(env, owner, 'faKey', k);
+      return json({ set: !!k, site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY });
+    }
+    return json({ set: !!(await pGet(env, owner, 'faKey')), site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY });
   }
 
 
@@ -292,6 +305,7 @@ export async function onRequest(ctx) {
         // the family link stops for good: its global mapping and the pilot's own record of it (a re-approved pilot starts with the link off)
         if (famH) st.push(env.DB.prepare('DELETE FROM kv WHERE k=?').bind('fam:' + famH));
         st.push(env.DB.prepare('DELETE FROM p_kv WHERE owner=? AND k=?').bind(email, 'familyKeyHash'));
+        st.push(env.DB.prepare('DELETE FROM p_kv WHERE owner=? AND k=?').bind(email, 'faKey'));
         if (p.purge) for (const t of ['p_records', 'p_alerts', 'p_kv']) st.push(env.DB.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(email));
         await env.DB.batch(st);
       } else return json({ error: 'Nothing to do' }, 400);

@@ -280,9 +280,19 @@ test('fplan: owner only, needs the key, picks the flight from that airport, cach
     const r2 = await call(q, { token: await sign(claims()), env });
     assert.equal(r2.json.cached, true); assert.equal(calls, 1, 'second ask served from cache');
     assert.equal((await call(q, { token: await sign(claims()), env: ENV({ DB }) })).status, 503, 'no key');
-    // another approved pilot can't use the owner's FlightAware licence
+    // another approved pilot can't use the owner's FlightAware licence: they need their own free key
     DB.raw.prepare('INSERT INTO pilots (email, name, added) VALUES (?, ?, ?)').run('pilot2@example.com', 'P2', 1);
-    assert.equal((await call(q, { token: await sign(claims({ email: 'pilot2@example.com' })), env })).status, 403);
+    const t2 = await sign(claims({ email: 'pilot2@example.com' })), J = { 'Content-Type': 'application/json' };
+    assert.equal((await call(q, { token: t2, env })).status, 503, 'no key of their own');
+    assert.equal((await call('fa/key', { token: t2, env })).json.set, false);
+    assert.equal((await call('fa/key', { token: t2, env, method: 'POST', headers: J, body: JSON.stringify({ key: 'short' }) })).status, 400);
+    assert.deepEqual((await call('fa/key', { token: t2, env, method: 'POST', headers: J, body: JSON.stringify({ key: 'Pilot2OwnFreeKey_abcdefghij' }) })).json, { set: true, site: false });
+    const r3 = await call(q, { token: t2, env });
+    assert.equal(r3.status, 200); assert.equal(sentKey, 'Pilot2OwnFreeKey_abcdefghij'); assert.equal(r3.json.cached, undefined, "not served from the owner's cache");
+    assert.equal(calls, 2);
+    assert.ok(!JSON.stringify((await call('fa/key', { token: t2, env })).json).includes('Pilot2OwnFreeKey'), 'key never sent back');
+    await call('fa/key', { token: t2, env, method: 'POST', headers: J, body: JSON.stringify({ key: '' }) });
+    assert.equal((await call('fa/key', { token: t2, env })).json.set, false, 'removed');
     assert.equal((await call('fplan?fno=WS131&dep=CY&off=1', { token: await sign(claims()), env })).status, 400);
     assert.equal((await call(q, { env })).status, 401);
   } finally { globalThis.fetch = real; }
