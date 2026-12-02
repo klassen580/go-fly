@@ -928,7 +928,10 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-02',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-02b',title:'New in Go Fly',items:[
+  ['🛑','FlightAware can\'t run up a bill','Go Fly now stops at 250 filed-flight-plan lookups a month for each pilot and starts again on the 1st, so your free FlightAware allowance can\'t be passed. More → Filed flight plans shows how many you\'ve used.'],
+  ['🔒','Safer behind the scenes','Your FlightAware and ATIS keys are now stored encrypted, and Go Fly only loads code and data from the services it uses. If a map, radar or traffic view ever looks blank after this update, tell Derek.'],
+  ['📱','Your phone\'s voice reads the briefing','The phone voice is now the default: free, and it works offline. Thalia and Orion are still under More → Sound, limited to about two briefings a day for everyone.'],
   ['📋','Filed flight plans in your briefing','From about 3 hours before departure, each leg shows the filed route, cruise level, speed and en-route time, and checks turbulence and icing reports near your level. Add your own <b>free</b> FlightAware key under More → Filed flight plans (step-by-step help inside).'],
   ['🌤','Destination weather now and at your ETA','The briefing shows the current weather in plain words and the forecast for your planned arrival time, and reads both aloud. Tap a key item (▾) to see the NOTAMs, TAF, METAR or pilot reports behind it.'],
   ['⚖️','CARs or CA2 duty limits','The duty calculator has a CARs ⇄ CA2 button: switch to the WestJet/Swoop–ALPA contract planning limits (planning table, overnight duties, rest, split duty).'],
