@@ -966,7 +966,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-02e',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-03a',title:'New in Go Fly',items:[
+  ['📥','Air Canada ReportLink calendars','Schedule → Board → Import file: pick the Calendar download from ReportLink (.xls) to bring in your trips and flights. ReportLink doesn\'t list a time for each flight, so Go Fly estimates them from your check-in and release times and marks them with ≈.'],
   ['🔁','What changed in your schedule','When you sync FLICA, the Import card lists what was added, removed or retimed since your last import. If you haven\'t synced in 3 days, the Dashboard and Schedule remind you.'],
   ['⏱','Rolling CARs limits','Schedule → Duty time now shows your flight time over 28, 90 and 365 days and your hours of work over 7, 28 and 365 days, now and at their peak with your schedule.'],
   ['🖨','Printable logbook','Logbook → Import & backup → Printable logbook: a flight experience summary and Transport Canada style pages with totals, ready to print or save as a PDF.'],
@@ -1013,7 +1014,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.64';
+const APP_VER='2.65';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3011,9 +3012,10 @@ function schRow(x){
   const st=schStart(x),dur=x.dep&&x.arr?minsBetween(x.dep,x.arr):null;
   const route=x.from||x.to?`${flap(x.from||'?')}<span class="flap-sep">✈</span>${flap(x.to||'?')}`:`<span style="font:600 16px var(--f-head);letter-spacing:1.5px;text-transform:uppercase">${esc(x.title||'Event')}</span>`;
   const times=x.allDay?'All day':x.lt?`${hm2(x.dep)}${x.arr?'–'+hm2(x.arr):''} local${dur?' · '+fmtDur(dur/60)+' h':''}`:x.dep?`${esc(x.dep)}Z${x.arr?'–'+esc(x.arr)+'Z':''} <span class="muted">(${hhmmLocal(st)} local)</span>${dur?' · '+fmtDur(dur/60)+' h':''}`:'';
+  const timesShown=x.est&&!x.allDay&&x.dep?`<span title="Estimated: ReportLink only gives check-in and arrival times">≈ </span>`+times:times;
   const isFlight=!!(x.from&&x.to);
   return`<div class="sch" data-id="${esc(x.id)}"><div class="h">${route}${x.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(x.fno)}</span>`:''}${x.dh?'<span class="chip MVFR">DH</span>':''}${x.trip?`<span class="chip">${esc(x.trip)}</span>`:''}<span style="flex:1"></span><button class="btn sm" data-sdel="${esc(x.id)}">✕</button></div>
-  <div class="small tm" style="font-size:13px;margin-top:4px">${times}${x.report?` · report ${x.lt?hm2(x.report)+' local':esc(x.report)+'Z'}`:''}</div>
+  <div class="small tm" style="font-size:13px;margin-top:4px">${timesShown}${x.report?` · report ${x.lt?hm2(x.report)+' local':esc(x.report)+'Z'}`:''}</div>
   ${x.title&&isFlight?`<div class="small muted">${esc(x.title)}</div>`:''}${x.notes?`<div class="small muted">${esc(x.notes)}</div>`:''}
   ${isFlight?`<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" data-leg="${esc(x.id)}">Details</button><button class="btn sm" data-swx="${esc(x.from)}">${esc(x.from)} weather</button><button class="btn sm" data-swx="${esc(x.to)}">${esc(x.to)} weather</button></div>`:''}</div>`;
 }
@@ -3031,7 +3033,7 @@ function schRender(){
   if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   let h=seg+flicaPendingHTML()+flicaStaleHTML();
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
-  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer">Other calendar (.ics)</label></div>`;
+  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer" title="A calendar file (.ics) or an Air Canada ReportLink calendar (.xls)">Import file (.ics, ReportLink)</label></div>`;
   if(SCH.flica)h+=flicaWizardHTML();
   if(SCH.adding)h+=schFormHTML();
   if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or import a calendar file (.ics) exported from your crew scheduling app or calendar.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
@@ -3601,7 +3603,7 @@ function rosterRender(v,seg){
   const blk=legsM.reduce((a,x)=>a+(x.dh?0:(legT(x).blk||0)),0);
   const work=Object.values(cell).filter(c=>c.trip||c.evs.some(e=>evKind(e)!=='off')).length;
   const lays=Object.values(cell).filter(c=>c.lay).length,dhs=legsM.filter(x=>x.dh).length;
-  const FM=LS.get('flicaMonths',{}),missing=!FM[m]&&m>=today.slice(0,7);
+  const FM=LS.get('flicaMonths',{}),missing=!FM[m]&&m>=today.slice(0,7)&&!SCH.items.some(x=>x.src==='reportlink'&&x.date.startsWith(m));
   if(!SCH.rsel||SCH.rsel.slice(0,7)!==m)SCH.rsel=today.slice(0,7)===m?today:(Object.keys(cell).find(d=>cell[d].legs.length||cell[d].evs.length)||first);
   let h=seg+flicaPendingHTML()+flicaStaleHTML();
   if(SCH.flica)h+=flicaWizardHTML();
@@ -3962,6 +3964,78 @@ function icsImport(text){
     SCH.items.push(x);n++}
   schSort();schSave();schRender();toast(`Imported ${n} events${skip?`, ${skip} already there`:''}`);
 }
+/* ---- ReportLink calendar (Air Canada "Calendar" download, Excel 2003 XML saved as .xls). All times are local to the pilot's
+   home base. It has each duty's check-in, its flights (station, flight number, station; "*" = deadhead) and the arrival or
+   check-out time, but no times for each flight: those are estimated (est:true): the first flight leaves reportMin after check-in,
+   the last one arrives at the end of the duty, each block comes from the distance (430 kt + 25 min) and the time left over is shared between the turns. Hotels, credit figures and the qualification dates in the header are ignored. ---- */
+const RL_MON=['january','february','march','april','may','june','july','august','september','october','november','december'];
+function rlIs(text){return/urn:schemas-microsoft-com:office:spreadsheet/.test(text.slice(0,3000))&&/\(C\/I\)|\(C\/O\)|ReportLink/.test(text)}
+function rlParse(text){
+  const doc=new DOMParser().parseFromString(text.replace(/^﻿/,''),'application/xml');if(doc.getElementsByTagName('parsererror').length)return null;
+  const kids=(e,n)=>[...e.children].filter(c=>c.localName===n);
+  const rows=[...doc.getElementsByTagNameNS('*','Row')].map(r=>kids(r,'Cell').map(c=>kids(c,'Data').map(d=>{const sub=kids(d,'Data');return(sub.length?sub.map(x=>x.textContent).join('\n'):d.textContent)}).join('\n')));
+  let y=0,mo=-1;for(const r of rows)for(const c of r){const m=c.match(/\b([A-Z][a-z]+)\s+(\d{4})\s*-/);if(m&&RL_MON.includes(m[1].toLowerCase())){mo=RL_MON.indexOf(m[1].toLowerCase());y=+m[2]}}
+  const hi=rows.findIndex(r=>r[0]&&r[0].trim()==='SUN');if(mo<0||hi<0)return null;
+  /* the grid: a row of day numbers (with the pairing that starts that day), then the row with what happens on those days */
+  const cells=[];let mOff=null,prev=0;
+  for(let i=hi+1;i<rows.length;i++){const r=rows[i];if(!r.length||!r.every(c=>!c.trim()||/^\d{1,2}(\s+\S+)?$/.test(c.trim()))||!r.some(c=>c.trim()))continue;
+    const body=rows[i+1]||[];
+    r.forEach((c,j)=>{const m=c.trim().match(/^(\d{1,2})(?:\s+(\S+))?$/);if(!m)return;const d=+m[1];
+      if(mOff===null)mOff=d>7?-1:0;else if(d<prev)mOff++;prev=d;
+      const dt=new Date(Date.UTC(y,mo+mOff,d)).toISOString().slice(0,10);cells.push({date:dt,trip:m[2]||'',text:body[j]||''})})}
+  /* events in time order */
+  const ev=[],hm=(h,m)=>String(h).padStart(2,'0')+m;
+  for(const c of cells){if(c.trip)ev.push({k:'trip',trip:c.trip,date:c.date});
+    for(const raw of c.text.split('\n')){const L=raw.trim();if(!L||L==='>>')continue;let m;
+      if(m=L.match(/\(C\/I\)\s*(\d{1,2}):(\d{2})/))ev.push({k:'ci',date:c.date,t:hm(m[1],m[2])});
+      else if(m=L.match(/^\(([A-Z]{3})\)\s*(\d{1,2}):(\d{2})/))ev.push({k:'ci',date:c.date,t:hm(m[2],m[3]),at:m[1]});
+      const lg=L.replace(/\(C\/O\).*$/,'').trim();
+      if(/^[A-Z]{3}(\s+\*?\d{1,4}\s*[A-Z]{3})+$/.test(lg)){const tk=lg.match(/\*?\d{1,4}|[A-Z]{3}/g),legs=[];for(let i=0;i+2<tk.length;i+=2)legs.push({from:tk[i],fno:tk[i+1].replace('*',''),dh:tk[i+1][0]==='*',to:tk[i+2]});ev.push({k:'legs',date:c.date,legs})}
+      if(m=L.match(/^(\d{1,2}):(\d{2})\s*\(([A-Z]{3})\)/))ev.push({k:'end',date:c.date,t:hm(m[1],m[2]),at:m[3]});
+      if(m=L.match(/\(C\/O\)\s*(\d{1,2}):(\d{2})/))ev.push({k:'co',date:c.date,t:hm(m[1],m[2])})}}
+  /* duties */
+  const duties=[];let cur=null,trip='',base='';
+  const close=()=>{if(cur&&cur.legs.length)duties.push(cur);cur=null};
+  for(const e of ev){
+    if(e.k==='trip'){trip=e.trip;continue}
+    if(e.k==='ci'){close();cur={ci:e,trip,legs:[]};continue}
+    if(e.k==='legs'){if(!cur)cur={ci:null,trip,legs:[]};cur.legs.push(...e.legs);if(cur.ci&&!cur.ci.at&&!base)base=e.legs[0].from;continue}
+    if(e.k==='end'&&cur){cur.end=e;close();continue}
+    if(e.k==='co'&&cur){cur.co=e;close();continue}}
+  close();
+  const days=cells.map(c=>c.date);
+  return{month:`${y}-${String(mo+1).padStart(2,'0')}`,duties,base,first:days[0],last:days[days.length-1]}}
+/* duties -> schedule legs in UTC, times estimated between report and the end of the duty */
+function rlLegs(P,tz){const out=[],iso=ms=>new Date(ms).toISOString(),hhmmZ=ms=>iso(ms).slice(11,16).replace(':','');
+  const pos=c=>{const v=typeof LG_AP==='object'&&LG_AP[normId(c)];return v&&isFinite(v[0])?v:null};
+  const nm=(a,b)=>{const p=pos(a),q=pos(b);if(!p||!q)return null;const r=Math.PI/180,x=Math.sin((q[0]-p[0])*r/2)**2+Math.cos(p[0]*r)*Math.cos(q[0]*r)*Math.sin((q[1]-p[1])*r/2)**2;return 3440*2*Math.asin(Math.sqrt(x))};
+  for(const d of P.duties){const n=d.legs.length;
+    const start=d.ci?zoned(d.ci.date,d.ci.t,tz):null,dep0=start!=null?start+DSET.reportMin*60000:null;
+    /* the time at a layover ("21:17 (DFW) 31h28") is the release, like the check-out: the rest runs from it to the next check-in */
+    const rel=d.end||d.co;let endMs=rel?zoned(rel.date,rel.t,tz)-DSET.releaseMin*60000:null;
+    if(dep0!=null&&endMs!=null&&endMs<=dep0)endMs+=864e5;
+    let times=null;
+    if(dep0!=null&&endMs!=null){const span=(endMs-dep0)/60000;
+      /* block per leg from distance (about 430 kt plus 25 min taxi), or equal shares; the time left over goes to the turns */
+      const est=d.legs.map(l=>{const v=nm(l.from,l.to);return v!=null?v/430*60+25:null}),known=est.every(v=>v!=null);
+      let blk=known?est:d.legs.map(()=>span/n),turn=n>1?(span-blk.reduce((x,y)=>x+y,0))/(n-1):0;
+      if(n===1)blk=[span];else if(turn<20){const k=(span-20*(n-1))/blk.reduce((x,y)=>x+y,0);if(k>0){blk=blk.map(v=>v*k);turn=20}else{blk=d.legs.map(()=>span/n);turn=0}}
+      let t=dep0;times=d.legs.map((l,i)=>{const o=Math.round(t/300000)*300000,a=Math.round((t+blk[i]*60000)/300000)*300000;t+=(blk[i]+turn)*60000;return[o,a]})}
+    d.legs.forEach((l,i)=>{const x={from:normId(l.from),to:normId(l.to),fno:l.fno,dh:l.dh||undefined,trip:d.trip||undefined,est:true};
+      if(times){x.date=iso(times[i][0]).slice(0,10);x.dep=hhmmZ(times[i][0]);x.arr=hhmmZ(times[i][1])}else x.date=(d.ci||d.end||d.co||{date:P.first}).date;
+      if(i===0&&start!=null)x.report=hhmmZ(start);
+      x.title=(l.dh?'DH ':'')+l.fno+' '+x.from+'–'+x.to;if(!x.dh)delete x.dh;if(!x.trip)delete x.trip;out.push(x)})}
+  return out}
+async function rlImport(text){
+  const P=rlParse(text);if(!P||!P.duties.length){toast('No flights found in that ReportLink calendar');return}
+  const baseIcao=P.base?normId(P.base):'',tz=(baseIcao&&await apTz(baseIcao).catch(()=>null))||DSET.homeTz;
+  const legs=rlLegs(P,tz),lo=P.first,hi=P.last;
+  const old=SCH.items.filter(x=>x.src==='reportlink'&&x.date>=lo&&x.date<=hi),d=flicaDiff(old,legs);
+  SCH.items=SCH.items.filter(x=>!(x.src==='reportlink'&&x.date>=lo&&x.date<=hi));
+  for(const it of legs)SCH.items.push({id:sId(),src:'reportlink',...it});
+  schSort();schSave();schRender();
+  toast(`Imported ${monName(P.month)} from ReportLink · ${legs.length} flights${old.length?` · ${d.n} change${d.n===1?'':'s'}`:''} · flight times estimated (times read as ${tz.split('/').pop().replace(/_/g,' ')})`,6000)}
+window.rlTest={parse:rlParse,legs:rlLegs,import:rlImport};
 /* Flight Crew View schedule sync was retired: FLICA is the schedule source. Clear anything it left behind once. */
 if(LS.get('fcv',null)!=null||SCH.items.some(x=>x.src==='fcv'||x.src==='fcvcsv')){SCH.items=SCH.items.filter(x=>x.src!=='fcv'&&x.src!=='fcvcsv');try{localStorage.setItem('gfw_sched',JSON.stringify(SCH.items))}catch(e){}try{localStorage.removeItem('gfw_fcv')}catch(e){}}
 /* ---- FLICA import (FC View style: download each month's calendar file from FLICA, then process here) ---- */
@@ -4460,7 +4534,7 @@ $('#flicaFile').onchange=async e=>{
   SCH.flica=true;schRender();$('#flOut').innerHTML=res.join('');
 };
 
-$('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>icsImport(String(r.result));r.readAsText(f)};
+$('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>{const t=String(r.result);if(rlIs(t))rlImport(t);else icsImport(t)};r.readAsText(f)};
 /* always open on the Dashboard (the owner's choice); a FLICA hand-off or a link below can still switch to its own tab */
 showSection('home');
 /* the Dashboard is the first history step; every tab or view after it is one step further (see NAV) */

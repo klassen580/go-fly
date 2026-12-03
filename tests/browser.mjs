@@ -377,6 +377,31 @@ await test('schedule changes, stale-sync reminder, rolling CARs limits, printabl
   await ctx.close();
 });
 
+await test('ReportLink calendar import: duties, deadheads, overnight releases, months, estimated times', async () => {
+  const xls = await readFile(new URL('./fixtures/reportlink-sample.xls', import.meta.url), 'utf8');
+  const { ctx, page, errors } = await world({});
+  await page.goto(GO + '/'); await page.waitForTimeout(400);
+  const P = await page.evaluate(t => window.rlTest.parse(t), xls);
+  check(P && P.month === '2027-03' && P.base === 'YEG' && P.first === '2027-02-28' && P.last === '2027-04-03', 'month, base, first and last day: ' + JSON.stringify(P && [P.month, P.base, P.first, P.last]));
+  const sum = P.duties.map(d => (d.trip || '-') + ':' + d.legs.map(l => (l.dh ? '*' : '') + l.fno + l.from + l.to).join(',') + ':' + (d.end ? 'r' + d.end.date + d.end.t : 'c' + d.co.date + d.co.t));
+  check(JSON.stringify(sum) === JSON.stringify(['T1001:101YEGYYC,*202YYCYVR:r2027-03-011400', 'T1001:303YVRYEG:c2027-03-021300', 'T2002:404YEGYYZ:r2027-03-050130', 'T2002:405YYZYEG:c2027-03-061215', 'T2002:501YEGYVR:c2027-04-010900']), 'duties: ' + JSON.stringify(sum));
+  const L = await page.evaluate(t => window.rlTest.legs(window.rlTest.parse(t), 'UTC'), xls);
+  const f = L[0], last = L[1];
+  check(f.from === 'CYEG' && f.to === 'CYYC' && f.report === '0600' && f.dep === '0700' && f.est, 'first leg leaves an hour after a 06:00 check-in (times read in UTC here): ' + JSON.stringify(f));
+  check(last.dh && last.arr === '1345' && last.to === 'CYVR', 'deadhead arrives 15 min before the 14:00 release: ' + JSON.stringify(last));
+  const ov = L.find(x => x.fno === '404');
+  check(ov.date === '2027-03-04' && ov.dep === '2300' && ov.arr === '0115', 'overnight leg released after midnight: ' + JSON.stringify(ov));
+  check(!JSON.stringify(L).match(/Hotel|Inn|555|Passport/), 'hotels, phone numbers and header details are not kept');
+  await page.evaluate(t => window.rlTest.import(t), xls); await page.waitForTimeout(300);
+  const items = await local(page, 'sched');
+  check(items.filter(x => x.src === 'reportlink').length === 6, 'six flights saved');
+  await page.evaluate(t => window.rlTest.import(t), xls); await page.waitForTimeout(300);
+  check((await local(page, 'sched')).filter(x => x.src === 'reportlink').length === 6, 'importing again replaces, no duplicates');
+  check(/0 changes/.test(await page.locator('#toast').innerText()), 'second import reports no changes');
+  check(!errors.length, 'reportlink: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('Update logbook from FLICA: only after a sync on or after the 1st; times update, nothing is duplicated', async () => {
   const d = new Date(), pm = new Date(Date.UTC(d.getFullYear(), d.getMonth() - 1, 1)), M = pm.toISOString().slice(0, 7), lastDay = new Date(Date.UTC(d.getFullYear(), d.getMonth(), 0)).toISOString().slice(0, 10);
   const crew = ['CA Jane Smith', 'FO Pat Pilot (you)'];   // airports use zones with no clock changes (Regina UTC-6, Phoenix UTC-7), so the result doesn't depend on the browser's time zone data
