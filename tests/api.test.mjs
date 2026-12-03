@@ -259,7 +259,7 @@ test('tts: a used-up Workers AI allowance says so', async () => {
 });
 
 /* ---------- filed flight plan (FlightAware AeroAPI) ---------- */
-test('fplan: also looks up the inbound aircraft, counted as a second lookup, and skips it at the cap', async () => {
+test('fplan: plan kept until departure, inbound aircraft only in the last 2 h and refreshed every 15 min, both counted', async () => {
   const real = globalThis.fetch; const urls = [];
   globalThis.fetch = async (u, o) => {
     if (String(u) === `${ISS}/cdn-cgi/access/certs`) return real(u, o);
@@ -267,21 +267,34 @@ test('fplan: also looks up the inbound aircraft, counted as a second lookup, and
     if (/\/flights\/WJA130-1765000000-schedule-0001$/.test(String(u))) return new Response(JSON.stringify({ flights: [
       { ident: 'WJA130', ident_iata: 'WS130', origin: { code_icao: 'CYVR' }, destination: { code_icao: 'CYYC' }, status: 'En Route / Delayed', actual_off: '2026-12-10T12:10:00Z',
         estimated_on: '2026-12-10T13:35:00Z', estimated_in: '2026-12-10T13:42:00Z', scheduled_in: '2026-12-10T13:20:00Z', progress_percent: 61, arrival_delay: 1320 }] }));
-    return new Response(JSON.stringify({ flights: [{ ident: 'WJA131', origin: { code_icao: 'CYYC' }, destination: { code_icao: 'CYVR' }, scheduled_out: '2026-12-10T15:00:00Z',
-      departure_delay: 900, filed_altitude: 360, inbound_fa_flight_id: 'WJA130-1765000000-schedule-0001' }] }));
+    const q = new URL(String(u)), mid = (Date.parse(q.searchParams.get('start')) + Date.parse(q.searchParams.get('end'))) / 2;
+    return new Response(JSON.stringify({ flights: [{ ident: 'WJA131', origin: { code_icao: 'CYYC' }, destination: { code_icao: 'CYVR' }, scheduled_out: new Date(mid).toISOString(),
+      departure_delay: 900, filed_altitude: 360, route: 'YYC J500 YVR', inbound_fa_flight_id: 'WJA130-1765000000-schedule-0001' }] }));
   };
   try {
-    const off = Date.parse('2026-12-10T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key' });
-    const r = await call(`fplan?fno=WS131&dep=CYYC&off=${off}`, { token: await sign(claims()), env });
-    assert.equal(r.status, 200); assert.equal(urls.length, 2);
-    assert.equal(r.json.depDelayMin, 15);
+    const off = Math.ceil((Date.now() + 3600e3) / 3600e3) * 3600e3 - 60e3, DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key' });
+    const hr = new Date(off).toISOString().slice(0, 13), fpk = `fp:WS131:CYYC:${hr}`, fik = `fpi:WS131:CYYC:${hr}`;
+    const ask = async o => (await call(`fplan?fno=WS131&dep=CYYC&off=${o}`, { token: await sign(claims()), env }));
+    const used = async () => (await call('fa/key', { token: await sign(claims()), env })).json.used;
+    const age = (k, ms) => { const row = DB.raw.prepare('SELECT v FROM p_kv WHERE owner=? AND k=?').get(OWNER, k); const j = JSON.parse(row.v); j.at -= ms; DB.raw.prepare('UPDATE p_kv SET v=? WHERE owner=? AND k=?').run(JSON.stringify(j), OWNER, k); };
+    let r = await ask(off);
+    assert.equal(r.status, 200); assert.equal(urls.length, 2, 'plan + inbound');
+    assert.equal(r.json.depDelayMin, 15); assert.equal(r.json.inId, undefined, 'internal id not sent');
     assert.deepEqual([r.json.inbound.ident, r.json.inbound.from, r.json.inbound.progress, r.json.inbound.arrDelayMin, r.json.inbound.offActual, r.json.inbound.onActual], ['WS130', 'CYVR', 61, 22, true, false]);
+    assert.equal(await used(), 2);
+    urls.length = 0; r = await ask(off);
+    assert.equal(urls.length, 0, 'both saved'); assert.ok(r.json.cached && r.json.inboundCached && r.json.inbound);
+    age(fpk, 50 * 60e3); age(fik, 16 * 60e3); urls.length = 0; r = await ask(off);
+    assert.equal(urls.length, 1, 'a 50-minute-old plan is still used; only the 16-minute-old inbound is asked again'); assert.ok(/WJA130/.test(urls[0])); assert.equal(await used(), 3);
+    // a flight more than 2 h away: the plan only
+    const far = off + 5 * 3600e3; urls.length = 0; r = await ask(far);
+    assert.equal(urls.length, 1); assert.equal(r.json.inbound, undefined, 'no inbound lookup more than 2 h out'); assert.equal(r.json.route, 'YYC J500 YVR');
+    // at the cap the inbound flight is not asked for
     const mk = 'faUse:' + new Date().toISOString().slice(0, 7);
-    assert.equal((await call('fa/key', { token: await sign(claims()), env })).json.used, 2, 'the inbound lookup counts too');
     DB.raw.prepare('UPDATE p_kv SET v=? WHERE owner=? AND k=?').run('249', OWNER, mk);
-    urls.length = 0;
-    const r2 = await call(`fplan?fno=WS131&dep=CYYC&off=${off + 3600e3}`, { token: await sign(claims()), env });
-    assert.equal(r2.status, 200); assert.equal(urls.length, 1, 'at the cap the inbound flight is not asked for'); assert.equal(r2.json.inbound, undefined);
+    DB.raw.prepare('DELETE FROM p_kv WHERE owner=? AND k=?').run(OWNER, fik); urls.length = 0;
+    r = await ask(off + 60e3);
+    assert.equal(r.status, 200); assert.equal(urls.length, 1, 'plan (250th) asked, inbound (251st) not'); assert.equal(r.json.inbound, undefined);
   } finally { globalThis.fetch = real; }
 });
 

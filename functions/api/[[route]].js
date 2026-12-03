@@ -225,51 +225,63 @@ export async function onRequest(ctx) {
     if (!faKey) return json({ error: 'Add your free FlightAware key to see filed flight plans', setup: false }, 503);
     const fno = String(url.searchParams.get('fno') || '').toUpperCase().replace(/\s/g, ''), dep = String(url.searchParams.get('dep') || '').toUpperCase(), off = +url.searchParams.get('off');
     if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(fno) || !/^[A-Z0-9]{4}$/.test(dep) || !(off > 1e12 && off < 4e12)) return json({ error: 'Bad flight' }, 400);
-    // cached per pilot: each pilot's lookups use their own key and licence
-    const key = `fp:${fno}:${dep}:${new Date(off).toISOString().slice(0, 13)}`;
-    try { const c = JSON.parse((await pGet(env, owner, key)) || 'null'); if (c && Date.now() - c.at < 20 * 60e3) return json({ ...c.v, cached: true }); } catch (e) { }
+    // cached per pilot (each pilot's lookups use their own key and licence), in two parts:
+    //  - the filed plan (fp:…) is kept until an hour after departure; a flight not found yet, or not filed yet, is asked again after 20 min
+    //  - the aircraft's inbound flight (fpi:…) is live data: asked only in the last 2 h before departure, at most every 15 min
+    const hr = new Date(off).toISOString().slice(0, 13), key = `fp:${fno}:${dep}:${hr}`, ikey = `fpi:${fno}:${dep}:${hr}`, now = Date.now();
     const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
     // Go Fly's own monthly cap per pilot (FlightAware has no spending limit): counted before each real lookup, in one atomic
-    // statement, so even simultaneous requests can't pass it. Saved answers (above) don't count.
+    // statement, so even simultaneous requests can't pass it. Saved answers don't count.
     const mon = 'faUse:' + new Date().toISOString().slice(0, 7);
-    const cnt = await env.DB.prepare("INSERT INTO p_kv (owner, k, v) VALUES (?, ?, '1') ON CONFLICT(owner, k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING v").bind(owner, mon).first();
-    if (+(cnt && cnt.v) > FA_MONTH_MAX) return json({ error: `You've used this month's ${FA_MONTH_MAX} FlightAware lookups. Go Fly stops here so your free allowance can't be passed; it starts again on the 1st.`, limit: true }, 429);
-    if (+(cnt && cnt.v) === 1) { try { await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND k LIKE 'faUse:%' AND k<>?").bind(owner, mon).run(); } catch (e) { } }
-    let j;
-    try {
-      const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&max_pages=1&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
-      if (r.status === 401 || r.status === 403) return json({ error: 'FlightAware refused your key. Check it in More → Filed flight plans.', badKey: true }, 502);
-      if (r.status === 429) return json({ error: 'FlightAware rate limit' }, 429);
-      if (!r.ok) return json({ error: 'FlightAware ' + r.status }, 502);
-      j = await r.json();
-    } catch (e) { return json({ error: 'FlightAware unreachable' }, 502); }
-    const fl = (Array.isArray(j && j.flights) ? j.flights : []).filter(f => f && f.origin && [f.origin.code, f.origin.code_icao].includes(dep));
-    const t = f => Date.parse(f.scheduled_out || f.estimated_out || f.scheduled_off || '') || 0;
-    fl.sort((a, b) => Math.abs(t(a) - off) - Math.abs(t(b) - off));
-    const f = fl[0], s = (x, n) => (x == null ? null : String(x).slice(0, n));
-    const v = f ? { found: true, route: s(f.route, 600), altFt: f.filed_altitude != null ? +f.filed_altitude * 100 : null, speedKt: f.filed_airspeed != null ? +f.filed_airspeed : null,
-      eteMin: f.filed_ete != null ? Math.round(+f.filed_ete / 60) : null, distNm: f.route_distance != null ? +f.route_distance : null, type: s(f.aircraft_type, 8), reg: s(f.registration, 10),
-      origin: s(f.origin.code_icao || f.origin.code, 4), dest: s(f.destination && (f.destination.code_icao || f.destination.code), 4), out: s(f.estimated_out || f.scheduled_out, 25), status: s(f.status, 60) } : { found: false };
-    if (f) v.depDelayMin = f.departure_delay != null ? Math.round(+f.departure_delay / 60) : null;
-    // the aircraft's inbound flight (where your airplane is coming from): a second lookup, counted against the same monthly cap
-    const inId = f && f.inbound_fa_flight_id ? String(f.inbound_fa_flight_id) : '';
-    if (inId && /^[A-Za-z0-9\-_]{6,80}$/.test(inId)) {
-      const c2 = await env.DB.prepare("INSERT INTO p_kv (owner, k, v) VALUES (?, ?, '1') ON CONFLICT(owner, k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING v").bind(owner, mon).first();
-      if (+(c2 && c2.v) <= FA_MONTH_MAX) {
+    const count = async () => { const c = await env.DB.prepare("INSERT INTO p_kv (owner, k, v) VALUES (?, ?, '1') ON CONFLICT(owner, k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING v").bind(owner, mon).first();
+      const n = +(c && c.v); if (n === 1) { try { await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND k LIKE 'faUse:%' AND k<>?").bind(owner, mon).run(); } catch (e) { } } return n; };
+    const s = (x, n) => (x == null ? null : String(x).slice(0, n));
+    let v = null, planCached = false;
+    try { const c = JSON.parse((await pGet(env, owner, key)) || 'null');
+      if (c && c.v && (c.v.found && c.v.route ? now < off + 3600e3 : now - c.at < 20 * 60e3)) { v = c.v; planCached = true; } } catch (e) { }
+    if (!v) {
+      if (await count() > FA_MONTH_MAX) return json({ error: `You've used this month's ${FA_MONTH_MAX} FlightAware lookups. Go Fly stops here so your free allowance can't be passed; it starts again on the 1st.`, limit: true }, 429);
+      let j;
+      try {
+        const r = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(fno)}?ident_type=designator&max_pages=1&start=${iso(off - 6 * 3600e3)}&end=${iso(off + 6 * 3600e3)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
+        if (r.status === 401 || r.status === 403) return json({ error: 'FlightAware refused your key. Check it in More → Filed flight plans.', badKey: true }, 502);
+        if (r.status === 429) return json({ error: 'FlightAware rate limit' }, 429);
+        if (!r.ok) return json({ error: 'FlightAware ' + r.status }, 502);
+        j = await r.json();
+      } catch (e) { return json({ error: 'FlightAware unreachable' }, 502); }
+      const fl = (Array.isArray(j && j.flights) ? j.flights : []).filter(f => f && f.origin && [f.origin.code, f.origin.code_icao].includes(dep));
+      const t = f => Date.parse(f.scheduled_out || f.estimated_out || f.scheduled_off || '') || 0;
+      fl.sort((a, b) => Math.abs(t(a) - off) - Math.abs(t(b) - off));
+      const f = fl[0];
+      v = f ? { found: true, route: s(f.route, 600), altFt: f.filed_altitude != null ? +f.filed_altitude * 100 : null, speedKt: f.filed_airspeed != null ? +f.filed_airspeed : null,
+        eteMin: f.filed_ete != null ? Math.round(+f.filed_ete / 60) : null, distNm: f.route_distance != null ? +f.route_distance : null, type: s(f.aircraft_type, 8), reg: s(f.registration, 10),
+        origin: s(f.origin.code_icao || f.origin.code, 4), dest: s(f.destination && (f.destination.code_icao || f.destination.code), 4), out: s(f.estimated_out || f.scheduled_out, 25), status: s(f.status, 60),
+        depDelayMin: f.departure_delay != null ? Math.round(+f.departure_delay / 60) : null } : { found: false };
+      const inId = f && f.inbound_fa_flight_id ? String(f.inbound_fa_flight_id) : '';
+      if (inId && /^[A-Za-z0-9\-_]{6,80}$/.test(inId)) v.inId = inId;
+      try { await pSet(env, owner, key, JSON.stringify({ at: now, v }));
+        // tidy up: this pilot's saved answers older than a day
+        await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND (k LIKE 'fp:%' OR k LIKE 'fpi:%') AND CAST(json_extract(v, '$.at') AS INTEGER) < ?").bind(owner, now - 864e5).run(); } catch (e) { }
+    }
+    const out = { ...v }; delete out.inId; if (planCached) out.cached = true;
+    // the aircraft's inbound flight (where your airplane is coming from): its own lookup, counted against the same monthly cap
+    if (v.inId && now >= off - 2 * 3600e3 && now < off + 3600e3) {
+      let ib = null;
+      try { const c = JSON.parse((await pGet(env, owner, ikey)) || 'null'); if (c && now - c.at < 15 * 60e3) { ib = c; out.inboundCached = true; } } catch (e) { }
+      if (!ib && await count() <= FA_MONTH_MAX) {
         try {
-          const r2 = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(inId)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
+          const r2 = await fetch(`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(v.inId)}`, { headers: { 'x-apikey': faKey, Accept: 'application/json' } });
           if (r2.ok) { const g = ((await r2.json()) || {}).flights; const b = Array.isArray(g) ? g[0] : null;
-            if (b) v.inbound = { ident: s(b.ident_iata || b.ident, 10), from: s(b.origin && (b.origin.code_icao || b.origin.code), 4), to: s(b.destination && (b.destination.code_icao || b.destination.code), 4),
+            ib = { at: now, inbound: b ? { ident: s(b.ident_iata || b.ident, 10), from: s(b.origin && (b.origin.code_icao || b.origin.code), 4), to: s(b.destination && (b.destination.code_icao || b.destination.code), 4),
               status: s(b.status, 60), off: s(b.actual_off || b.estimated_off || b.scheduled_off, 25), offActual: !!b.actual_off, on: s(b.actual_on || b.estimated_on || b.scheduled_on, 25), onActual: !!b.actual_on,
               in: s(b.actual_in || b.estimated_in || b.scheduled_in, 25), inActual: !!b.actual_in, schedIn: s(b.scheduled_in, 25), progress: b.progress_percent != null ? +b.progress_percent : null,
-              cancelled: !!b.cancelled, diverted: !!b.diverted, arrDelayMin: b.arrival_delay != null ? Math.round(+b.arrival_delay / 60) : null }; }
+              cancelled: !!b.cancelled, diverted: !!b.diverted, arrDelayMin: b.arrival_delay != null ? Math.round(+b.arrival_delay / 60) : null } : null };
+            try { await pSet(env, owner, ikey, JSON.stringify(ib)); } catch (e) { } }
         } catch (e) { }
       }
+      if (ib && ib.inbound) { out.inbound = ib.inbound; out.inboundAt = ib.at; }
     }
-    try { await pSet(env, owner, key, JSON.stringify({ at: Date.now(), v }));
-      // tidy up: this pilot's saved answers older than a day
-      await env.DB.prepare("DELETE FROM p_kv WHERE owner=? AND k LIKE 'fp:%' AND CAST(json_extract(v, '$.at') AS INTEGER) < ?").bind(owner, Date.now() - 864e5).run(); } catch (e) { }
-    return json(v);
+    return json(out);
   }
   // the pilot's own FlightAware AeroAPI key: GET → {set}, POST {key} saves (empty removes); the key is never sent back
   if (path === 'fa/key') {

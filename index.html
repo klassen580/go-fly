@@ -619,7 +619,7 @@ table.lgp2{width:100%;border-collapse:collapse;font-size:10.5px}.lgp2 th{backgro
       <div class="card" id="syncCard"><h3>Sync &amp; alerts</h3><div id="syncBody" class="small muted">Sync works on the installed app at go-fly.pages.dev.</div></div>
       <div class="card" id="faCard">
         <h3>Filed flight plans</h3>
-        <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b>, and where <b>your aircraft</b> is coming from and when it gets in, in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge). FlightAware has no spending limit of its own, so <b>Go Fly stops at 250 lookups a month</b> to keep you inside the free amount. A leg uses one lookup, or two when it also finds your aircraft's inbound flight; answers are reused for 20 minutes.</p>
+        <p class="small" style="margin-top:0">See each leg's <b>filed route, cruise level, speed and en-route time</b>, and where <b>your aircraft</b> is coming from and when it gets in, in your flight briefing, from FlightAware. You need your own FlightAware key, and it's <b>free</b> (up to $5 of lookups a month at no charge). FlightAware has no spending limit of its own, so <b>Go Fly stops at 250 lookups a month</b> to keep you inside the free amount. Each leg's filed plan is looked up once and kept until departure; in the last 2 hours your aircraft's inbound flight is checked too, at most every 15 minutes.</p>
         <div class="small" id="faState" style="margin-bottom:6px">–</div>
         <div class="row" style="gap:6px"><input id="faKeyIn" placeholder="Paste your FlightAware AeroAPI key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn pri" id="faSave">Save</button></div>
         <div class="btnrow" style="margin-top:8px"><button class="btn" id="faHow">How to get your free key</button><button class="btn" id="faDel" style="display:none">Remove my key</button></div>
@@ -1013,7 +1013,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.63';
+const APP_VER='2.64';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3226,7 +3226,7 @@ function inboundInfo(l){const b=l.fp&&l.fp.inbound;if(!b||(b.to&&b.to!==l.x.from
 function inboundHTML(l){const I=inboundInfo(l);if(!I)return'';const{b,inMs,turn,state}=I,tzA=APTZ[l.x.from]||DSET.homeTz;
   const col=b.cancelled||b.diverted||(turn!=null&&turn<0)?'var(--IFR)':(turn!=null&&turn<30)||(b.arrDelayMin>=15)?'var(--warn)':'inherit';
   return`<div style="margin-top:10px"><b class="small">Your aircraft</b> <span class="small muted">FlightAware</span>
-    <div class="small" style="color:${col}">${esc(b.ident||'Inbound')} from ${esc(b.from||'?')} · ${esc(state)}${inMs?` · ${b.inActual?'in':'due in'} ${esc(lhm(inMs,tzA))} local (${esc(zhm(inMs))})`:''}${b.arrDelayMin>=5?` · ${b.arrDelayMin} min late`:''}${turn!=null&&!b.inActual?` · ${turn<0?'arrives after your departure':fHM(turn)+' turn'}`:''}${b.progress!=null&&state==='airborne'?` · ${b.progress}% of the way`:''}</div></div>`}
+    <div class="small" style="color:${col}">${esc(b.ident||'Inbound')} from ${esc(b.from||'?')} · ${esc(state)}${inMs?` · ${b.inActual?'in':'due in'} ${esc(lhm(inMs,tzA))} local (${esc(zhm(inMs))})`:''}${b.arrDelayMin>=5?` · ${b.arrDelayMin} min late`:''}${turn!=null&&!b.inActual?` · ${turn<0?'arrives after your departure':fHM(turn)+' turn'}`:''}${b.progress!=null&&state==='airborne'?` · ${b.progress}% of the way`:''}</div>${l.fp.inboundAt?`<div class="small muted">Checked ${esc(lhm(l.fp.inboundAt,DSET.homeTz))}, again after 15 min when you refresh</div>`:''}</div>`}
 const fpNear=(l,list)=>l.fp&&l.fp.altFt?list.filter(z=>z.p.fltLvl!=null&&Math.abs(+z.p.fltLvl*100-l.fp.altFt)<=4000):[];
 const fpAlt=ft=>ft>=18000?'FL'+String(Math.round(ft/100)).padStart(3,'0'):ft.toLocaleString('en-CA')+' ft';
 async function briefBuild(g){

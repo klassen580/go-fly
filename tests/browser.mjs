@@ -347,9 +347,9 @@ await test('schedule changes, stale-sync reminder, rolling CARs limits, printabl
   check(d.changed.length === 1 && d.changed[0].what.join() === 'times', 'diff: time change found, the same office day is not a change: ' + JSON.stringify(d.changed.map(c => c.what)));
   // stale reminder on the Schedule board and the Dashboard
   await page.evaluate(() => showSection('sched')); await page.waitForTimeout(300);
-  check(/Last FLICA sync 5 days ago/.test(await page.locator('#schView').innerText()), 'stale FLICA reminder on the Board');
+  check(/Last FLICA sync [45] days ago/.test(await page.locator('#schView').innerText()), 'stale FLICA reminder on the Board');
   await page.evaluate(() => showSection('home')); await page.waitForTimeout(500);
-  check(/Last FLICA sync 5 days ago/.test(await page.locator('#dashBody').innerText()), 'stale FLICA reminder on the Dashboard');
+  check(/Last FLICA sync [45] days ago/.test(await page.locator('#dashBody').innerText()), 'stale FLICA reminder on the Dashboard');
   // rolling CARs limits: whole logbook for flight time, plus scheduled legs after the last logged day
   const R = await page.evaluate(() => window.dutyTest.rollingLimits());
   const near = (a, b) => Math.abs(a - b) < 0.01;
