@@ -1000,7 +1000,18 @@ function errNote(msg,where){try{const m=String(msg||'').replace(/https?:\/\/\S+/
 window.addEventListener('error',e=>errNote(e.message,(e.filename||'').split('/').pop()+':'+(e.lineno||'')));
 window.addEventListener('unhandledrejection',e=>errNote(e.reason&&(e.reason.message||e.reason),'promise'));
 window.errNote=errNote;
-function errRender(){const b=$('#errBox');if(!b)return;const L=ERRS.list;
+/* Inside the Go Fly phone app (the Expo shell injects window.__gfApp = {platform, version, build}): offer a newer Android APK.
+   app-version.json (site root, not cached by sw.js) lists the latest APK per platform; iPhone updates come from the App Store. */
+const GFAPP=(()=>{try{const a=window.__gfApp;return a&&typeof a==='object'?{platform:String(a.platform||''),version:String(a.version||''),build:+a.build||0}:null}catch(e){return null}})();
+async function appUpdCheck(){if(!GFAPP||GFAPP.platform!=='android')return;
+  try{const r=await fetch('/app-version.json',{cache:'no-store'});if(!r.ok)return;const j=await r.json(),a=j&&j.android;
+    if(!a||!(+a.build>GFAPP.build)||!/^https:\/\/expo\.dev\//.test(String(a.url||''))||LS.get('appUpdSkip',0)===+a.build)return;
+    if(document.getElementById('appUpd'))return;const d=document.createElement('div');d.id='appUpd';
+    d.style.cssText='position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:8000;background:var(--card,#18243b);border:1px solid var(--acc,#4cc3ff);border-radius:12px;padding:10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.4);display:flex;gap:10px;align-items:center';
+    d.innerHTML=`<div style="flex:1"><b>Go Fly app ${esc(String(a.version||''))} is ready</b><div class="small muted">${esc(String(a.notes||'A new version of the Android app.'))} Download it, then open the file to install over this one.</div></div><a class="btn pri sm" href="${esc(a.url)}" target="_blank" rel="noopener">Download</a><button class="btn sm" id="appUpdX" aria-label="Later">✕</button>`;
+    document.body.appendChild(d);$('#appUpdX').onclick=()=>{LS.set('appUpdSkip',+a.build);d.remove()}}catch(e){}}
+setTimeout(appUpdCheck,4000);
+function errRender(){const b=$('#errBox');if(!b)return;if(GFAPP&&!$('#appVerLine')){const p=document.createElement('div');p.id='appVerLine';p.className='small muted';p.style.margin='0 0 6px';p.textContent=`Go Fly app ${GFAPP.version} (build ${GFAPP.build}, ${GFAPP.platform==='ios'?'iPhone/iPad':'Android'})`;b.parentNode.insertBefore(p,b)}const L=ERRS.list;
   b.innerHTML=L.length?`<details><summary class="small" style="cursor:pointer">Recent problems on this device (${L.length})</summary><div class="small mono" style="margin-top:6px;overflow-wrap:anywhere">${L.map(x=>`<div style="padding:3px 0;border-top:1px solid var(--line)">${esc(new Date(x.t).toISOString().slice(5,16).replace('T',' '))}Z ${x.n>1?'×'+x.n+' ':''}<span class="muted">${esc(x.v)} ${esc(x.w)}</span><br>${esc(x.m)}</div>`).join('')}</div>
     <div class="btnrow" style="margin-top:6px"><button class="btn sm" id="errCopy">Copy report</button><button class="btn sm" id="errClr">Clear</button></div></details>`:'<span class="small muted">No problems recorded on this device.</span>';
   const c=$('#errCopy');if(c)c.onclick=()=>{const t=L.map(x=>`${new Date(x.t).toISOString()} v${x.v} ${x.w} ${x.n>1?'x'+x.n+' ':''}${x.m}`).join('\n');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied'),()=>toast('Copy blocked'))};
@@ -1014,7 +1025,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.65';
+const APP_VER='2.66';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;

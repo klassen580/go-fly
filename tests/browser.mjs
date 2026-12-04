@@ -377,6 +377,31 @@ await test('schedule changes, stale-sync reminder, rolling CARs limits, printabl
   await ctx.close();
 });
 
+await test('inside the Android app: newer APK banner, Later, app version in About; nothing in a browser', async () => {
+  const { ctx, page, errors } = await world({});
+  await page.route('**/app-version.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ android: { build: 3, version: '0.3.0', url: 'https://expo.dev/accounts/x/projects/go-fly/builds/abc', notes: 'Phone voices.' } }) }));
+  await page.goto(GO + '/'); await page.waitForTimeout(4600);
+  check(!(await page.$('#appUpd')), 'no banner in a normal browser');
+  const p2 = await ctx.newPage();
+  await p2.addInitScript(() => { window.__gfApp = { platform: 'android', version: '0.2.0', build: 2 }; });
+  await p2.route('**/app-version.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ android: { build: 3, version: '0.3.0', url: 'https://expo.dev/accounts/x/projects/go-fly/builds/abc', notes: 'Phone voices.' } }) }));
+  await p2.goto(GO + '/'); await p2.waitForTimeout(4600);
+  check(/0\.3\.0 is ready/.test(await p2.locator('#appUpd').innerText()), 'banner offers the newer APK');
+  check((await p2.getAttribute('#appUpd a', 'href')).startsWith('https://expo.dev/'), 'download link is the expo.dev build');
+  await p2.click('#appUpdX'); check(!(await p2.$('#appUpd')), 'Later hides it');
+  await p2.reload(); await p2.waitForTimeout(4600); check(!(await p2.$('#appUpd')), 'and it stays hidden for that build');
+  await p2.evaluate(() => showSection('more')); await p2.waitForTimeout(200);
+  check(/Go Fly app 0\.2\.0 \(build 2, Android\)/.test(await p2.locator('#appVerLine').innerText()), 'About shows the app version');
+  const p3 = await ctx.newPage();
+  await p3.addInitScript(() => { window.__gfApp = { platform: 'android', version: '0.2.0', build: 2 }; });
+  await p3.route('**/app-version.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ android: { build: 9, version: '9', url: 'https://evil.test/x.apk' } }) }));
+  await p3.evaluate(() => localStorage.removeItem('gfw_appUpdSkip')).catch(() => {});
+  await p3.goto(GO + '/'); await p3.waitForTimeout(4600);
+  check(!(await p3.$('#appUpd')), 'a link that is not expo.dev is never offered');
+  check(!errors.length, 'app update: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('ReportLink calendar import: duties, deadheads, overnight releases, months, estimated times', async () => {
   const xls = await readFile(new URL('./fixtures/reportlink-sample.xls', import.meta.url), 'utf8');
   const { ctx, page, errors } = await world({});
