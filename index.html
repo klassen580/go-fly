@@ -108,6 +108,7 @@ main{flex:1;position:relative;overflow:hidden;padding-bottom:env(safe-area-inset
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .btnrow{display:flex;gap:8px;flex-wrap:wrap}
 .seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+#schSeg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px}#schSeg::-webkit-scrollbar{display:none}#schSeg .chipb{flex:1 0 auto;padding-left:5px!important;padding-right:5px!important;letter-spacing:.4px!important;white-space:nowrap}
 
 /* ---------- cards: placards and briefing sheets ---------- */
 .card{background:var(--card);border:1px solid var(--line-strong);border-top:3px solid #0F2233;border-radius:var(--r);padding:14px;margin:0 0 12px;box-shadow:var(--shadow)}
@@ -966,10 +967,11 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-04b',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-04c',title:'New in Go Fly',items:[
+  ['🔄','Schedule → Sync','Everything that brings your schedule in is now on one tab: FLICA (Open FLICA, Paste from FLICA, downloaded files), calendar and ReportLink files, and adding a flight by hand.'],
   ['📷','Log times from an ACARS photo','Logbook → Flights → 📷 ACARS photo: take a picture of the FMC\'s ACARS OOOI page and Go Fly fills in out, off, on and in on that flight (or starts a new one). Check the times, then tap Save. Also in the flight form under Times.'],
   ['👥','Listen says who you\'re flying with','The spoken briefing now names your crew (from FLICA, or anyone you add under Flying with) and how many flights you\'ve had together. Your ratings and notes are read out too; turn that off under Flying with.'],
-  ['📥','Air Canada ReportLink calendars','Schedule → Board → Import file: pick the Calendar download from ReportLink (.xls) to bring in your trips and flights. ReportLink doesn\'t list a time for each flight, so Go Fly estimates them from your check-in and release times and marks them with ≈.'],
+  ['📥','Air Canada ReportLink calendars','Schedule → Sync → Import file: pick the Calendar download from ReportLink (.xls) to bring in your trips and flights. ReportLink doesn\'t list a time for each flight, so Go Fly estimates them from your check-in and release times and marks them with ≈.'],
   ['🔁','What changed in your schedule','When you sync FLICA, the Import card lists what was added, removed or retimed since your last import. If you haven\'t synced in 3 days, the Dashboard and Schedule remind you.'],
   ['⏱','Rolling CARs limits','Schedule → Duty time now shows your flight time over 28, 90 and 365 days and your hours of work over 7, 28 and 365 days, now and at their peak with your schedule.'],
   ['🖨','Printable logbook','Logbook → Import & backup → Printable logbook: a flight experience summary and Transport Canada style pages with totals, ready to print or save as a PDF.'],
@@ -1027,7 +1029,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.71';
+const APP_VER='2.72';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3073,16 +3075,16 @@ function schRender(){
   const next=SCH.items.find(x=>x.dep&&schStart(x)>now&&x.from);
   if(SCH.view==='checks')SCH.view='board';
   LS.set('schview',SCH.view);
-  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="roster" class="chipb ${SCH.view==='roster'?'on':''}">Roster</button><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button><button data-sv="brief" class="chipb ${SCH.view==='brief'?'on':''}">Briefing</button></div>`;
+  const seg=`<div class="seg" id="schSeg" style="margin-bottom:10px"><button data-sv="roster" class="chipb ${SCH.view==='roster'?'on':''}">Roster</button><button data-sv="board" class="chipb ${SCH.view==='board'?'on':''}">Board</button><button data-sv="duty" class="chipb ${SCH.view==='duty'?'on':''}">Duty time</button><button data-sv="brief" class="chipb ${SCH.view==='brief'?'on':''}">Briefing</button><button data-sv="sync" class="chipb ${SCH.view==='sync'?'on':''}">Sync</button></div>`;
   if(SCH.view==='roster'){rosterRender(v,seg);return}
+  if(SCH.view==='sync'){syncRender(v,seg);return}
   if(SCH.view==='brief'){v.innerHTML=seg;briefRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
   if(SCH.view==='duty'){v.innerHTML=seg;dutyRender(v);$$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});return}
-  let h=seg+flicaPendingHTML()+flicaStaleHTML();
+  let h=seg+flicaStaleHTML();
   if(next){const m=Math.round((schStart(next)-now)/60000),hh=Math.floor(m/60);h+=`<div class="card board"><h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3)">Next departure</h3><div class="h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${flap(next.from)}<span class="flap-sep">✈</span>${flap(next.to||'?')}${next.fno?`<span class="tm" style="color:var(--brass-lt)">${esc(next.fno)}</span>`:''}</div><div class="tm" style="margin-top:6px">${fmtD(next.date)} · ${next.lt?hm2(next.dep)+' local':esc(next.dep)+'Z ('+hhmmLocal(schStart(next))+' local)'} · in ${hh>=48?Math.round(hh/24)+' days':hh+' h '+two(m%60)+' min'}</div><div class="btnrow" style="margin-top:8px">${next.to?`<button class="btn sm pri" data-sroute="${esc(next.from+' '+next.to)}">Route brief</button>`:''}<button class="btn sm" data-swx="${esc(next.from)}">${esc(next.from)} weather</button>${next.to?`<button class="btn sm" data-swx="${esc(next.to)}">${esc(next.to)} weather</button>`:''}</div></div>`}
-  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn pri" id="schFlica">FLICA sync</button><button class="btn" id="schAdd">+ Add flight</button><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer" title="A calendar file (.ics) or an Air Canada ReportLink calendar (.xls)">Import file (.ics, ReportLink)</label></div>`;
-  if(SCH.flica)h+=flicaWizardHTML();
+  h+=`<div class="btnrow" style="margin-bottom:10px"><button class="btn" id="schAdd">+ Add flight</button><button class="btn" data-sv2="sync">Schedule sync…</button></div>`;
   if(SCH.adding)h+=schFormHTML();
-  if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or import a calendar file (.ics) exported from your crew scheduling app or calendar.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
+  if(!SCH.items.length&&!SCH.adding)h+=`<div class="card"><h3>Your schedule</h3><p style="margin-top:0">Add upcoming flights by hand, or bring in your schedule from FLICA or a calendar file on the <b>Sync</b> tab.</p><p class="small muted" style="margin-bottom:0">Each flight gets one-tap weather for both airports.</p></div>`;
   let day='';
   if(up.length){h+='<div class="card board">';for(const x of up){if(x.date!==day){day=x.date;const d=new Date(dms(day));h+=`<div class="schday">${day===todayUTC()?'Today · ':''}${'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[d.getUTCDay()]} ${fmtD(day)}</div>`}h+=schRow(x)}h+='</div>'}
   else if(SCH.items.length)h+='<div class="card muted">Nothing upcoming.</div>';
@@ -3092,8 +3094,7 @@ function schRender(){
   v.innerHTML=h;
   $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
   $('#schAdd').onclick=()=>{SCH.adding=!SCH.adding;schRender()};
-  $('#schFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};
-  if(SCH.flica)flicaWire();flicaPendingWire();
+  $$('#schView [data-sv2]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv2;schRender()});
   if($('#schPast'))$('#schPast').ontoggle=e=>{SCH.showPast=e.target.open};
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
   $$('#schView [data-sroute]').forEach(b=>b.onclick=()=>window.openRoute(b.dataset.sroute,''));
@@ -3641,6 +3642,18 @@ function rosterTrips(){
     tr.label=tr.code||(shortAp(tr.legs[0].x.from)+'–'+shortAp(tr.legs[tr.legs.length-1].x.to));
     tr.color=tripColor(tr.code||tr.start+tr.legs[0].x.from)}
   return trips}
+/* Sync tab: everything that brings a schedule in. FLICA (bookmark, paste, downloaded file), a calendar file or ReportLink, or by hand */
+function syncRender(v,seg){
+  let h=seg+flicaPendingHTML()+flicaWizardHTML();
+  h+=`<div class="card"><h3>Other ways in</h3>
+    <div class="btnrow"><label class="btn" for="schFile" id="schImp" style="display:inline-block;cursor:pointer" title="A calendar file (.ics) or an Air Canada ReportLink calendar (.xls)">Import file (.ics, ReportLink)</label><button class="btn" id="syAdd">+ Add a flight by hand</button></div>
+    <p class="small muted" style="margin:8px 0 0">A calendar file (.ics) from your crew app or calendar, or Air Canada ReportLink's Calendar download (.xls). Flight Crew View's CSV goes into the logbook: Logbook → Import &amp; backup.</p></div>
+  <div style="height:40px"></div>`;
+  v.innerHTML=h;
+  $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
+  $('#syAdd').onclick=()=>{SCH.view='board';SCH.adding=true;schRender()};
+  flicaWire();flicaPendingWire();
+}
 function rosterRender(v,seg){
   const today=localToday(),m=SCH.rm||today.slice(0,7);SCH.rm=m;
   const y=+m.slice(0,4),mo=+m.slice(5,7),nDays=new Date(Date.UTC(y,mo,0)).getUTCDate(),first=m+'-01',last=m+'-'+two(nDays);
@@ -3657,8 +3670,7 @@ function rosterRender(v,seg){
   const lays=Object.values(cell).filter(c=>c.lay).length,dhs=legsM.filter(x=>x.dh).length;
   const FM=LS.get('flicaMonths',{}),missing=!FM[m]&&m>=today.slice(0,7)&&!SCH.items.some(x=>x.src==='reportlink'&&x.date.startsWith(m));
   if(!SCH.rsel||SCH.rsel.slice(0,7)!==m)SCH.rsel=today.slice(0,7)===m?today:(Object.keys(cell).find(d=>cell[d].legs.length||cell[d].evs.length)||first);
-  let h=seg+flicaPendingHTML()+flicaStaleHTML();
-  if(SCH.flica)h+=flicaWizardHTML();
+  let h=seg+flicaStaleHTML();
   h+=`<div class="card"><div class="rmon"><button class="btn sm" id="rPrev" aria-label="Previous month">‹</button><h3>${esc(monName(m))}</h3><button class="btn sm" id="rNext" aria-label="Next month">›</button></div>`;
   if(missing)h+=`<div class="row small" style="gap:8px;padding:8px 10px;margin-bottom:10px;border:1px dashed var(--line-strong);border-radius:var(--r-sm)"><span style="flex:1">${esc(monName(m))} isn't in Go Fly yet.</span><button class="btn sm pri" id="rGet">Get from FLICA</button></div>`;
   /* a finished month: its FLICA legs can go into the logbook once FLICA has been synced on or after the 1st of the month after */
@@ -3702,19 +3714,18 @@ function rosterRender(v,seg){
       h+='</div>'}
     h+='</div>'}
   else if(!evs.length&&!missing)h+='<div class="card muted small">No trips this month.</div>';
-  h+=`<div class="btnrow" style="margin-bottom:40px"><button class="btn" id="rFlica">FLICA sync…</button><button class="btn" id="rBoard">Departure board</button></div>`;
+  h+=`<div class="btnrow" style="margin-bottom:40px"><button class="btn" id="rFlica">Schedule sync…</button><button class="btn" id="rBoard">Departure board</button></div>`;
   v.innerHTML=h;
   $$('#schSeg [data-sv]').forEach(b=>b.onclick=()=>{SCH.view=b.dataset.sv;schRender()});
   const mv=o=>{const d=new Date(Date.UTC(y,mo-1+o,1));SCH.rm=d.toISOString().slice(0,7);schRender()};
   $('#rPrev').onclick=()=>mv(-1);$('#rNext').onclick=()=>mv(1);
-  if($('#rGet'))$('#rGet').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.flica=true;SCH.flSetup=true;schRender()}};
-  if($('#rLogSync'))$('#rLogSync').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.flica=true;SCH.flSetup=true;schRender()}};
+  if($('#rGet'))$('#rGet').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.view='sync';SCH.flSetup=true;schRender()}};
+  if($('#rLogSync'))$('#rLogSync').onclick=()=>{if(LS.get('flicaBm',false))flicaGo();else{SCH.view='sync';SCH.flSetup=true;schRender()}};
   if($('#rLog'))$('#rLog').onclick=()=>{if(!window.lgFromFlica){toast('Logbook not loaded');return}
     window.lgFromFlica(m,legsM.filter(x=>x.src==='flica').map(x=>({date:x.date,from:x.from,to:x.to,dep:x.dep,arr:x.arr,fno:x.fno,dh:!!x.dh,crew:x.crew,fam:legType(x)==='Q400'?'Q':'7'})),monName(m))};
-  $('#rFlica').onclick=()=>{SCH.flica=!SCH.flica;schRender()};$('#rBoard').onclick=()=>{SCH.view='board';schRender()};
+  $('#rFlica').onclick=()=>{SCH.view='sync';schRender()};$('#rBoard').onclick=()=>{SCH.view='board';schRender()};
   $$('#schView [data-rd]').forEach(b=>b.onclick=()=>{SCH.rsel=b.dataset.rd;schRender()});
   $$('#schView [data-swx]').forEach(b=>b.onclick=()=>openStation(b.dataset.swx));
-  if(SCH.flica)flicaWire();flicaPendingWire();
 }
 function schFormHTML(){return`<div class="card" style="border-color:var(--acc)"><h3>Add flight</h3><div class="fg">
   <div><label>Date (UTC)</label><input type="date" id="sf_date" value="${todayUTC()}"></div><div><label>Flight no.</label><input id="sf_fno" autocapitalize="characters" placeholder="WS123"></div>
@@ -4412,7 +4423,7 @@ const flicaHost=()=>{const h=String(LS.get('flicaHost','wja.flica.net')).trim().
 function flicaMissing(){const FM=LS.get('flicaMonths',{}),d=new Date();const out=[];for(let o=0;o<3;o++){const m=new Date(Date.UTC(d.getFullYear(),d.getMonth()+o,1)).toISOString().slice(0,7);if(!FM[m])out.push(m)}return out}
 const monName=m=>fmtD(m+'-01').split(' ').slice(1).join(' ');
 function flicaGo(){
-  if(!LS.get('flicaBm',false)){SCH.flica=true;SCH.flSetup=true;schRender();toast('Set up the Send to Go Fly bookmark first');return}
+  if(!LS.get('flicaBm',false)){SCH.view='sync';SCH.flSetup=true;showSection('sched');schRender();toast('Set up the Send to Go Fly bookmark first');return}
   const u='https://'+flicaHost()+'/online/mainmenu.cgi';
   /* inside the phone app, window.open does nothing on iPhone: going to the page lets the app hand it to the phone's browser, where the bookmark lives */
   if(GFAPP){location.href=u;return}
@@ -4491,7 +4502,7 @@ async function flicaReceive(p){
   /* months that now come with legs and crew are ticked even if Go Fly already has them, so the better copy replaces the old one */
   if(det.length){const dm=new Set(det.map(x=>x.date.slice(0,7)));SCH.pending.months.forEach(x=>{if(dm.has(x.m))x.pick=true})}
   if(SCH.pending.months.length&&!SCH.pending.months.some(x=>x.pick))SCH.pending.months.forEach(x=>x.pick=true);
-  SCH.view='roster';if(months.length){const miss=SCH.pending.months.find(x=>!x.have);SCH.rm=(miss||SCH.pending.months[0]).m}
+  SCH.view='sync';if(months.length){const miss=SCH.pending.months.find(x=>!x.have);SCH.rm=(miss||SCH.pending.months[0]).m}
   showSection('sched');schRender();
 }
 function flicaPendingHTML(){
@@ -4512,7 +4523,7 @@ function flicaPendingWire(){
     a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:rt(P.raw.tried),diag:rt(P.raw.diag),texts:rt(P.raw.texts),files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
     let n=0,ch=0;for(const m of pick){const pm=P.months.find(x=>x.m===m);if(pm&&pm.diff)ch+=pm.diff.n;const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
-    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs${ch?` · ${ch} change${ch>1?'s':''}`:''}`)};
+    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;SCH.view='roster';schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs${ch?` · ${ch} change${ch>1?'s':''}`:''}`)};
 }
 /* what changed since the last FLICA import of a month: legs matched on date + flight-number digits + airports, other entries on date + title */
 function flicaKey(x){return x.from&&x.to?[x.date,String(x.fno||'').replace(/\D/g,''),x.from,x.to].join('|'):[x.date,String(x.title||'').trim().toUpperCase()].join('|')}
@@ -4540,7 +4551,7 @@ function flicaAgeDays(){const FM=LS.get('flicaMonths',{});let last='';for(const 
 function flicaStaleHTML(){const a=flicaAgeDays();if(a==null||a<3||SCH.pending)return'';const d=Math.floor(a);
   return`<div class="card" id="flStale" style="border-color:var(--warn)"><div class="row" style="gap:10px;align-items:center"><div style="flex:1"><b>Last FLICA sync ${d} days ago</b><div class="small muted">Sync again to catch schedule changes. Go Fly shows you what changed before anything is saved.</div></div><button class="btn sm" data-flsync>FLICA sync</button></div></div>`}
 window.flicaAgeDays=flicaAgeDays;
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-flsync]');if(!b)return;SCH.flica=true;if(SCH.view!=='roster')SCH.view='board';showSection('sched');schRender();setTimeout(()=>{const w=document.querySelector('#schView .card[style*="acc"]')||document.getElementById('schView');w&&w.scrollIntoView({behavior:'smooth',block:'start'})},60)});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-flsync]');if(!b)return;SCH.view='sync';showSection('sched');schRender();setTimeout(()=>{const w=document.querySelector('#schView .card[style*="acc"]')||document.getElementById('schView');w&&w.scrollIntoView({behavior:'smooth',block:'start'})},60)});
 /* receive from the bookmark: small schedules come in the link itself, big ones by message after Go Fly says it's ready */
 /* receive from the bookmark, only by postMessage from the FLICA tab that opened Go Fly (origin *.flica.net, source = opener).
    Old bookmarks sent small schedules in the link itself (#flicadata=); any website could make such a link, so it is ignored now. */
@@ -4556,7 +4567,7 @@ async function flicaInbound(){
       const ready=()=>{if(got||++n>15){clearInterval(t);if(!got)toast('No answer from FLICA. Tap the bookmark on FLICA again.');return}try{op.postMessage('gofly-ready','*')}catch(e){}};
       ready();t=setInterval(ready,1000)}
     else{/* no FLICA tab to answer: usually a sign-in page in between, or the link opened in the installed app */
-      SCH.flica=true;SCH.view='roster';showSection('sched');schRender();
+      SCH.view='sync';showSection('sched');schRender();
       toast('Go Fly lost the link to the FLICA tab (a sign-in in between or the installed app can do that). Go back to FLICA and tap Send to Go Fly again, or tap Copy for Go Fly there and then Paste from FLICA here.',12000)}}
 }
 /* backup to the tab handshake: the bookmark's "Copy for Go Fly" puts the same payload on the clipboard.
@@ -4597,7 +4608,7 @@ $('#flicaFile').onchange=async e=>{
     }catch(err){res.push(`<div style="color:var(--IFR)">✗ ${esc(f.name)}: ${esc(err.message)}</div>`);continue}
     const r=flicaApply(items);
     res.push(r.n?`<div style="color:var(--VFR)">✓ ${esc(f.name)}: ${r.legs} legs, ${r.n-r.legs} other events (${r.months.map(m=>fmtD(m+'-01').split(' ').slice(1).join(' ')).join(', ')})${r.replaced?` · replaced ${r.replaced} older entries`:''}</div>`:`<div style="color:var(--warn)">⚠ ${esc(f.name)}: no events found</div>`)}
-  SCH.flica=true;schRender();$('#flOut').innerHTML=res.join('');
+  SCH.view='sync';schRender();$('#flOut').innerHTML=res.join('');
 };
 
 $('#schFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>{const t=String(r.result);if(rlIs(t))rlImport(t);else icsImport(t)};r.readAsText(f)};

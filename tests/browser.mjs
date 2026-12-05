@@ -219,12 +219,17 @@ await test('FLICA troubleshooting file has no tokens, hidden field values, crew 
 
 await test('Paste from FLICA: a box to paste into when the clipboard cannot be read; curly quotes and extra text are fine', async () => {
   const { ctx, page, errors } = await world({});
-  await page.goto(GO + '/'); await page.evaluate(() => { showSection('sched'); }); await page.click('#rFlica'); await page.waitForTimeout(300);
+  await page.goto(GO + '/'); await page.evaluate(() => { showSection('sched'); }); await page.click('#schSeg [data-sv="sync"]'); await page.waitForTimeout(300);
   // inside the phone app, Open FLICA goes to the page (the app hands it to the phone's browser) instead of window.open
   const p2 = await ctx.newPage(); await p2.addInitScript(() => { window.__gfApp = { platform: 'ios', build: 1 }; localStorage.setItem('gfw_flicaBm', 'true'); });
-  await p2.goto(GO + '/'); await p2.evaluate(() => { showSection('sched'); }); await p2.click('#rFlica');
+  await p2.goto(GO + '/'); await p2.evaluate(() => { showSection('sched'); }); await p2.click('#schSeg [data-sv="sync"]');
   const [req] = await Promise.all([p2.waitForRequest(r => /flica\.net\/online\/mainmenu\.cgi/.test(r.url()), { timeout: 5000 }), p2.click('#flGo')]);
   check(!!req && req.frame() === p2.mainFrame(), 'in the app, Open FLICA navigates the page'); await p2.close();
+  // roster and board point to the Sync tab; the FLICA card is only there
+  await page.click('#schSeg [data-sv="roster"]'); check(!(await page.$('#flGo')), 'no FLICA card on the roster');
+  await page.click('#rFlica'); check(!!(await page.$('#flGo')) && !!(await page.$('#schImp')), 'Schedule sync… opens the Sync tab with FLICA and file import');
+  await page.click('#schSeg [data-sv="board"]'); check(!(await page.$('#flGo')) && !(await page.$('#schImp')), 'no FLICA card or import on the board');
+  await page.click('#schView [data-sv2="sync"]');
   await page.click('#flPaste'); await page.waitForSelector('#flPasteBox');
   await page.fill('#flPasteTa', 'hello'); await page.click('#flPasteGo');
   check(/isn't a whole FLICA copy/.test(await page.locator('#flPasteNote').innerText()), 'junk is refused in the box');
