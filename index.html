@@ -1027,7 +1027,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.70';
+const APP_VER='2.71';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -4413,7 +4413,10 @@ function flicaMissing(){const FM=LS.get('flicaMonths',{}),d=new Date();const out
 const monName=m=>fmtD(m+'-01').split(' ').slice(1).join(' ');
 function flicaGo(){
   if(!LS.get('flicaBm',false)){SCH.flica=true;SCH.flSetup=true;schRender();toast('Set up the Send to Go Fly bookmark first');return}
-  window.open('https://'+flicaHost()+'/online/mainmenu.cgi','_blank','noopener');
+  const u='https://'+flicaHost()+'/online/mainmenu.cgi';
+  /* inside the phone app, window.open does nothing on iPhone: going to the page lets the app hand it to the phone's browser, where the bookmark lives */
+  if(GFAPP){location.href=u;return}
+  const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
 }
 /* read one downloaded/sent FLICA file -> schedule items */
 async function flicaParseBuf(buf){
@@ -4558,13 +4561,24 @@ async function flicaInbound(){
 }
 /* backup to the tab handshake: the bookmark's "Copy for Go Fly" puts the same payload on the clipboard.
    Nothing is saved until the pilot reviews it and taps Import, the same as the handshake. */
-async function flicaPaste(){let t='';
-  try{t=await navigator.clipboard.readText()}catch(e){}
-  if(!t)t=prompt('Paste what you copied on FLICA (Copy for Go Fly):')||'';
-  t=t.trim();if(!t)return;
-  let p=null;try{p=JSON.parse(t)}catch(e){}
-  if(!p||p.v!==1||!/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||''))){toast('That isn\'t a FLICA copy from the Send to Go Fly bookmark. On FLICA, tap the bookmark, then Copy for Go Fly.',8000);return}
-  flicaReceive(p)}
+/* the copy from the bookmark's "Copy for Go Fly": JSON with v:1 and a *.flica.net host. Tolerates text around it and curly quotes (Notes, Messages) */
+function flicaParse(t){t=String(t||'').replace(/[“”„″]/g,'"').trim();const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;
+  let p=null;try{p=JSON.parse(t.slice(a,b+1))}catch(e){return null}return p&&p.v===1&&/^[a-z0-9-]+\.flica\.net$/.test(String(p.host||''))?p:null}
+/* Paste from FLICA: read the clipboard when the browser allows it; otherwise (iPhone, the Android app) a box to paste into by hand */
+async function flicaPaste(){let t='';try{t=await navigator.clipboard.readText()}catch(e){}
+  const p=flicaParse(t);if(p){$('#flPasteBox')?.remove();flicaReceive(p);return}
+  let box=$('#flPasteBox');if(!box){const row=$('#flPaste')?.closest('.btnrow');if(!row){toast('Open Schedule → FLICA sync to paste');return}
+    row.insertAdjacentHTML('afterend',`<div class="card" id="flPasteBox" style="margin:0 0 10px"><div class="small" style="margin-bottom:6px">Paste the copy from FLICA here: touch and hold the box, then <b>Paste</b>.</div>
+      <textarea id="flPasteTa" rows="4" style="width:100%;font-size:14px" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='{"v":1,"host":"….flica.net",…}'></textarea>
+      <div class="small muted" id="flPasteNote" style="margin-top:4px"></div>
+      <div class="btnrow" style="margin-top:8px"><button class="btn pri" id="flPasteGo">Read it</button><button class="btn" id="flPasteX">Cancel</button></div></div>`);
+    box=$('#flPasteBox');
+    $('#flPasteX').onclick=()=>box.remove();
+    $('#flPasteGo').onclick=()=>{const v=$('#flPasteTa').value,q=flicaParse(v);
+      if(!q){$('#flPasteNote').textContent=v.trim()?`That text (${v.trim().length.toLocaleString('en-CA')} characters) isn't a whole FLICA copy. On FLICA, tap the Send to Go Fly bookmark, then Copy for Go Fly, and paste again.`:'Nothing pasted yet.';return}
+      box.remove();flicaReceive(q)}}
+  $('#flPasteNote').textContent=t.trim()?`What's on your clipboard (${t.trim().length.toLocaleString('en-CA')} characters) isn't a FLICA copy.`:'';
+  $('#flPasteTa').focus()}
 function flicaWire(){
   const bm=$('#flBm');if(bm)bm.href=flicaBookmark();
   if($('#flPaste'))$('#flPaste').onclick=()=>flicaPaste();

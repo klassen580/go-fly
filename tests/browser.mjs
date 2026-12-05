@@ -217,6 +217,26 @@ await test('FLICA troubleshooting file has no tokens, hidden field values, crew 
   await ctx.close();
 });
 
+await test('Paste from FLICA: a box to paste into when the clipboard cannot be read; curly quotes and extra text are fine', async () => {
+  const { ctx, page, errors } = await world({});
+  await page.goto(GO + '/'); await page.evaluate(() => { showSection('sched'); }); await page.click('#rFlica'); await page.waitForTimeout(300);
+  // inside the phone app, Open FLICA goes to the page (the app hands it to the phone's browser) instead of window.open
+  const p2 = await ctx.newPage(); await p2.addInitScript(() => { window.__gfApp = { platform: 'ios', build: 1 }; localStorage.setItem('gfw_flicaBm', 'true'); });
+  await p2.goto(GO + '/'); await p2.evaluate(() => { showSection('sched'); }); await p2.click('#rFlica');
+  const [req] = await Promise.all([p2.waitForRequest(r => /flica\.net\/online\/mainmenu\.cgi/.test(r.url()), { timeout: 5000 }), p2.click('#flGo')]);
+  check(!!req && req.frame() === p2.mainFrame(), 'in the app, Open FLICA navigates the page'); await p2.close();
+  await page.click('#flPaste'); await page.waitForSelector('#flPasteBox');
+  await page.fill('#flPasteTa', 'hello'); await page.click('#flPasteGo');
+  check(/isn't a whole FLICA copy/.test(await page.locator('#flPasteNote').innerText()), 'junk is refused in the box');
+  await page.fill('#flPasteTa', 'Here: {\u201Cv\u201D:1,\u201Chost\u201D:\u201Cwja.flica.net\u201D,\u201Cfiles\u201D:[],\u201Ctexts\u201D:[],\u201Cmonths\u201D:[],\u201Ctried\u201D:[]} thanks');
+  await page.click('#flPasteGo'); await page.waitForTimeout(300);
+  check(!(await page.$('#flPasteBox')) && /Nothing to import from FLICA/i.test(await page.locator('body').innerText()), 'a copy with curly quotes is read');
+  await page.click('#flPaste'); await page.fill('#flPasteTa', '{"v":1,"host":"evil.example.com","files":[]}'); await page.click('#flPasteGo');
+  check(await page.$('#flPasteBox') !== null, 'a copy from another host is refused');
+  check(!errors.length, 'flica paste: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('ACARS photo: OOOI times fill the matching flight, or a new one; nothing saved until Save', async () => {
   const { ctx, page, errors } = await world({ init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify([{ id: 'F1', date: '2020-07-08', fno: 'DA4', from: 'LILC', to: 'LIEO', type: 'B38M', reg: 'C-GXYZ', other: 'Jane Smith', block: 2 }])); } } catch (e) { } } });
   let reply = { ok: true, fno: 'DA04', date: '08JUL20', from: 'LILC', to: 'LIEO', out: '0953', off: '1010', on: '1205', in: '1212' }, sent = null;
