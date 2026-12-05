@@ -258,6 +258,31 @@ test('tts: a used-up Workers AI allowance says so', async () => {
   assert.equal(r.status, 429); assert.match(r.json.error, /allowance is used up/);
 });
 
+/* ---------- ACARS photo (Workers AI vision) ---------- */
+test('acars: pilots only, JPEG data URL, answer checked, daily cap, image not stored', async () => {
+  let asked = null;
+  const AI = { run: async (model, inp) => { asked = { model, inp }; return { choices: [{ message: { content: '{"ok":true,"fno":"WSA 131","date":"04DEC26","from":"cyyc","to":"CYVR","out":"14:02","off":"1415","on":"2561","in":"1538<script>"}' } }] }; } };
+  const env = ENV({ AI }), t = await sign(claims());
+  const img = 'data:image/jpeg;base64,' + 'A'.repeat(400);
+  const post = (body, o = {}) => call('acars', { token: t, env, method: 'POST', headers: { 'Content-Type': 'application/json', ...(o.headers || {}) }, body: JSON.stringify(body) });
+  const r = await post({ image: img });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: true, fno: 'WSA131', date: '04DEC26', from: 'CYYC', to: 'CYVR', out: '1402', off: '1415', on: '', in: '' }, 'bad time and junk dropped');
+  assert.equal(asked.model, '@cf/google/gemma-4-26b-a4b-it'); assert.equal(asked.inp.messages[0].content[1].image_url.url, img);
+  assert.equal((await post({ image: 'https://evil.example/x.jpg' })).status, 400, 'only a data URL');
+  assert.equal((await post({ image: 'data:image/jpeg;base64,' + 'A'.repeat(2000001) })).status, 400, 'size cap');
+  assert.equal((await call('acars', { token: t, env })).status, 405);
+  assert.equal((await call('acars', { env, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: img }) })).status, 401);
+  assert.equal((await post({ image: img }, { headers: { Origin: 'https://evil.example' } })).status, 403);
+  const rows = await env.DB.prepare("SELECT k, v FROM p_kv").all();
+  assert.ok(!JSON.stringify(rows.results).includes('AAAA'), 'image never stored');
+  let n = 0; for (let i = 0; i < 40; i++) { const x = await post({ image: img }); if (x.status === 429) { n = i; break; } }
+  assert.ok(n > 0 && n <= 30, 'capped at 30 a day');
+  const none = { run: async () => ({ response: { ok: true, out: '', off: '', on: '', in: '' } }) };
+  const r2 = await call('acars', { token: await sign(claims({ email: 'other@example.com' })), env: ENV({ AI: none }), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: img }) });
+  assert.ok(r2.status === 200 ? r2.json.ok === false : r2.status === 403, 'no times → ok false');
+});
+
 /* ---------- filed flight plan (FlightAware AeroAPI) ---------- */
 test('fplan: plan kept until departure, inbound aircraft only in the last 2 h and refreshed every 15 min, both counted', async () => {
   const real = globalThis.fetch; const urls = [];

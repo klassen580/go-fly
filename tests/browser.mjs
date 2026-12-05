@@ -217,6 +217,36 @@ await test('FLICA troubleshooting file has no tokens, hidden field values, crew 
   await ctx.close();
 });
 
+await test('ACARS photo: OOOI times fill the matching flight, or a new one; nothing saved until Save', async () => {
+  const { ctx, page, errors } = await world({ init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify([{ id: 'F1', date: '2020-07-08', fno: 'DA4', from: 'LILC', to: 'LIEO', type: 'B38M', reg: 'C-GXYZ', other: 'Jane Smith', block: 2 }])); } } catch (e) { } } });
+  let reply = { ok: true, fno: 'DA04', date: '08JUL20', from: 'LILC', to: 'LIEO', out: '0953', off: '1010', on: '1205', in: '1212' }, sent = null;
+  await page.route('**/api/acars', r => { sent = JSON.parse(r.request().postData()); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) }); });
+  await page.goto(GO + '/'); await page.click('#topnav button[data-s="log"]'); await page.waitForTimeout(300);
+  check(await page.evaluate(() => window.lgTest.acarsDate('Ø8JUL2Ø') === '2020-07-08' && window.lgTest.acarsDate('31DEC') .endsWith('-12-31')), 'ACARS dates read');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const shoot = async sel => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(sel)]); await fc.setFiles({ name: 'cdu.png', mimeType: 'image/png', buffer: png }); await page.waitForTimeout(600); };
+  await shoot('#lgPhotoBtn');
+  check(/^data:image\/jpeg;base64,/.test(sent && sent.image), 'sends a JPEG data URL');
+  const v = k => page.inputValue('#lf_' + k);
+  check(/Edit flight/.test(await page.locator('#lgForm').innerText()), 'matched the flight already in the logbook');
+  check(await v('out') === '0953' && await v('off') === '1010' && await v('on') === '1205' && await v('in') === '1212', 'times filled in');
+  check(await v('block') === '2:19' || await v('block') === '2.3', 'block from out/in: ' + await v('block'));
+  check(await v('other') === 'Jane Smith' && await v('reg') === 'C-GXYZ', 'aircraft and crew kept');
+  check(JSON.parse(await page.evaluate(() => localStorage.getItem('gfw_log')))[0].out === undefined, 'nothing saved before Save');
+  await page.click('#lfSave'); await page.waitForTimeout(200);
+  const L = JSON.parse(await page.evaluate(() => localStorage.getItem('gfw_log')));
+  check(L.length === 1 && L[0].out === '0953' && L[0].in === '1212' && Math.abs(L[0].block - 139 / 60) < .05, 'saved onto the same flight: ' + JSON.stringify(L).slice(0, 300));
+  reply = { ok: true, fno: 'WS131', date: '', from: 'CYYC', to: 'CYVR', out: '0102', off: '', on: '', in: '0230' };
+  await shoot('#lgPhotoBtn');
+  check(/New flight/.test(await page.locator('#lgForm').innerText()) && await v('fno') === 'WS131' && await v('from') === 'CYYC' && await v('out') === '0102', 'no match: a new flight');
+  await page.click('#lfCancel');
+  reply = { ok: false, out: '', off: '', on: '', in: '' };
+  await shoot('#lgPhotoBtn');
+  check(/No OOOI times found/.test(await page.locator('#toast, .toast').first().innerText().catch(() => '')) || !(await page.isVisible('#lgForm')), 'not an OOOI page: says so');
+  check(!errors.length, 'acars photo: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('logbook import: corrected files update flights instead of duplicating them', async () => {
   const { ctx, page, errors } = await world({ init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_aptz', JSON.stringify({ CYYC: 'America/Edmonton', CYVR: 'America/Vancouver' })); } } catch (e) { } } });
   await page.goto(GO + '/'); await page.click('#topnav button[data-s="log"]');

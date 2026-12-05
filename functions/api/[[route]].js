@@ -119,6 +119,28 @@ export function parseRvr(html, id) {
 }
 
 const TTS_VOICES = ['thalia', 'orion'], TTS_MAX = 1800, TTS_DAY = 40000;
+const ACARS_MODEL = '@cf/google/gemma-4-26b-a4b-it', ACARS_MAX = 2000000, ACARS_DAY = 30;
+const ACARS_PROMPT = 'This is a photo of an airliner FMC/CDU ACARS page with OOOI times (Out, Off, On, In), for example "ACARS OOOI STATUS" with FLIGHT ID, ORIG/DEST (like LILC/LIEO), DATE (like 08JUL20), OUT, OFF, ON, IN, BLOCK and FLIGHT. Read only what is on the screen. The screen font writes zero as a slashed 0 (Ø): it is the digit 0, never the letter O. Times end in Z. Ignore the UTC clock (the current time), RETURN, ETA, BLOCK and FLIGHT durations: they are not OOOI times. Reply with JSON only: {"ok":true or false,"fno":"flight ID as shown, or empty","date":"date as shown, or empty","from":"origin airport code, or empty","to":"destination airport code, or empty","out":"HHMM or empty","off":"HHMM or empty","on":"HHMM or empty","in":"HHMM or empty"}. Write each time as 4 digits without a colon or Z. Leave a field empty when it is blank or dashes on the screen or you cannot read it clearly: never guess. ok is false when this is not an aircraft page with OOOI times.';
+// the model's text answer (Workers AI returns OpenAI-style choices, or {response}, which may already be an object)
+export function acarsText(r) {
+  if (!r) return '';
+  const c = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+  const v = c != null ? c : r.response != null ? r.response : r;
+  return typeof v === 'string' ? v : JSON.stringify(v);
+}
+// keep only well-formed values: times HHMM, airports 3-4 letters, flight number letters+digits, a short date
+export function acarsClean(t) {
+  let o; try { const m = String(t).match(/\{[\s\S]*\}/); o = m ? JSON.parse(m[0]) : null; } catch (e) { o = null; }
+  if (!o || typeof o !== 'object') return null;
+  const s = v => String(v == null ? '' : v).toUpperCase().replace(/\s+/g, '');
+  const tm = v => { const x = s(v).replace(/[:.H]/g, '').replace(/Z$/, '').replace(/[ØOΦ]/g, '0'); return /^([01]\d|2[0-3])[0-5]\d$/.test(x) ? x : ''; };
+  const ap = v => { const x = s(v); return /^[A-Z]{3,4}$/.test(x) ? x : ''; };
+  const fno = s(o.fno).replace(/Ø/g, '0').replace(/[^A-Z0-9]/g, ''); const date = s(o.date).replace(/Ø/g, '0').replace(/[^A-Z0-9/\-]/g, '');
+  const r = { ok: o.ok !== false, fno: /^[A-Z0-9]{1,8}$/.test(fno) ? fno : '', date: date.length <= 12 ? date : '',
+    from: ap(o.from), to: ap(o.to), out: tm(o.out), off: tm(o.off), on: tm(o.on), in: tm(o.in) };
+  if (!r.out && !r.off && !r.on && !r.in) r.ok = false;
+  return r;
+}
 /* FlightAware lookups per pilot per calendar month (UTC). One lookup is one result set (max_pages=1). 250 keeps a pilot under
    the Personal tier's free US$5 as long as a lookup costs 2 cents or less. */
 const FA_MONTH_MAX = 250;
@@ -295,6 +317,35 @@ export async function onRequest(ctx) {
     return json({ set: !!(await pGet(env, owner, 'faKey')), site: owner === ownerEmail(env) && !!env.FLIGHTAWARE_API_KEY, used: Math.min(FA_MONTH_MAX, +((await pGet(env, owner, 'faUse:' + new Date().toISOString().slice(0, 7))) || 0)), limit: FA_MONTH_MAX });
   }
 
+
+  // ACARS photo: a picture of the FMC/CDU OOOI page → out/off/on/in times for the logbook. Workers AI (vision) reads
+  // it; the image is never stored. Every value is checked here before it goes back; the pilot reviews it before saving.
+  // POST /api/acars {image: 'data:image/jpeg;base64,…'} → {ok, fno, date, from, to, out, off, on, in}
+  if (path === 'acars') {
+    if (m !== 'POST') return json({ error: 'Not allowed' }, 405);
+    if (!env.AI) return json({ error: 'Photo reading not set up' }, 503);
+    let b; try { b = await request.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
+    const img = String((b && b.image) || '');
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > ACARS_MAX) return json({ error: 'Send one JPEG photo under 1.5 MB' }, 400);
+    const day = new Date().toISOString().slice(0, 10);
+    let use = {}; try { use = JSON.parse((await pGet(env, owner, 'ocrUse')) || '{}') || {}; } catch (e) { use = {}; }
+    const n = use.d === day ? +use.n || 0 : 0;
+    if (n >= ACARS_DAY) return json({ error: 'Daily photo limit reached (' + ACARS_DAY + ')', limit: true }, 429);
+    await pSet(env, owner, 'ocrUse', JSON.stringify({ d: day, n: n + 1 }));
+    let out;
+    try {
+      const r = await env.AI.run(ACARS_MODEL, {
+        messages: [{ role: 'user', content: [{ type: 'text', text: ACARS_PROMPT }, { type: 'image_url', image_url: { url: img } }] }],
+        chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_object' }, temperature: 0, max_completion_tokens: 400
+      });
+      out = acarsClean(acarsText(r));
+    } catch (e) {
+      if (/4006|daily free allocation|neurons/i.test(String(e && e.message || ''))) return json({ error: "Today's free photo-reading allowance is used up (it resets at 00:00 UTC)", limit: true }, 429);
+      return json({ error: 'Could not read the photo' }, 502);
+    }
+    if (!out) return json({ error: 'Could not read the photo' }, 502);
+    return json(out);
+  }
 
   // briefing voice: Cloudflare Workers AI (Deepgram Aura-2) turns briefing text into speech. Two voices only.
   // POST /api/tts {text, voice: 'thalia'|'orion'} → audio/mpeg. Capped per pilot per day to keep the cost bounded.

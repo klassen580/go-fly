@@ -966,7 +966,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-04a',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-04b',title:'New in Go Fly',items:[
+  ['📷','Log times from an ACARS photo','Logbook → Flights → 📷 ACARS photo: take a picture of the FMC\'s ACARS OOOI page and Go Fly fills in out, off, on and in on that flight (or starts a new one). Check the times, then tap Save. Also in the flight form under Times.'],
   ['👥','Listen says who you\'re flying with','The spoken briefing now names your crew (from FLICA, or anyone you add under Flying with) and how many flights you\'ve had together. Your ratings and notes are read out too; turn that off under Flying with.'],
   ['📥','Air Canada ReportLink calendars','Schedule → Board → Import file: pick the Calendar download from ReportLink (.xls) to bring in your trips and flights. ReportLink doesn\'t list a time for each flight, so Go Fly estimates them from your check-in and release times and marks them with ≈.'],
   ['🔁','What changed in your schedule','When you sync FLICA, the Import card lists what was added, removed or retimed since your last import. If you haven\'t synced in 3 days, the Dashboard and Schedule remind you.'],
@@ -1026,7 +1027,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.69';
+const APP_VER='2.70';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2574,7 +2575,7 @@ function lgFlights(){
   const q=LG.q.toUpperCase();
   const list=LG.flights.filter(f=>(LG.year==='all'||(f.date||'').startsWith(LG.year))&&(!q||[f.fno,f.from,f.to,f.type,f.reg,f.other,f.remarks,f.pos].join(' ').toUpperCase().includes(q)));
   const t=sumF(list);
-  let h=`<div id="funBan"></div><div class="btnrow" style="margin-bottom:8px"><button class="btn pri" id="lgAddBtn" style="flex:1">+ Add flight</button></div>`;
+  let h=`<div id="funBan"></div><div class="btnrow" style="margin-bottom:8px"><button class="btn pri" id="lgAddBtn" style="flex:1">+ Add flight</button><button class="btn" id="lgPhotoBtn" title="Read OOOI times from a photo of the ACARS page">📷 ACARS photo</button></div>`;
   h+=`<div class="row" style="margin-bottom:6px"><input id="lgQ" type="search" placeholder="Search flight, airport, type, reg, name…" value="${esc(LG.q)}"><select id="lgYear" style="width:auto">${['all',...years].map(y=>`<option value="${esc(y)}" ${LG.year===y?'selected':''}>${y==='all'?'All years':esc(y)}</option>`).join('')}</select></div>`;
   h+=`<div class="small muted" style="margin:0 2px 4px">${list.length.toLocaleString('en-CA')} flights · ${fmtTot(t.total)} h${LG.q||LG.year!=='all'?' (filtered)':''}</div>`;
   let mon='',shown=0;
@@ -2591,7 +2592,7 @@ function lgFlights(){
   $('#lgYear').onchange=e=>{LG.year=e.target.value;LG.limit=150;lgFlights()};
   if($('#lgMore'))$('#lgMore').onclick=()=>{LG.limit+=300;lgFlights()};
   $$('#lgView .lgr').forEach(r=>r.onclick=()=>lgOpen(r.dataset.id));
-  if($('#lgAddBtn'))$('#lgAddBtn').onclick=()=>lgQuick();
+  if($('#lgAddBtn'))$('#lgAddBtn').onclick=()=>lgQuick();if($('#lgPhotoBtn'))$('#lgPhotoBtn').onclick=lgFromPhoto;
   funBanner();
 }
 
@@ -2631,7 +2632,7 @@ function lgFormRender(){
     ${fi('type','Aircraft type','','B38M')}${fi('reg','Registration','','C-FXXX')}
     ${fi('pos','Crew position','','CA / FO')}${fi('other','Other pilot','','Name')}
   </div></div>
-  <div class="card"><h3>Times (UTC, HHMM)</h3><div class="fg c4">${fi('out','Out','','0700')}${fi('off','Off')}${fi('on','On')}${fi('in','In','','0915')}</div>
+  ${LGF.note?`<div class="card" style="border-color:var(--warn)"><div class="small">${esc(LGF.note)}</div></div>`:''}<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0;flex:1">Times (UTC, HHMM)</h3><button class="btn sm" id="lfPhoto">📷 From ACARS photo</button></div><div style="height:8px"></div><div class="fg c4">${fi('out','Out','','0700')}${fi('off','Off')}${fi('on','On')}${fi('in','In','','0915')}</div>
     <div class="fg" style="margin-top:8px">${fi('block','Block (h)','','auto')}${fi('air','Air time (h)','','auto')}</div>
     <div class="small muted" style="margin-top:6px">Block and air time fill in from the times. Durations accept 2.3 or 2:18.</div></div>
   <div class="card"><h3>Role</h3>
@@ -2674,6 +2675,7 @@ function lgFormRender(){
     catch(e){if(!e.missing){o.textContent=e.message;return}
       o.innerHTML=`<div style="color:var(--warn)">${esc(e.message)}. Add it once and it's remembered:</div>`+e.missing.map(id=>`<div class="fg c3" style="margin-top:6px"><div><label>Airport</label><input value="${esc(String(id).toUpperCase())}" disabled></div><div><label>Latitude</label><input data-aplat="${esc(id)}" inputmode="decimal" placeholder="51.13"></div><div><label>Longitude</label><input data-aplon="${esc(id)}" inputmode="decimal" placeholder="-114.01"></div></div>`).join('')+`<button class="btn sm" id="lfApSave" style="margin-top:6px">Save and calculate</button><div class="small muted" style="margin-top:4px">Decimal degrees; west and south are negative.</div>`;
       $('#lfApSave').onclick=()=>{const u=lgApUser();for(const id of e.missing){const la=parseFloat($(`[data-aplat="${id}"]`).value),lo=parseFloat($(`[data-aplon="${id}"]`).value);if(!(Math.abs(la)<=90&&Math.abs(lo)<=180)){toast('Check the latitude/longitude for '+id);return}u[String(id).toUpperCase()]=[la,lo]}LS.set('logap',u);$('#lfNight').click()}}};
+  $('#lfPhoto').onclick=async()=>{read();try{acarsApply(await acarsRead())}catch(e){if(!e.quiet)toast(e.message)}};
   $('#lfCancel').onclick=lgClose;
   $('#lfSave').onclick=()=>{read();const c=cleanFlight({...F,id:F.id});if(!c.date){toast('Date is required');return}
     const i=LG.flights.findIndex(x=>x.id===c.id);if(i>=0)LG.flights[i]=c;else LG.flights.push(c);lgSort();
@@ -2739,6 +2741,38 @@ function lgQuickRender(){
     LGQ=null;LGF={f,isNew:true,auto:new Set(['air'].concat(c.block?[]:['block'])),typeAuto:false};lgFormRender();$('#lgForm').scrollTop=0};
 }
 function lgClose(){$('#lgForm').classList.add('hidden');LGF=null}
+/* ---- OOOI times from a photo of the FMC/CDU ACARS page (POST /api/acars, Workers AI reads it; nothing is saved until the pilot taps Save) ---- */
+const ACM={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
+function acarsDate(d,out){d=String(d||'').toUpperCase().replace(/Ø/g,'0');const now=new Date();let y,mo,da,m;
+  if((m=d.match(/^(\d{1,2})([A-Z]{3})(\d{2,4})?$/))&&ACM[m[2]]){da=+m[1];mo=ACM[m[2]];y=m[3]?(m[3].length===2?2000+ +m[3]:+m[3]):now.getUTCFullYear()}
+  else if((m=d.match(/^(\d{4})-(\d{2})-(\d{2})$/))){y=+m[1];mo=+m[2];da=+m[3]}
+  if(y&&mo&&da>=1&&da<=31)return`${y}-${String(mo).padStart(2,'0')}-${String(da).padStart(2,'0')}`;
+  /* no date on the page: today (UTC), or yesterday when the out time is later than now */
+  const hm=now.toISOString().slice(11,16).replace(':','');const t=out&&out>hm?new Date(now-864e5):now;return t.toISOString().slice(0,10)}
+function acarsShrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{const k=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);let q=.85,d=c.toDataURL('image/jpeg',q);while(d.length>1.8e6&&q>.4){q-=.15;d=c.toDataURL('image/jpeg',q)}res(d)};
+  im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('That file is not a photo'))};im.src=u})}
+function acarsPick(){return new Promise((res,rej)=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');
+  i.onchange=()=>{const f=i.files&&i.files[0];if(!f)return rej(Object.assign(new Error(''),{quiet:true}));res(f)};i.click()})}
+async function acarsRead(){const f=await acarsPick();toast('Reading the photo…');
+  const r=await window.goflyApi('acars',{method:'POST',body:JSON.stringify({image:await acarsShrink(f)})});
+  if(!r||!r.ok)throw new Error('No OOOI times found in that photo. Try again with the whole ACARS page in view.');
+  return{...r,date:acarsDate(r.date,r.out||r.off)}}
+/* put the photo's values into the open flight form (times always; flight, airports and date only where the form is empty or for a new flight) */
+function acarsApply(r){const F=LGF.f,ap=x=>/^[A-Z]{4}$/.test(x)?x:'';
+  for(const k of['out','off','on','in'])if(r[k])F[k]=r[k];
+  if(LGF.isNew||!F.date)F.date=r.date;if(r.fno&&(LGF.isNew||!F.fno))F.fno=r.fno;
+  if(ap(r.from)&&(LGF.isNew||!F.from))F.from=r.from;if(ap(r.to)&&(LGF.isNew||!F.to))F.to=r.to;
+  const b=minsBetween(F.out,F.in),a=minsBetween(F.off,F.on);if(b){F.block=b/60;LGF.auto.add('block');if(F._role)F[F._role]=b/60}if(a){F.air=a/60;LGF.auto.add('air')}
+  LGF.note=`From your ACARS photo: ${['out','off','on','in'].map(k=>`${k.toUpperCase()} ${r[k]||'—'}`).join(' · ')}${r.fno?' · '+r.fno:''}${r.from||r.to?` · ${r.from||'?'}→${r.to||'?'}`:''} · ${r.date}. Check them, then tap Save.`;
+  lgFormRender();$('#lgForm').scrollTop=0}
+/* Flights tab: update the matching flight (same UTC date and flight-number digits, or same airports), else start a new one */
+async function lgFromPhoto(){let r;try{r=await acarsRead()}catch(e){if(!e.quiet)toast(e.message);return}
+  const dg=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,''),fd=dg(r.fno);
+  const m=LG.flights.find(f=>f.date===r.date&&((fd&&dg(f.fno)===fd)||(r.from&&r.to&&f.from===r.from&&f.to===r.to)));
+  lgOpen(m?m.id:null);acarsApply(r);toast(m?'Found this flight in your logbook: times filled in':'New flight from the photo')}
+window.lgTest=Object.assign(window.lgTest||{},{acarsDate});
 
 /* called after sync replaced this device's saved logbook data */
 window.lgReload=()=>{LG.flights=LS.get('log',[]);LG.bf=LS.get('logbf',[]);Object.assign(LG.set,LS.get('logset',{}));lgSort();if(!LGF&&$('#tab-log').classList.contains('active'))lgRender()};
