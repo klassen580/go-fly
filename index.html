@@ -967,7 +967,7 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
 const WHATSNEW={v:'2026-12-04a',title:'New in Go Fly',items:[
-  ['👥','Listen says who you\'re flying with','The spoken briefing now names your crew (from FLICA, or anyone you add under Flying with) and how many flights you\'ve had together. Your ratings and notes are never read out.'],
+  ['👥','Listen says who you\'re flying with','The spoken briefing now names your crew (from FLICA, or anyone you add under Flying with) and how many flights you\'ve had together. Your ratings and notes are read out too; turn that off under Flying with.'],
   ['📥','Air Canada ReportLink calendars','Schedule → Board → Import file: pick the Calendar download from ReportLink (.xls) to bring in your trips and flights. ReportLink doesn\'t list a time for each flight, so Go Fly estimates them from your check-in and release times and marks them with ≈.'],
   ['🔁','What changed in your schedule','When you sync FLICA, the Import card lists what was added, removed or retimed since your last import. If you haven\'t synced in 3 days, the Dashboard and Schedule remind you.'],
   ['⏱','Rolling CARs limits','Schedule → Duty time now shows your flight time over 28, 90 and 365 days and your hours of work over 7, 28 and 365 days, now and at their peak with your schedule.'],
@@ -1026,7 +1026,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.68';
+const APP_VER='2.69';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3150,7 +3150,9 @@ function briefSpeech(B){
   S.push(`Flight briefing for ${new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'long',day:'numeric',timeZone:tz}).format(f.off)}.`);
   if(!B.r.none&&!B.r.noTimes)S.push(`Report at ${lhm(B.d.report,tz)}. Maximum duty ${sayDur(B.r.max*60+B.r.ext)}, so the latest on-block is ${lhm(B.r.limitEnd,tz)}.`);
   {const cn=window.crewApi?crewBriefNames(B):[];if(cn.length){const one=p=>{const n=crewApi.history(p.name).flights.length;return`${p.name}${n?`, ${n} flight${n>1?'s':''} together`:', a first time together'}`};
-    S.push(`You're flying with ${cn.length>1?cn.slice(0,-1).map(one).join('; ')+'; and '+one(cn[cn.length-1]):one(cn[0])}.`)}}
+    S.push(`You're flying with ${cn.length>1?cn.slice(0,-1).map(one).join('; ')+'; and '+one(cn[cn.length-1]):one(cn[0])}.`);
+    if(!LS.get('crewSayOff',false))for(const p of cn){const c=crewApi.get(p.name);if(!c)continue;const r=c.rating&&crewApi.R[c.rating]?crewApi.R[c.rating][1]:'',nt=String(c.note||'').trim().replace(/[.!?]*$/,'');
+      if(r||nt)S.push(`${p.name}: ${r?'you rated them '+r.toLowerCase()+'.':''}${r&&nt?' ':''}${nt?'Your note: '+nt+'.':''}`)}}}
   S.push(it.length?`There ${it.length>1?'are':'is'} ${it.length} key item${it.length>1?'s':''}.`:'Nothing flagged.');it.forEach(i=>S.push(i.txt));
   for(const l of B.legs){const x=l.x,tzA=APTZ[x.from]||tz;S.push(`${x.fno?'Flight '+x.fno.replace(/^[A-Z]{2}/,'')+', ':''}${apSay(B,x.from)} to ${apSay(B,x.to)}, departing at ${lhm(l.off,tzA)} local${l.on?', '+sayDur((l.on-l.off)/60000)+' in the air':''}.`);
     if(l.fp&&l.fp.found&&l.fp.altFt)S.push(`Filed at ${l.fp.altFt>=18000?'flight level '+Math.round(l.fp.altFt/100):l.fp.altFt.toLocaleString('en-CA')+' feet'}${l.fp.speedKt?', '+l.fp.speedKt+' knots':''}${l.fp.eteMin?', '+sayDur(l.fp.eteMin)+' en route':''}.`);
@@ -3463,7 +3465,8 @@ function crewBriefHTML(B){if(!window.crewApi)return'';const C=crewApi,names=crew
       ${C.editor(p.name,'cb'+i)}</div>`}).join(''):'<div class="small muted">Add who you\'re flying with to see your history together and your rating.</div>'}
     <div class="row" style="gap:6px;margin-top:8px"><input id="crwIn" list="crwDl" placeholder="Add a pilot…" autocomplete="off" style="flex:1"><button class="btn sm" id="crwAdd">Add</button></div>
     <datalist id="crwDl">${known.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
-    <div class="small muted" style="margin-top:4px">Listen says the names and how often you've flown together, never your rating or note. Share leaves crew out.</div></div>`}
+    <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="crwSay" ${LS.get('crewSayOff',false)?'':'checked'}> Read my ratings and notes in Listen</label>
+    <div class="small muted" style="margin-top:4px">Listen always says the names and how often you've flown together. Share leaves crew out.</div></div>`}
 function crewBriefWire(){const B=BR.data,box=$('#crewBrief');if(!B||!box||!window.crewApi)return;const names=crewBriefNames(B),dk=faDutyKey(B);
   const refresh=()=>{box.innerHTML=crewBriefHTML(B);crewBriefWire()};
   const setPick=fn=>{const L=LS.get('crew',[]),i=L.findIndex(x=>x.id==='d:'+dk),cur=i>=0?L[i].names||[]:[],nx=fn(cur);
@@ -3471,6 +3474,7 @@ function crewBriefWire(){const B=BR.data,box=$('#crewBrief');if(!B||!box||!windo
   names.forEach((p,i)=>{const el=box.querySelector(`.crB[data-i="${i}"]`);if(el)crewApi.wire(el,p.name,'cb'+i,refresh)});
   box.querySelectorAll('[data-crx]').forEach(b=>b.onclick=()=>{const n=names[+b.dataset.crx].name;setPick(c=>c.filter(x=>x!==n));refresh()});
   const add=()=>{let v=$('#crwIn').value.trim().replace(/\s+/g,' ');if(!v)return;const m=v.match(/^([^,]+),\s*(.+)$/);if(m)v=m[2]+' '+m[1];if(v===v.toUpperCase())v=v.toLowerCase().replace(/(^|[\s'-])([a-z])/g,(x,a,b)=>a+b.toUpperCase());setPick(c=>c.some(x=>crewApi.key(x)===crewApi.key(v))?c:[...c,v]);refresh()};
+  if($('#crwSay'))$('#crwSay').onchange=e=>LS.set('crewSayOff',!e.target.checked);
   $('#crwAdd').onclick=add;$('#crwIn').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}}}
 window.crewBriefRefresh=()=>{const box=$('#crewBrief');if(box&&BR.data){box.innerHTML=crewBriefHTML(BR.data);crewBriefWire()}};
 function faWire(){crewBriefWire();

@@ -375,9 +375,12 @@ await test('schedule changes, stale-sync reminder, rolling CARs limits, printabl
   check(!(await page.evaluate(() => window.briefTest.inboundInfo({ x: { from: 'CYYC' }, off: 0, fp: { inbound: { to: 'CYEG' } } }))), 'inbound to another airport is ignored');
   // Listen names the crew (FLICA plus pilots added in the briefing) but never says a rating or note
   const said = await page.evaluate(() => { const off = Date.parse('2026-12-10T15:00:00Z');
-    localStorage.setItem('gfw_crew', JSON.stringify([{ id: 'p:pat jones', kind: 'p', name: 'Pat Jones', rating: 'wiener', note: 'SECRETNOTE' }, { id: 'd:2026-12-10|WS131|CYYC', kind: 'd', names: ['Pat Jones'] }]));
+    localStorage.setItem('gfw_crew', JSON.stringify([{ id: 'p:jones pat', kind: 'p', name: 'Pat Jones', rating: 'wiener', note: 'SECRETNOTE' }, { id: 'd:2026-12-10|WS131|CYYC', kind: 'd', names: ['Pat Jones'] }]));
     try { return window.briefTest.briefSpeech({ r: { none: true }, d: {}, met: {}, taf: {}, nts: {}, pir: {}, legs: [{ x: { date: '2026-12-10', fno: 'WS131', from: 'CYYC', to: 'CYVR', crew: ['CA Jane Smith', 'FO Me (you)'] }, off, on: off + 5400e3 }] }).join(' '); } catch (e) { return 'ERR ' + e.message; } });
-  check(/flying with Jane Smith/.test(said) && /Pat Jones/.test(said) && !/SECRETNOTE|wiener|Me \(you\)/i.test(said), 'Listen names crew without ratings or notes: ' + said.slice(0, 200));
+  check(/flying with Jane Smith/.test(said) && /Pat Jones: you rated them wiener\. Your note: SECRETNOTE\./.test(said) && !/Me \(you\)/i.test(said), 'Listen names crew with ratings and notes: ' + said.slice(0, 300));
+  const quiet = await page.evaluate(() => { localStorage.setItem('gfw_crewSayOff', 'true'); const off = Date.parse('2026-12-10T15:00:00Z');
+    try { return window.briefTest.briefSpeech({ r: { none: true }, d: {}, met: {}, taf: {}, nts: {}, pir: {}, legs: [{ x: { date: '2026-12-10', fno: 'WS131', from: 'CYYC', to: 'CYVR', crew: ['CA Jane Smith'] }, off, on: off + 5400e3 }] }).join(' '); } catch (e) { return 'ERR ' + e.message; } finally { localStorage.removeItem('gfw_crewSayOff'); } });
+  check(/Pat Jones/.test(quiet) && !/SECRETNOTE|wiener/i.test(quiet), 'switch off: names only: ' + quiet.slice(0, 200));
   check(!errors.length, 'gaps: ' + errors.join(' | '));
   await ctx.close();
 });
