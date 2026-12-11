@@ -324,21 +324,22 @@ test('fplan: plan kept until departure, inbound aircraft only in the last 2 h an
 });
 
 test('fplan: owner only, needs the key, picks the flight from that airport, caches', async () => {
+  const TD = new Date(Date.now() + 864e5).toISOString().slice(0, 10); // tomorrow, so the plan is still before departure and kept
   const real = globalThis.fetch; let calls = 0, sentUrl = '', sentKey = '';
   globalThis.fetch = async (u, o) => {
     if (String(u) === `${ISS}/cdn-cgi/access/certs`) return real(u, o);
     calls++; sentUrl = String(u); sentKey = o && o.headers && o.headers['x-apikey'];
     return new Response(JSON.stringify({ flights: [
-      { ident: 'WJA131', origin: { code: 'CYVR', code_icao: 'CYVR' }, destination: { code: 'CYYC' }, scheduled_out: '2026-12-10T20:00:00Z', route: 'WRONG', filed_altitude: 330 },
-      { ident: 'WJA131', origin: { code: 'CYYC', code_icao: 'CYYC' }, destination: { code: 'CYVR', code_icao: 'CYVR' }, scheduled_out: '2026-12-10T15:00:00Z', estimated_out: '2026-12-10T15:05:00Z',
+      { ident: 'WJA131', origin: { code: 'CYVR', code_icao: 'CYVR' }, destination: { code: 'CYYC' }, scheduled_out: TD + 'T20:00:00Z', route: 'WRONG', filed_altitude: 330 },
+      { ident: 'WJA131', origin: { code: 'CYYC', code_icao: 'CYYC' }, destination: { code: 'CYVR', code_icao: 'CYVR' }, scheduled_out: TD + 'T15:00:00Z', estimated_out: TD + 'T15:05:00Z',
         route: 'CALGARY4 YYC J500 PIGLU KEVLA.VAST2', filed_altitude: 360, filed_airspeed: 452, filed_ete: 4800, route_distance: 368, aircraft_type: 'B38M', registration: 'C-FNWD', status: 'Scheduled' }] }), { headers: { 'Content-Type': 'application/json' } });
   };
   try {
-    const off = Date.parse('2026-12-10T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key', KEYS_SECRET: 'test-secret-for-key-encryption' });
+    const off = Date.parse(TD + 'T15:00:00Z'), DB = makeD1(), env = ENV({ DB, FLIGHTAWARE_API_KEY: 'fa-test-key', KEYS_SECRET: 'test-secret-for-key-encryption' });
     const q = `fplan?fno=WS131&dep=CYYC&off=${off}`;
     const r = await call(q, { token: await sign(claims()), env });
     assert.equal(r.status, 200);
-    assert.match(sentUrl, /^https:\/\/aeroapi\.flightaware\.com\/aeroapi\/flights\/WS131\?ident_type=designator&max_pages=1&start=2026-12-10T09:00:00Z&end=2026-12-10T21:00:00Z$/);
+    assert.equal(sentUrl, `https://aeroapi.flightaware.com/aeroapi/flights/WS131?ident_type=designator&max_pages=1&start=${TD}T09:00:00Z&end=${TD}T21:00:00Z`);
     assert.equal(sentKey, 'fa-test-key');
     assert.equal(r.json.route, 'CALGARY4 YYC J500 PIGLU KEVLA.VAST2'); assert.equal(r.json.altFt, 36000); assert.equal(r.json.speedKt, 452); assert.equal(r.json.eteMin, 80); assert.equal(r.json.reg, 'C-FNWD');
     const r2 = await call(q, { token: await sign(claims()), env });
