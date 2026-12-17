@@ -4442,7 +4442,7 @@ function flicaGo(){
   if(!LS.get('flicaBm',false)){SCH.view='sync';SCH.flSetup=true;showSection('sched');schRender();toast('Set up the Send to Go Fly bookmark first');return}
   const u='https://'+flicaHost()+'/online/mainmenu.cgi';
   /* inside the phone app, window.open does nothing on iPhone: going to the page lets the app hand it to the phone's browser, where the bookmark lives */
-  if(GFAPP){location.href=u;return}
+  if(GFAPP){try{if(window.__gfApp&&window.__gfApp.open===true&&window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify({t:'open',url:u}));return}}catch(e){}location.href=u;return}
   const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
 }
 /* read one downloaded/sent FLICA file -> schedule items */
