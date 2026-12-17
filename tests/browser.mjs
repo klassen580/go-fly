@@ -268,6 +268,21 @@ await test('ACARS photo: OOOI times fill the matching flight, or a new one; noth
   reply = { ok: false, out: '', off: '', on: '', in: '' };
   await shoot('#lgPhotoBtn');
   check(/No OOOI times found/.test(await page.locator('#toast, .toast').first().innerText().catch(() => '')) || !(await page.isVisible('#lgForm')), 'not an OOOI page: says so');
+  // inside the phone app (camera: true) the app's own camera is used, and its answer is checked
+  const pa = await ctx.newPage();
+  await pa.addInitScript(() => { window.__gfApp = { platform: 'android', version: '0.4.0', build: 4, camera: true };
+    window.__asked = []; window.__bad = false;
+    window.ReactNativeWebView = { postMessage: m => { const q = JSON.parse(m); window.__asked.push(q); setTimeout(() => window.__gfPhoto(q.id, window.__bad ? { image: 'javascript:alert(1)' } : { image: 'data:image/jpeg;base64,/9j/AAAA' }), 50); } }; });
+  await pa.route('**/api/acars', r => { sent = JSON.parse(r.request().postData()); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, fno: 'WS9', date: '', from: 'CYYC', to: 'CYEG', out: '1200', off: '', on: '', in: '1300' }) }); });
+  await pa.goto(GO + '/'); await pa.click('#topnav button[data-s="log"]'); await pa.waitForTimeout(300);
+  sent = null; await pa.click('#lgPhotoBtn'); await pa.waitForTimeout(600);
+  const asked = await pa.evaluate(() => window.__asked);
+  check(asked.length === 1 && asked[0].t === 'photo' && asked[0].src === 'camera', 'asks the app for the camera');
+  check(sent && sent.image === 'data:image/jpeg;base64,/9j/AAAA' && await pa.inputValue('#lf_out') === '1200', 'uses the app photo as is');
+  await pa.click('#lfCancel'); await pa.evaluate(() => { window.__bad = true; }); sent = null;
+  await pa.click('#lgPhotoBtn'); await pa.waitForTimeout(600);
+  check(sent === null, 'a reply that is not a JPEG data URL is refused');
+  await pa.close();
   check(!errors.length, 'acars photo: ' + errors.join(' | '));
   await ctx.close();
 });

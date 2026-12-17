@@ -2758,14 +2758,23 @@ function acarsShrink(file){return new Promise((res,rej)=>{const u=URL.createObje
   im.onload=()=>{const k=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
     c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);let q=.85,d=c.toDataURL('image/jpeg',q);while(d.length>1.8e6&&q>.4){q-=.15;d=c.toDataURL('image/jpeg',q)}res(d)};
   im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('That file is not a photo'))};im.src=u})}
+/* inside the phone app (0.4.0+, __gfApp.camera) the app opens the phone's own camera and sends back a 1600 px JPEG:
+   Android's web view doesn't reliably open the camera for a file input. The answer is checked before it's used. */
+function acarsAppPhoto(){return new Promise((res,rej)=>{const id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  const quiet=()=>Object.assign(new Error(''),{quiet:true});
+  window.__gfPhoto=(i,r)=>{if(i!==id)return;window.__gfPhoto=null;r=r&&typeof r==='object'?r:{};
+    if(typeof r.image==='string'&&r.image.length<2e6&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.image))res({dataUrl:r.image});
+    else if(r.cancelled)rej(quiet());else rej(new Error(typeof r.error==='string'?r.error.slice(0,200):'Could not take the photo.'))};
+  try{window.ReactNativeWebView.postMessage(JSON.stringify({t:'photo',id,src:'camera'}))}catch(e){window.__gfPhoto=null;rej(new Error('Could not open the camera.'))}})}
+const acarsAppCam=()=>{try{return!!(window.__gfApp&&window.__gfApp.camera===true&&window.ReactNativeWebView&&typeof window.ReactNativeWebView.postMessage==='function')}catch(e){return false}};
 /* the file input lives in the page while it's open: some phone web views ignore a click on an input that isn't in the page */
-function acarsPick(){return new Promise((res,rej)=>{document.getElementById('acarsIn')?.remove();
+function acarsPick(){if(acarsAppCam())return acarsAppPhoto();return new Promise((res,rej)=>{document.getElementById('acarsIn')?.remove();
   const i=document.createElement('input');i.type='file';i.id='acarsIn';i.accept='image/*';i.setAttribute('capture','environment');
   i.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';document.body.appendChild(i);
   i.onchange=()=>{const f=i.files&&i.files[0];i.remove();if(!f)return rej(Object.assign(new Error(''),{quiet:true}));res(f)};
   i.addEventListener('cancel',()=>{i.remove();rej(Object.assign(new Error(''),{quiet:true}))});i.click()})}
 async function acarsRead(){const f=await acarsPick();toast('Reading the photo…');
-  const r=await window.goflyApi('acars',{method:'POST',body:JSON.stringify({image:await acarsShrink(f)})});
+  const r=await window.goflyApi('acars',{method:'POST',body:JSON.stringify({image:f&&f.dataUrl?f.dataUrl:await acarsShrink(f)})});
   if(!r||!r.ok)throw new Error('No OOOI times found in that photo. Try again with the whole ACARS page in view.');
   return{...r,date:acarsDate(r.date,r.out||r.off)}}
 /* put the photo's values into the open flight form (times always; flight, airports and date only where the form is empty or for a new flight) */
