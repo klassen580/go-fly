@@ -461,6 +461,12 @@ await test('inside the Android app: newer APK banner, Later, app version in Abou
   await p3.evaluate(() => localStorage.removeItem('gfw_appUpdSkip')).catch(() => {});
   await p3.goto(GO + '/'); await p3.waitForTimeout(4600);
   check(!(await p3.$('#appUpd')), 'a link that is not expo.dev is never offered');
+  // the first Android build didn't inject __gfApp: its web view's user agent still gives it away
+  const p4 = await ctx.newPage();
+  await p4.addInitScript(() => { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0 Mobile Safari/537.36' }); localStorage.removeItem('gfw_appUpdSkip'); });
+  await p4.route('**/app-version.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ android: { build: 3, version: '0.3.0', url: 'https://expo.dev/accounts/x/projects/go-fly/builds/abc' } }) }));
+  await p4.goto(GO + '/'); await p4.waitForTimeout(4600);
+  check(/0\.3\.0 is ready/.test(await p4.locator('#appUpd').innerText().catch(() => '')), 'the first app build (no __gfApp) is offered the update too');
   check(!errors.length, 'app update: ' + errors.join(' | '));
   await ctx.close();
 });
