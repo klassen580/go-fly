@@ -1033,7 +1033,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.77';
+const APP_VER='2.78';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3360,7 +3360,6 @@ function briefItems(B){
   const tty=(lab,t)=>t?`<div class="tty"><span class="lab">${esc(lab)}</span>${esc(t)}</div>`:'';
   const pir=list=>list.slice(0,8).map(x=>{try{return x.p&&x.p.rawOb?pirepHtml(x.p,null):`<div class="small">${esc(flAlt(x.p&&x.p.fltLvl))}${x.r&&x.r.along!=null?' · '+Math.round(x.r.along)+' NM along':''}</div>`}catch(e){return''}}).join('');
   const{r,legs,met,taf,nts}=B;
-  if(!r.none&&!r.noTimes&&Date.now()<b2tStop(B.d.report))add('ok',`You need to put down the beer at ${lhm(b2tStop(B.d.report),tz)} ${tzAbbr(tz,b2tStop(B.d.report))}: 12 hours before report.`);
   if(!r.none&&!r.noTimes){if(r.margin<0)add('bad',`Planned FDP is ${fHM(-r.margin)} over the ${fHM(r.max*60+r.ext)} maximum.`);else if(r.margin<60)add('warn',`Only ${fHM(r.margin)} FDP margin (latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}).`)}
   for(const l of legs){const leg=`${l.x.from}–${l.x.to}`;
     const dep=briefTaf(taf[l.x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[l.x.to],l.on-3600e3,l.on+3600e3):{cat:null};
