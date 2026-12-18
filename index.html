@@ -968,7 +968,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-04c',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-17a',title:'New in Go Fly',items:[
+  ['🍺','Put down the beer','Duty time and the briefing now show when you need to put down the beer: 12 hours before report (CARs 602.03). Your phone gets a heads-up an hour before and a nudge at the 12-hour mark. Turn it off under More → Sync &amp; alerts.'],
   ['🔄','Schedule → Sync','Everything that brings your schedule in is now on one tab: FLICA (Open FLICA, Paste from FLICA, downloaded files), calendar and ReportLink files, and adding a flight by hand.'],
   ['📷','Log times from an ACARS photo','Logbook → Flights → 📷 ACARS photo: take a picture of the FMC\'s ACARS OOOI page and Go Fly fills in out, off, on and in on that flight (or starts a new one). Check the times, then tap Save. Also in the flight form under Times.'],
   ['👥','Listen says who you\'re flying with','The spoken briefing now names your crew (from FLICA, or anyone you add under Flying with) and how many flights you\'ve had together. Your ratings and notes are read out too; turn that off under Flying with.'],
@@ -3200,6 +3201,7 @@ function briefSpeech(B){
   const tz=DSET.homeTz,S=[],it=briefItems(B);const f=B.legs[0];
   S.push(`Flight briefing for ${new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'long',day:'numeric',timeZone:tz}).format(f.off)}.`);
   if(!B.r.none&&!B.r.noTimes)S.push(`Report at ${lhm(B.d.report,tz)}. Maximum duty ${sayDur(B.r.max*60+B.r.ext)}, so the latest on-block is ${lhm(B.r.limitEnd,tz)}.`);
+  if(!B.r.none&&!B.r.noTimes&&Date.now()<b2tStop(B.d.report))S.push(`You need to put down the beer at ${lhm(b2tStop(B.d.report),tz)}, 12 hours before report.`);
   {const cn=window.crewApi?crewBriefNames(B):[];if(cn.length){const one=p=>{const n=crewApi.history(p.name).flights.length;return`${p.name}${n?`, ${n} flight${n>1?'s':''} together`:', a first time together'}`};
     S.push(`You're flying with ${cn.length>1?cn.slice(0,-1).map(one).join('; ')+'; and '+one(cn[cn.length-1]):one(cn[0])}.`);
     if(!LS.get('crewSayOff',false))for(const p of cn){const c=crewApi.get(p.name);if(!c)continue;const r=c.rating&&crewApi.R[c.rating]?crewApi.R[c.rating][1]:'',nt=String(c.note||'').trim().replace(/[.!?]*$/,'');
@@ -3358,6 +3360,7 @@ function briefItems(B){
   const tty=(lab,t)=>t?`<div class="tty"><span class="lab">${esc(lab)}</span>${esc(t)}</div>`:'';
   const pir=list=>list.slice(0,8).map(x=>{try{return x.p&&x.p.rawOb?pirepHtml(x.p,null):`<div class="small">${esc(flAlt(x.p&&x.p.fltLvl))}${x.r&&x.r.along!=null?' · '+Math.round(x.r.along)+' NM along':''}</div>`}catch(e){return''}}).join('');
   const{r,legs,met,taf,nts}=B;
+  if(!r.none&&!r.noTimes&&Date.now()<b2tStop(B.d.report))add('ok',`You need to put down the beer at ${lhm(b2tStop(B.d.report),tz)} ${tzAbbr(tz,b2tStop(B.d.report))}: 12 hours before report.`);
   if(!r.none&&!r.noTimes){if(r.margin<0)add('bad',`Planned FDP is ${fHM(-r.margin)} over the ${fHM(r.max*60+r.ext)} maximum.`);else if(r.margin<60)add('warn',`Only ${fHM(r.margin)} FDP margin (latest on-block ${lhm(r.limitEnd,tz)} ${tzAbbr(tz,r.limitEnd)}).`)}
   for(const l of legs){const leg=`${l.x.from}–${l.x.to}`;
     const dep=briefTaf(taf[l.x.from],l.off-3600e3,l.off+3600e3),arr=l.on?briefTaf(taf[l.x.to],l.on-3600e3,l.on+3600e3):{cat:null};
@@ -3393,7 +3396,8 @@ function briefHTML(B){
     <div><span class="lab">Report</span><b>${lhm(d.report,tz)}</b><span class="small">${tzAbbr(tz,d.report)} · ${zhm(d.report)}</span></div>
     <div><span class="lab">Max FDP</span><b>${fHM(r.max*60+r.ext)}</b><span class="small">${r.basis}</span></div>
     <div class="${r.margin<0?'bad':r.margin<60?'warn':''}"><span class="lab">Latest on-block</span><b>${lhm(r.limitEnd,tz)}</b><span class="small">${fHM(Math.abs(r.margin))} ${r.margin>=0?'spare':'over'}</span></div>
-    <div><span class="lab">Earliest next report</span><b>${lhm(r.nextReport,tz)}</b><span class="small">${r.restH} h rest</span></div></div></div>`;
+    <div><span class="lab">Earliest next report</span><b>${lhm(r.nextReport,tz)}</b><span class="small">${r.restH} h rest</span></div>
+    <div class="${now>=b2tStop(d.report)&&now<d.report?'warn':''}"><span class="lab">Put down the beer at</span><b>${lhm(b2tStop(d.report),tz)}</b><span class="small">${tzAbbr(tz,b2tStop(d.report))} · 12 h before report</span></div></div></div>`;
   if(crew.length||tails.length)h+=`<div class="card"><h3>Crew</h3>${crew.length?`<div class="crewl small">${crew.map(c=>`<div><span class="chip">${esc(String(c).split(' ')[0])}</span> ${esc(String(c).split(' ').slice(1).join(' '))}</div>`).join('')}</div>`:''}${tails.length?`<div class="small muted" style="margin-top:4px">Tail ${esc(tails.join(', '))}</div>`:''}</div>`;
   h+=`<div id="crewBrief">${crewBriefHTML(B)}</div>`;
   h+=faHTML(B);
@@ -3548,6 +3552,7 @@ function briefShare(){
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('#brOut [data-bwx],#brOut [data-broute]');if(!t)return;if(t.dataset.bwx)openStation(t.dataset.bwx);else window.openRoute(t.dataset.broute,'')});
 window.openBriefFor=legId=>{const g=dutyGroups().find(g=>g.some(l=>l.x.id===legId));window.openBrief(g?g[0].x.id:null)};
 if(location.hash==='#brief'){setTimeout(()=>{history.replaceState(null,'',location.pathname+location.search);window.openBrief()},300)}
+if(location.hash==='#duty'){setTimeout(()=>{history.replaceState(null,'',location.pathname+location.search);SCH.view='duty';showSection('sched');schRender()},300)}
 window.openBrief=key=>{if(key)BR.sel=key;BR.data=null;SCH.view='brief';showSection('sched')};
 /* ---- Leg card: tap a flight on Roster or Board (like Flight Crew View's leg page) ---- */
 const AIRLINE_ICAO={WS:'WJA',WR:'WEN',AC:'ACA',QK:'JZA',PD:'POE',TS:'TSC',F8:'FLE',WG:'SWG',RV:'ROU',MO:'CAV','8P':'PCO','5T':'MPE',AS:'ASA',UA:'UAL',DL:'DAL',AA:'AAL',WN:'SWA',B6:'JBU',NK:'NKS',F9:'FFT',G4:'AAY',AM:'AMX',Y4:'VOI'};
@@ -3775,6 +3780,11 @@ const zhm=ms=>{const d=new Date(ms);return two(d.getUTCHours())+two(d.getUTCMinu
 const tzAbbr=(tz,ms)=>{try{return(new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'short'}).formatToParts(new Date(ms||Date.now())).find(x=>x.type==='timeZoneName')||{}).value||''}catch(e){return''}};
 const fHM=m=>{const s=m<0?'−':'';m=Math.abs(Math.round(m));return s+Math.floor(m/60)+':'+two(m%60)};
 const both=(ms,tz)=>`${lhm(ms,tz)} ${tzAbbr(tz,ms)} <span class="muted">(${zhm(ms)})</span>`;
+/* "bottle to throttle": CARs 602.03(a), no alcohol within 12 hours before acting as a crew member. Counted from report time. */
+const B2T_H=12,b2tStop=report=>report-B2T_H*3600e3;
+function b2tHTML(d,tz){const now=Date.now(),stop=b2tStop(d.report);if(now>=d.report||d.report-now>48*3600e3)return'';
+  return now<stop?`<div class="dcount"><span class="lab">🍺 Put down the beer at</span><b>${lhm(stop,tz)}</b><span class="small">${tzAbbr(tz,stop)} · in <span data-dutycd="${stop}">${fHM((stop-now)/60000)}</span> · 12 h before report</span></div>`
+    :`<div class="dcount warn"><span class="lab">🚫 Beer's down</span><b>12 h to report</b><span class="small">no alcohol since ${lhm(stop,tz)} ${tzAbbr(tz,stop)} · report in ${fHM((d.report-now)/60000)}</span></div>`}
 const T700=[{max:30,cols:[11,17],sub:'(2)',name:'average flight under 30 min'},{max:50,cols:[7,11],sub:'(3)',name:'average flight 30–49 min'},{max:Infinity,cols:[4,6],sub:'(4)',name:'average flight 50 min or more'}];
 const ROWS=[[0,4,9,'00:00–03:59'],[4,5,10,'04:00–04:59'],[5,6,11,'05:00–05:59'],[6,7,12,'06:00–06:59'],[7,13,13,'07:00–12:59'],[13,17,12.5,'13:00–16:59'],[17,22,12,'17:00–21:59'],[22,23,11,'22:00–22:59'],[23,24,10,'23:00–23:59']];
 const AUG={'1:3':14,'1:2':15,'1:1':15,'2:3':15.25,'2:2':16.5,'2:1':18};
@@ -3883,6 +3893,7 @@ function dutyResultHTML(d,r){
   if(now>r.end&&now<r.nextReport)live=`<div class="dcount"><span class="lab">Duty done · rest until earliest report</span><b data-dutycd="${r.nextReport}">${fHM((r.nextReport-now)/60000)}</b><span class="small">${both(r.nextReport,tz0)}</span></div>`;
   else if(now>=d.report&&now<=r.limitEnd)live=`<div class="dcount ${(r.limitEnd-now)/60000<60?'warn':''}"><span class="lab">FDP remaining</span><b data-dutycd="${r.limitEnd}">${fHM((r.limitEnd-now)/60000)}</b><span class="small">elapsed ${fHM((now-d.report)/60000)}</span></div>`;
   else if(now<d.report&&d.report-now<24*3600e3)live=`<div class="dcount"><span class="lab">Report in</span><b data-dutycd="${d.report}">${fHM((d.report-now)/60000)}</b></div>`;
+  live+=b2tHTML(d,tz0);
   const ca2=DSET.rules==='ca2';
   return`<h3 style="color:var(--brass-lt);border-color:rgba(185,154,88,.3);display:flex;align-items:center;gap:8px">Flight duty period<span class="sp" style="flex:1"></span><button class="btn sm" id="duRules" title="Switch between the CARs and the WestJet/Swoop–ALPA contract (CA2) planning limits">${ca2?'CA2':'CARs'} ⇄</button></h3>${r.ca2bad?`<div class="ck bad" style="grid-template-columns:1fr;margin-bottom:8px"><div class="ck-main small">${esc(r.ca2bad)}</div></div>`:''}${live}
   <div class="dgrid">
@@ -4749,13 +4760,13 @@ async function renderCard(){
   ${prefs?`<div class="fg" style="margin-top:10px"><label class="row small full"><input type="checkbox" id="apOn" style="width:auto" ${prefs.enabled?'checked':''}> Weather alerts for flights in my Schedule</label>
     <div><label>Morning brief at</label><input id="apMorn" type="time" value="${esc(prefs.morning)}"></div>
     <div><label>Time zone</label><select id="apTz">${TZS.map(t=>`<option ${t===prefs.tz?'selected':''}>${t}</option>`).join('')}</select></div>
-    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR around my departure or arrival</label><label class="row small full"><input type="checkbox" id="apBrief" style="width:auto" ${prefs.brief!==false?'checked':''}> Remind me to review the flight briefing about 2 h before report</label></div>
+    <label class="row small full"><input type="checkbox" id="apIfr" style="width:auto" ${prefs.ifr?'checked':''}> Alert when a TAF shows IFR around my departure or arrival</label><label class="row small full"><input type="checkbox" id="apBrief" style="width:auto" ${prefs.brief!==false?'checked':''}> Remind me to review the flight briefing about 2 h before report</label><label class="row small full"><input type="checkbox" id="apB2t" style="width:auto" ${prefs.b2t!==false?'checked':''}> Tell me when to put down the beer (12 h before report)</label></div>
     <button class="btn sm" id="apSave" style="margin-top:6px">Save alert settings</button><div class="small muted" style="margin-top:4px">Checks run every 15 minutes${prefs.lastCheck?' · last ran '+new Date(prefs.lastCheck).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}.</div>`:''}
   ${alerts.length?`<h3 style="margin-top:14px">Recent alerts</h3>${alerts.map(a=>`<div style="padding:5px 0;border-top:1px solid var(--line)"><b>${esc(a.title)}</b> <span class="muted">${new Date(a.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><div>${esc(a.body)}</div></div>`).join('')}`:''}`;
   const on=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
   on('sySync',()=>syncNow(true));on('pyOn',pushOn);on('pyOff',pushOff);
   on('pyTest',async()=>{try{const r=await api('push/test',{method:'POST'});toast(r.sent?'Test sent':'No devices subscribed')}catch(e){toast(e.message)}});
-  on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked,brief:$('#apBrief').checked})});toast('Alert settings saved')}catch(e){toast(e.message)}});
+  on('apSave',async()=>{try{await api('alerts/prefs',{method:'POST',body:JSON.stringify({enabled:$('#apOn').checked,morning:$('#apMorn').value,tz:$('#apTz').value,ifr:$('#apIfr').checked,brief:$('#apBrief').checked,b2t:$('#apB2t').checked,reportMin:DSET.reportMin})});toast('Alert settings saved')}catch(e){toast(e.message)}});
   const so=$('#syOn');if(so)so.onchange=()=>LS.set('syncOn',so.checked);
 }
 

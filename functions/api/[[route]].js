@@ -514,7 +514,7 @@ export async function onRequest(ctx) {
       const p = await request.json();
       let tz = String(p.tz || 'America/Edmonton').slice(0, 40);
       try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { tz = 'America/Edmonton'; } // a bad zone would break every alert check
-      const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz, ifr: !!p.ifr, brief: p.brief !== false };
+      const clean = { enabled: !!p.enabled, morning: /^\d{2}:\d{2}$/.test(p.morning) ? p.morning : '06:00', tz, ifr: !!p.ifr, brief: p.brief !== false, b2t: p.b2t !== false, reportMin: Math.max(0, Math.min(240, Math.round(+p.reportMin) || 60)) };
       await pSet(env, owner, 'alertPrefs', JSON.stringify(clean));
       return json(clean);
     }

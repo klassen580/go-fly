@@ -27,6 +27,29 @@ export function flightTimes(it, tz) {
   return { dep, arr: arr || dep + 2 * 3600e3 };
 }
 
+/* report time for a duty's first leg: its own report (HHMM, local to tz when lt, else UTC) when that is 0–4 h before
+   departure, else reportMin (default 60) before departure, the same rule as the app's reportOf */
+export function reportMs(it, dep, tz, reportMin) {
+  const def = dep - (Number.isFinite(+reportMin) && +reportMin >= 0 && +reportMin <= 240 ? +reportMin : 60) * 60000;
+  const r = String(it.report || '').replace(':', '');
+  if (!/^([01]\d|2[0-3])[0-5]\d$/.test(r) || !it.date) return def;
+  let ms = it.lt ? localToUtc(it.date, r, tz) : Date.parse(it.date + 'T00:00:00Z') + (+r.slice(0, 2) * 60 + +r.slice(2)) * 60000;
+  if (ms > dep) ms -= 864e5;
+  return dep - ms > 4 * 3600e3 || ms > dep ? def : ms;
+}
+/* the first leg of each duty that hasn't started: legs (deadheads too) with less than 8 h between one arrival and the next
+   departure belong to one duty; only duties with a flight the pilot operates count */
+export function dutyStarts(sched, tz, nowMs) {
+  const L = (sched || []).filter(it => it && it.from && it.to).map(it => ({ it, t: flightTimes(it, tz) }))
+    .filter(x => x.t && x.t.arr > nowMs - 36 * 3600e3 && x.t.dep < nowMs + 48 * 3600e3).sort((a, b) => a.t.dep - b.t.dep);
+  const duties = []; let cur = null;
+  for (const x of L) {
+    if (!cur || x.t.dep - cur.end >= 8 * 3600e3) { cur = { first: x.it, t: x.t, end: x.t.arr, ops: false }; duties.push(cur); }
+    cur.end = Math.max(cur.end, x.t.arr); if (!x.it.dh) cur.ops = true;
+  }
+  return duties.filter(d => d.ops && d.t.dep > nowMs);
+}
+
 /* ---------- flight category ---------- */
 function visNum(v) { if (v == null || v === '') return null; if (typeof v === 'number') return v; let s = String(v).replace(/[P+SM]/g, '').trim(); const fr = x => { const [a, b] = x.split('/'); return +a / +b; }; if (s.includes(' ')) { const [a, b] = s.split(' '); return +a + fr(b); } if (s.includes('/')) return fr(s); const n = parseFloat(s); return isNaN(n) ? null : n; }
 function ceilingOf(clouds, vv) { let c = null; for (const x of clouds || []) if (['BKN', 'OVC', 'OVX'].includes(x.cover) && x.base != null) c = c == null ? x.base : Math.min(c, x.base); if (vv != null && (c == null || vv < c)) c = vv; return c; }
@@ -106,7 +129,30 @@ export async function runCheckFor(env, owner, nowMs = Date.now()) {
       }
     }
   }
-  const legs = (await storeData(env, owner, 'sched'))
+  const sched = await storeData(env, owner, 'sched');
+  // 0b) "bottle to throttle": one push when the next duty's report is 12 hours away (CARs 602.03(a): no alcohol within
+  //     12 hours before acting as a crew member). Duties are legs with less than 8 h between them; the report is the first
+  //     leg's own report time when the schedule has one, else reportMin (the pilot's duty setting, default 60) before it.
+  if (prefs.b2t !== false) for (const d of dutyStarts(sched, prefs.tz, nowMs)) {
+    const rep = reportMs(d.first, d.t.dep, prefs.tz, prefs.reportMin), stop = rep - 12 * 3600e3;
+    if (nowMs < stop - 75 * 60e3 || nowMs >= stop + 3 * 3600e3 || nowMs >= rep) continue;
+    const rp = tzParts(rep, prefs.tz), sp = tzParts(stop, prefs.tz), dk = `${rp.y}-${two(rp.mo)}-${two(rp.d)}:${two(rp.h)}${two(rp.mi)}`;
+    const it = d.first, wd = new Date(Date.UTC(rp.y, rp.mo - 1, rp.d)).toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' });
+    // heads-up about an hour before (sent once, only while still before the 12 h mark)
+    if (nowMs < stop - 10 * 60e3) {
+      const soon = 'b2tsoon:' + dk;
+      if (!(await kvGet(env, soon))) {
+        out.push({ id: soon, title: `🍺 You need to put down the beer at ${two(sp.h)}:${two(sp.mi)}`, body: `That's 12 hours before your ${wd} ${two(rp.h)}:${two(rp.mi)} report for ${it.fno ? it.fno + ' ' : ''}${it.from}→${it.to}.`, url: '/#duty' });
+        await kvSet(env, soon, nowMs);
+      }
+      continue;
+    }
+    const key = 'b2t:' + dk;
+    if (await kvGet(env, key)) continue;
+    out.push({ id: key, title: '🍺 You need to put down the beer now', body: `12 hours to report: ${wd} ${two(rp.h)}:${two(rp.mi)} for ${it.fno ? it.fno + ' ' : ''}${it.from}→${it.to}. No alcohol from here on (CARs 602.03).`, url: '/#duty' });
+    await kvSet(env, key, nowMs);
+  }
+  const legs = sched
     .filter(it => it && it.from && it.to && !it.dh)
     .map(it => ({ it, t: flightTimes(it, prefs.tz) })).filter(x => x.t && x.t.dep > nowMs - 1800e3 && x.t.dep < nowMs + 24 * 3600e3)
     .sort((a, b) => a.t.dep - b.t.dep);
