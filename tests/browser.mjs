@@ -465,6 +465,18 @@ await test('inside the Android app: newer APK banner, Later, app version in Abou
   await ctx.close();
 });
 
+await test('bottle to throttle: duty time shows when to put down the beer, then that it is down', async () => {
+  const z = ms => { const d = new Date(ms); return { date: d.toISOString().slice(0, 10), hm: d.toISOString().slice(11, 16).replace(':', '') }; };
+  const dep = Date.now() + 20 * 3600e3, a = z(dep), b = z(dep + 90 * 60e3);
+  const leg = { id: 'bt1', date: a.date, fno: 'WS131', from: 'CYYC', to: 'CYVR', dep: a.hm, arr: b.hm };
+  const { ctx, page, errors } = await world({ init: l => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_sched', JSON.stringify([l])); } } catch (e) { } }, initArg: leg });
+  await page.goto(GO + '/'); await page.evaluate(() => showSection('sched')); await page.click('#schSeg [data-sv="duty"]'); await page.waitForTimeout(400);
+  const txt = await page.locator('#schView').innerText();
+  check(/Put down the beer at/i.test(txt) && /12 h before report/.test(txt), 'duty time: put down the beer at …: ' + (txt.match(/beer[^\n]*/i) || [''])[0]);
+  check(!errors.length, 'b2t: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('ReportLink calendar import: duties, deadheads, overnight releases, months, estimated times', async () => {
   const xls = await readFile(new URL('./fixtures/reportlink-sample.xls', import.meta.url), 'utf8');
   const { ctx, page, errors } = await world({});

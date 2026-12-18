@@ -80,3 +80,40 @@ test('expiry alerts never claim more time than is left when an item is added lat
     assert.deepEqual(w.sql('SELECT title FROM p_alerts').map(x => x.title), ['PPC ' + want], first);
   }
 });
+
+test('bottle to throttle: a heads-up an hour before, then "put down the beer" 12 h before report; once each, setting can turn it off', async () => {
+  const w = world(); await approve(w, A);
+  // ReportLink-style leg: dep 0700Z, own report 0600Z; a deadhead the evening before is a separate duty (more than 8 h gap)
+  await w.call(A, 'sync', { method: 'POST', body: { records: [
+    { store: 'sched', id: 'l1', data: { id: 'l1', date: '2027-03-10', fno: 'WS131', from: 'CYYC', to: 'CYVR', dep: '0700', arr: '0830', report: '0600' } },
+    { store: 'sched', id: 'l2', data: { id: 'l2', date: '2027-03-10', fno: 'WS132', from: 'CYVR', to: 'CYYC', dep: '0930', arr: '1100' } },
+  ] } });
+  const T = (d, h, mi = 0) => Date.UTC(2027, 2, d, h, mi), titles = () => w.sql('SELECT id, title, body FROM p_alerts ORDER BY created');
+  await runCheck(w.env, T(9, 16, 0)); assert.equal(titles().length, 0, 'nothing 14 h out');
+  await runCheck(w.env, T(9, 17, 0)); // stop is 18:00Z: 60 min before
+  let a = titles(); assert.equal(a.length, 1); assert.match(a[0].title, /put down the beer at \d\d:\d\d/); assert.match(a[0].body, /WS131 CYYC→CYVR/);
+  await runCheck(w.env, T(9, 17, 30)); assert.equal(titles().length, 1, 'heads-up only once');
+  await runCheck(w.env, T(9, 18, 0));
+  a = titles(); assert.equal(a.length, 2); assert.match(a[1].title, /put down the beer now/); assert.match(a[1].body, /12 hours to report/);
+  await runCheck(w.env, T(9, 18, 15)); assert.equal(titles().length, 2, 'once per duty');
+  // turned off
+  const w2 = world(); await approve(w2, B);
+  await w2.call(B, 'sync', { method: 'POST', body: { records: [{ store: 'sched', id: 'l1', data: { id: 'l1', date: '2027-03-10', fno: 'WS131', from: 'CYYC', to: 'CYVR', dep: '0700', arr: '0830' } }] } });
+  const p = await w2.call(B, 'alerts/prefs', { method: 'POST', body: { enabled: true, morning: '06:00', tz: 'America/Edmonton', ifr: false, brief: false, b2t: false, reportMin: 90 } });
+  assert.equal(p.json.b2t, false); assert.equal(p.json.reportMin, 90);
+  await runCheck(w2.env, T(9, 17, 30)); await runCheck(w2.env, T(9, 18, 0));
+  assert.equal(w2.sql('SELECT id FROM p_alerts').length, 0, 'off means off');
+});
+
+test('bottle to throttle: report from the schedule when given, else reportMin; only duties with a flight the pilot operates', async () => {
+  const { reportMs, dutyStarts } = await import('../functions/_alerts.js');
+  const dep = Date.UTC(2027, 2, 10, 7, 0);
+  assert.equal(reportMs({ date: '2027-03-10', report: '0600' }, dep, 'UTC', 60), Date.UTC(2027, 2, 10, 6, 0));
+  assert.equal(reportMs({ date: '2027-03-10' }, dep, 'UTC', 75), dep - 75 * 60e3);
+  assert.equal(reportMs({ date: '2027-03-10', report: '0100' }, dep, 'UTC', 60), dep - 60 * 60e3, 'a report more than 4 h before is ignored');
+  const now = Date.UTC(2027, 2, 9, 12, 0);
+  const s = dutyStarts([{ date: '2027-03-10', from: 'CYYC', to: 'CYVR', dep: '0700', arr: '0830', dh: true },
+    { date: '2027-03-10', from: 'CYVR', to: 'CYYC', dep: '1000', arr: '1130' },
+    { date: '2027-03-11', from: 'CYYC', to: 'CYEG', dep: '0700', arr: '0800', dh: true }], 'UTC', now);
+  assert.equal(s.length, 1, 'the deadhead-only duty is left out'); assert.equal(s[0].first.dep, '0700'); assert.equal(s[0].first.dh, true, 'a duty starting with a deadhead counts from the deadhead');
+});
