@@ -265,6 +265,20 @@ await test('ACARS photo: OOOI times fill the matching flight, or a new one; noth
   await shoot('#lgPhotoBtn');
   check(/New flight/.test(await page.locator('#lgForm').innerText()) && await v('fno') === 'WS131' && await v('from') === 'CYYC' && await v('out') === '0102', 'no match: a new flight');
   await page.click('#lfCancel');
+  // a scheduled leg that matches brings in who you flew with: FLICA crew (not you), your position, and briefing picks for that duty
+  await page.evaluate(() => { localStorage.setItem('gfw_sched', JSON.stringify([
+      { id: 's1', date: '2027-01-15', fno: 'WS199', from: 'CYEG', to: 'CYYC', dep: '1200', arr: '1300', src: 'flica', crew: ['CA Pat Jones', 'FO Me (you)'] },
+      { id: 's2', date: '2027-01-15', fno: 'WS200', from: 'CYYC', to: 'CYEG', dep: '1400', arr: '1455', src: 'flica', crew: ['CA Pat Jones', 'FO Me (you)'] }]));
+    localStorage.setItem('gfw_crew', JSON.stringify([{ id: 'd:2027-01-15|WS199|CYEG', kind: 'd', names: ['Sam Lee'] }])); });
+  reply = { ok: true, fno: 'WSA200', date: '15JAN27', from: 'CYYC', to: 'CYEG', out: '1406', off: '1418', on: '1449', in: '1455' };
+  await shoot('#lgPhotoBtn');
+  check(await v('other') === 'CA Pat Jones; Sam Lee' && await v('pos') === 'FO', 'crew from the matching scheduled leg: ' + await v('other') + ' / ' + await v('pos'));
+  check(/flying with CA Pat Jones; Sam Lee/.test(await page.locator('#lgForm').innerText()), 'the note says who');
+  await page.click('#lfCancel');
+  reply = { ok: true, fno: 'WS999', date: '15JAN27', from: 'CYVR', to: 'CYYZ', out: '2000', off: '', on: '', in: '2330' };
+  await shoot('#lgPhotoBtn');
+  check(await v('other') === '', 'no matching leg: crew left empty');
+  await page.click('#lfCancel');
   reply = { ok: false, out: '', off: '', on: '', in: '' };
   await shoot('#lgPhotoBtn');
   check(/No OOOI times found/.test(await page.locator('#toast, .toast').first().innerText().catch(() => '')) || !(await page.isVisible('#lgForm')), 'not an OOOI page: says so');

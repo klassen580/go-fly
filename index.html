@@ -1033,7 +1033,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.78';
+const APP_VER='2.79';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2783,9 +2783,27 @@ function acarsApply(r){const F=LGF.f,ap=x=>/^[A-Z]{4}$/.test(x)?x:'';
   for(const k of['out','off','on','in'])if(r[k])F[k]=r[k];
   if(LGF.isNew||!F.date)F.date=r.date;if(r.fno&&(LGF.isNew||!F.fno))F.fno=r.fno;
   if(ap(r.from)&&(LGF.isNew||!F.from))F.from=r.from;if(ap(r.to)&&(LGF.isNew||!F.to))F.to=r.to;
+  const cw=acarsCrew(r);if(cw){if(cw.other&&!String(F.other||'').trim())F.other=cw.other;if(cw.pos&&!F.pos)F.pos=cw.pos}
   const b=minsBetween(F.out,F.in),a=minsBetween(F.off,F.on);if(b){F.block=b/60;LGF.auto.add('block');if(F._role)F[F._role]=b/60}if(a){F.air=a/60;LGF.auto.add('air')}
-  LGF.note=`From your ACARS photo: ${['out','off','on','in'].map(k=>`${k.toUpperCase()} ${r[k]||'—'}`).join(' · ')}${r.fno?' · '+r.fno:''}${r.from||r.to?` · ${r.from||'?'}→${r.to||'?'}`:''} · ${r.date}. Check them, then tap Save.`;
+  LGF.note=`From your ACARS photo: ${['out','off','on','in'].map(k=>`${k.toUpperCase()} ${r[k]||'—'}`).join(' · ')}${r.fno?' · '+r.fno:''}${r.from||r.to?` · ${r.from||'?'}→${r.to||'?'}`:''} · ${r.date}${cw&&cw.other?` · flying with ${cw.other}`:''}. Check them, then tap Save.`;
   lgFormRender();$('#lgForm').scrollTop=0}
+/* crew for an ACARS flight from the schedule: the leg with the same flight-number digits or airports that leaves within
+   3 h of the photo's OUT time; its FLICA crew (not you), your own position, and anyone added under the briefing's Flying with */
+function acarsCrew(r){try{const schStart=window.schStart;if(typeof schStart!=='function'||!r.out||!r.date)return null;
+  const outMs=Date.parse(r.date+'T'+r.out.slice(0,2)+':'+r.out.slice(2)+':00Z');if(!outMs)return null;
+  const dg=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,''),fd=dg(r.fno);
+  const L=LS.get('sched',[]).filter(x=>x&&x.from&&x.to&&x.dep&&!x.allDay).sort((a,b)=>schStart(a)-schStart(b));
+  const i=L.findIndex(x=>Math.abs(schStart(x)-outMs)<3*3600e3&&((fd&&dg(x.fno)===fd)||(r.from&&r.to&&x.from===r.from&&x.to===r.to)));if(i<0)return null;
+  /* the duty's first leg (the briefing keys its Flying with picks on it): step back while the previous leg arrived under 8 h before */
+  const arrMs=x=>{const d=schStart(x),a=/^\d{4}$/.test(x.arr||'')?(+x.arr.slice(0,2)*60+ +x.arr.slice(2))-(+x.dep.slice(0,2)*60+ +x.dep.slice(2)):60;return d+((a+1440)%1440)*60000};
+  const leg=L[i];let f=i;while(f>0&&schStart(L[f])-arrMs(L[f-1])<8*3600e3)f--;
+  const crew=(Array.isArray(leg.crew)?leg.crew:[]).map(c=>String(c).match(/^([A-Z]{2,3})\s+(.+?)(\s*\(you\))?$/)).filter(Boolean).map(m=>({pos:m[1],name:m[2].trim(),me:!!m[3]}));
+  const me=crew.find(c=>c.me),first=L[f];
+  const pick=(LS.get('crew',[]).find(x=>x.id==='d:'+`${first.date}|${first.fno||''}|${first.from}`)||{}).names||[];
+  const others=crew.filter(c=>!c.me&&/^(CA|FO|RP|SO|FB)$/.test(c.pos)).map(c=>`${c.pos} ${c.name}`);
+  const key=n=>window.crewApi?crewApi.key(n):String(n).toLowerCase();const have=new Set(crew.map(c=>key(c.name)));
+  for(const n of pick)if(!have.has(key(n))){have.add(key(n));others.push(String(n))}
+  return others.length||me?{other:others.join('; '),pos:me?me.pos:''}:null}catch(e){return null}}
 /* Flights tab: update the matching flight (same UTC date and flight-number digits, or same airports), else start a new one */
 async function lgFromPhoto(){let r;try{r=await acarsRead()}catch(e){if(!e.quiet)toast(e.message);return}
   const dg=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,''),fd=dg(r.fno);
@@ -3069,6 +3087,7 @@ const schSave=()=>{try{localStorage.setItem('gfw_sched',JSON.stringify(SCH.items
 const schStart=x=>{if(x.allDay)return dms(x.date);const mins=x.dep?+x.dep.slice(0,2)*60+ +x.dep.slice(2):0;
   if(x.lt){const[y,mo,d]=x.date.split('-').map(Number);return new Date(y,mo-1,d,0,mins).getTime()} /* FLICA local times */
   return dms(x.date)+mins*60000};
+window.schStart=schStart;
 const hm2=t=>t?esc(t.slice(0,2)+':'+t.slice(2)):'';
 const flap=s=>`<span class="flap">${String(s).toUpperCase().split('').map(c=>`<i>${esc(c)}</i>`).join('')}</span>`;
 function schSort(){SCH.items.sort((a,b)=>schStart(a)-schStart(b))}
