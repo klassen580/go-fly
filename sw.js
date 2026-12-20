@@ -3,8 +3,8 @@
 // API calls and live data are never cached here.
 // SHELL is the cache name. Bump it when the cached file list (STATIC, LIB) or how files are cached changes; a version bump
 // (tools/bump_version.py) alone doesn't need it, because pages and files are network-first and refresh themselves.
-const SHELL = 'gofly-shell-v5';
-const STATIC = ['/', '/index.html', '/hero.svg', '/hero-900.jpg', '/hero-1600.jpg', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
+const SHELL = 'gofly-shell-v6';
+const STATIC = ['/', '/index.html', '/hero.svg', '/hero-900.jpg', '/hero-1600.jpg', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/manifest.webmanifest', '/airports.json'];
 const LIB = /^https:\/\/unpkg\.com\/leaflet@[\d.]+\/dist\//;
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => Promise.all(STATIC.map(u => fetch(u, { credentials: 'same-origin', redirect: 'manual' })

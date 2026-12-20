@@ -500,6 +500,18 @@ await test('inside the Android app: newer APK banner, Later, app version in Abou
   await ctx.close();
 });
 
+await test('airport list: logbook map and calculations find airports beyond the built-in list (Casper, Inuvik, IATA codes)', async () => {
+  const { ctx, page, errors } = await world({});
+  await page.goto(GO + '/'); await page.waitForTimeout(300);
+  const r = await page.evaluate(async () => { const ids = ['KCPR', 'CPR', 'YZF', 'CYEV', 'JAC', 'CYYC', 'ZZZZ']; const c = await apCoords(ids); return ids.map((i, n) => [i, lgApKey(i), c[n]]); });
+  const got = Object.fromEntries(r.map(([i, k, c]) => [i, [k, c]]));
+  check(got.KCPR[1] && Math.abs(got.KCPR[1][0] - 42.9) < 0.1 && got.CPR[0] === 'KCPR', 'Casper by ICAO and IATA: ' + JSON.stringify(got.CPR));
+  check(got.YZF[0] === 'CYZF' && got.CYEV[1] && got.JAC[0] === 'KJAC', 'Yellowknife, Inuvik, Jackson: ' + JSON.stringify([got.YZF, got.CYEV, got.JAC]));
+  check(got.CYYC[1][0] === 51.13 && got.ZZZZ[1] === null, 'built-in list still wins; unknown stays unknown');
+  check(!errors.length, 'airport list: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('map airports: a full METAR answer is split and asked again, so no airport is dropped', async () => {
   const { ctx, page, errors } = await world({});
   await page.goto(GO + '/'); await page.waitForTimeout(300);
