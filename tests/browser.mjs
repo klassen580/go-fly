@@ -500,6 +500,25 @@ await test('inside the Android app: newer APK banner, Later, app version in Abou
   await ctx.close();
 });
 
+await test('map airports: a full METAR answer is split and asked again, so no airport is dropped', async () => {
+  const { ctx, page, errors } = await world({});
+  await page.goto(GO + '/'); await page.waitForTimeout(300);
+  const r = await page.evaluate(async () => {
+    if (typeof metarBox !== 'function') return { err: 'no metarBox' };
+    let calls = 0;
+    // the feed stops at 400: a big box comes back full (without Casper); a small one has everything in it
+    const fake = async (k, p) => { calls++; const [s, w, n, e] = p.bbox.split(',').map(Number);
+      const casper = { icaoId: 'KCPR', lat: 42.9, lon: -106.46, obsTime: 2 };
+      if (n - s > 4) return Array.from({ length: 400 }, (_, i) => ({ icaoId: 'X' + i, lat: s + 0.01, lon: w + 0.01, obsTime: 1 }));
+      return casper.lat >= s && casper.lat < n && casper.lon >= w && casper.lon < e ? [casper] : [];
+    };
+    const d = await metarBox([35, -122, 50, -98], fake); return { calls, has: d.some(m => m.icaoId === 'KCPR') };
+  });
+  check(!r.err && r.has && r.calls > 1, 'full box split until Casper shows: ' + JSON.stringify(r));
+  check(!errors.length, 'map airports: ' + errors.join(' | '));
+  await ctx.close();
+});
+
 await test('bottle to throttle: duty time shows when to put down the beer, then that it is down', async () => {
   const z = ms => { const d = new Date(ms); return { date: d.toISOString().slice(0, 10), hm: d.toISOString().slice(11, 16).replace(':', '') }; };
   const dep = Date.now() + 20 * 3600e3, a = z(dep), b = z(dep + 90 * 60e3);
