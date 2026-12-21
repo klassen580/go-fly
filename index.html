@@ -969,7 +969,7 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
 const WHATSNEW={v:'2026-12-20b',title:'New in Go Fly',items:[
-  ['🗺️','Every airport on the maps','The weather map now shows every reporting airport, including places like Yellowknife and Casper that used to drop out when zoomed out. Your logbook routes map now knows about 5,000 airports worldwide, so routes to places like Casper, Inuvik or Jackson draw without a lookup.'],
+  ['🗺️','Every airport on the maps','The weather map now shows every reporting airport, including places like Yellowknife and Casper that used to drop out when zoomed out. Your logbook routes map now knows about 20,000 airports, including the small strips across northern Canada (Cigar Lake, Key Lake, Stony Rapids, Uranium City…), so routes draw without a lookup.'],
   ['🍺','Put down the beer','Duty time and the briefing now show when you need to put down the beer: 12 hours before report (CARs 602.03). Your phone gets a heads-up an hour before and a nudge at the 12-hour mark. Turn it off under More → Sync &amp; alerts.'],
   ['🔄','Schedule → Sync','Everything that brings your schedule in is now on one tab: FLICA (Open FLICA, Paste from FLICA, downloaded files), calendar and ReportLink files, and adding a flight by hand.'],
   ['📷','Log times from an ACARS photo','Logbook → Flights → 📷 ACARS photo: take a picture of the FMC\'s ACARS OOOI page and Go Fly fills in out, off, on and in on that flight (or starts a new one). Check the times, then tap Save. Also in the flight form under Times.'],
@@ -2250,18 +2250,21 @@ const LG_AP=(`CYYC 51.13 -114.01|CYEG 53.31 -113.58|CYVR 49.19 -123.18|CYYZ 43.6
 `MMUN 21.04 -86.88|MMPR 20.68 -105.25|MMSD 23.15 -109.72|MMZH 17.60 -101.46|MMMX 19.44 -99.07|MMGL 20.52 -103.31|MMMZ 23.16 -106.27|MMHO 29.10 -111.05|MMCZ 20.52 -86.93|MMBT 15.78 -96.26|MMMY 25.78 -100.11|MKJS 18.50 -77.91|MKJP 17.94 -76.79|MDPC 18.57 -68.36|MDPP 19.76 -70.57|MDSD 18.43 -69.67|MUVR 23.03 -81.44|MUHA 22.99 -82.41|MUCC 22.46 -78.33|MUHG 20.79 -76.32|MUCU 19.97 -75.84|TNCA 12.50 -70.02|TBPB 13.07 -59.49|TLPL 13.73 -60.95|TAPA 17.14 -61.79|MBPV 21.77 -72.27|MYNN 25.04 -77.47|MWCR 19.29 -81.36|MROC 9.99 -84.21|MRLB 10.59 -85.54|MZBZ 17.54 -88.31|MPTO 9.07 -79.38|TJSJ 18.44 -66.00|TIST 18.34 -64.97|MGGT 14.58 -90.53|MSLP 13.44 -89.06|MHRO 16.32 -86.52|`+
 `EGLL 51.47 -0.45|EGKK 51.15 -0.19|EGCC 53.35 -2.27|EGPH 55.95 -3.37|EGPF 55.87 -4.43|EIDW 53.42 -6.27|LFPG 49.01 2.55|EHAM 52.31 4.76|EDDF 50.03 8.56|LEBL 41.30 2.08|LEMD 40.47 -3.56|LIRF 41.80 12.25|LPPT 38.78 -9.14|BIKF 63.98 -22.61|RJAA 35.77 140.39|RJTT 35.55 139.78|RKSI 37.46 126.44`).split('|').reduce((o,r)=>{const[k,a,b]=r.split(' ');o[k]=[+a,+b];return o},{});
 const lgApUser=()=>LS.get('logap',{});
-/* bundled airport list: OurAirports' large and medium airports worldwide (/airports.json, about 5,000, ~100 KB over the
+/* bundled airport list (/airports.json, OurAirports, public domain): large and medium airports worldwide, plus small
+   airports and float bases in Canada and small airports in the US, Mexico and the Caribbean, about 20,000 (~200 KB over the
    wire), loaded once when a map or calculation needs positions. Built-in LG_AP and your own positions win over it. */
 let APDB=null,APDB_IATA=null,apDbP=null;
 function apDbLoad(){return apDbP||(apDbP=fetch('/airports.json').then(r=>r.ok?r.json():Promise.reject(new Error('airport list '+r.status)))
   .then(j=>{const db={},ia={};for(const a of Array.isArray(j&&j.a)?j.a:[]){const[id,iata,la,lo]=a;if(!/^[A-Z0-9]{3,4}$/.test(id)||!(Math.abs(la)<=90&&Math.abs(lo)<=180))continue;if(!db[id])db[id]=[la,lo];if(/^[A-Z]{3}$/.test(iata)&&!ia[iata])ia[iata]=id}
     APDB=db;APDB_IATA=ia;return db}).catch(()=>{apDbP=null;return null}))}
-window.apDbLoad=apDbLoad;window.apDbPos=k=>{const key=lgApKey(k);return key?({...(APDB||{}),...LG_AP,...lgApUser()})[key]:null};
-function lgApKey(id){id=String(id||'').trim().toUpperCase();const all={...(APDB||{}),...LG_AP,...lgApUser()};if(all[id])return id;
-  if(/^[A-Z]{3}$/.test(id)){const u=lgApUser(),own=['C','K','P','M','T'].map(p=>p+id).find(k=>u[k]||LG_AP[k]);if(own)return own;
-    const ia=APDB_IATA&&APDB_IATA[id];if(ia&&all[ia])return ia;for(const p of['C','K','P','M','T'])if(all[p+id])return p+id}
+window.apDbLoad=apDbLoad;setTimeout(()=>apDbLoad(),4000);/* warm it up after start-up, for stats and routes drawn without waiting */window.apDbPos=k=>{const u=lgApUser(),key=lgApKey(k,u);return key?apGet(key,u):null};
+/* one position lookup: your own positions, then the built-in list, then the bundled list (no copying of the 20,000 rows) */
+const apGet=(k,u=lgApUser())=>u[k]||LG_AP[k]||(APDB&&APDB[k])||null;
+function lgApKey(id,u=lgApUser()){id=String(id||'').trim().toUpperCase();if(apGet(id,u))return id;
+  if(/^[A-Z]{3}$/.test(id)){const own=['C','K','P','M','T'].map(p=>p+id).find(k=>u[k]||LG_AP[k]);if(own)return own;
+    const ia=APDB_IATA&&APDB_IATA[id];if(ia&&apGet(ia,u))return ia;for(const p of['C','K','P','M','T'])if(apGet(p+id,u))return p+id}
   return null}
-async function apCoords(ids){await apDbLoad();const all={...(APDB||{}),...LG_AP,...lgApUser()};return ids.map(i=>{const k=lgApKey(i);return k?all[k]:null})}
+async function apCoords(ids){await apDbLoad();const u=lgApUser();return ids.map(i=>{const k=lgApKey(i,u);return k?apGet(k,u):null})}
 /* returns {night h, toNight bool, ldNight bool} using the off/on (or out/in) times along the great circle */
 async function calcNight(f){
   const t1=f.off||f.out,t2=f.on||f.in;if(!f.date||!t1||!t2||!f.from||!f.to)throw new Error('Needs date, from, to and times');
@@ -2496,7 +2499,7 @@ const FUN_MS={hours:[50,100,250,500,1000,1500,2000,2500,3000,4000,5000,6000,7500
   airports:[5,10,25,50,75,100,125,150,200,250,300]};
 const funN=(n,d=0)=>(+n||0).toLocaleString('en-CA',{minimumFractionDigits:d,maximumFractionDigits:d});
 const funMo=k=>'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[+k.slice(5,7)-1]+' '+k.slice(0,4);
-function funPos(id){const k=lgApKey(id);if(!k)return null;const all={...LG_AP,...lgApUser()};return all[k]?{k,p:all[k]}:null}
+function funPos(id){const k=lgApKey(id);if(!k)return null;const p=apGet(k);return p?{k,p}:null}
 function funStats(){
   const fl=LG.flights.filter(f=>f.date&&tTime(f)>0&&!(f.sim>0&&!f.from)).slice().sort((a,b)=>(a.date>b.date)-(a.date<b.date));
   if(!fl.length)return null;

@@ -508,6 +508,8 @@ await test('airport list: logbook map and calculations find airports beyond the 
   check(got.KCPR[1] && Math.abs(got.KCPR[1][0] - 42.9) < 0.1 && got.CPR[0] === 'KCPR', 'Casper by ICAO and IATA: ' + JSON.stringify(got.CPR));
   check(got.YZF[0] === 'CYZF' && got.CYEV[1] && got.JAC[0] === 'KJAC', 'Yellowknife, Inuvik, Jackson: ' + JSON.stringify([got.YZF, got.CYEV, got.JAC]));
   check(got.CYYC[1][0] === 51.13 && got.ZZZZ[1] === null, 'built-in list still wins; unknown stays unknown');
+  const north = await page.evaluate(async () => { const ids = ['CJW7', 'CYSF', 'YKJ', 'CYBE', 'CZFD', 'CZWL', 'CYNL']; const c = await apCoords(ids); return ids.filter((i, n) => !c[n]); });
+  check(!north.length, 'northern Saskatchewan strips (Cigar Lake, Stony Rapids, Key Lake, Uranium City…): missing ' + north.join(' '));
   check(!errors.length, 'airport list: ' + errors.join(' | '));
   await ctx.close();
 });
