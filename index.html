@@ -2967,12 +2967,25 @@ function lgUpdHTML(upd,src){if(!upd||!upd.length)return'';const[f,c]=upd[0];src=
 function lgImpApply(){const I=LG.imp;if(!I)return;const doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
   if(doUpd)for(const[f,c]of I.upd||[]){flightUpdate(f,c);nu++}
   LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;$('#lgImp').innerHTML='';lgRender()}
+/* rows from a spreadsheet saved as text: Excel 2003 XML (SpreadsheetML) or an HTML table; null for anything else */
+function sheetRows(text){const t=String(text||'').replace(/^\uFEFF/,'').slice(0,4e6);
+  try{if(/urn:schemas-microsoft-com:office:spreadsheet|<(ss:)?Workbook[\s>]/.test(t.slice(0,4000))){
+      const doc=new DOMParser().parseFromString(t,'application/xml');if(doc.getElementsByTagName('parsererror').length)return null;
+      const ws=[...doc.getElementsByTagNameNS('*','Worksheet')],kids=(e,n)=>[...e.children].filter(c=>c.localName===n);
+      const sheet=ws.map(w=>[...w.getElementsByTagNameNS('*','Row')]).sort((a,b)=>b.length-a.length)[0]||[];
+      return sheet.map(r=>{const o=[];for(const c of kids(r,'Cell')){const ix=+(c.getAttribute('ss:Index')||[...c.attributes].find(a=>a.localName==='Index')?.value||0);if(ix>0)while(o.length<ix-1)o.push('');o.push(kids(c,'Data').map(d=>d.textContent).join(' ').trim())}return o}).filter(r=>r.some(x=>x))}
+    if(/<table[\s>]/i.test(t)){const doc=new DOMParser().parseFromString(t,'text/html');
+      const tb=[...doc.querySelectorAll('table')].sort((a,b)=>b.rows.length-a.rows.length)[0];if(!tb)return null;
+      return[...tb.rows].map(tr=>{const o=[];for(const c of tr.cells){const v=c.textContent.replace(/\s+/g,' ').trim();for(let k=0;k<Math.min(20,+c.colSpan||1);k++)o.push(k?'':v)}return o}).filter(r=>r.some(x=>x))}}catch(e){}
+  return null}
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
   {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
-  /* a spreadsheet saved as .xlsx/.xls/.numbers is a zip or binary file, not text */
-  if(/\.(xlsx?|numbers|ods)$/i.test(name)||/^PK\u0003\u0004/.test(text)||/^\uFFFD\uFFFD|^\u00D0\u00CF/.test(text)){toast('That is a spreadsheet file. Open it in Excel or Numbers, save it as CSV, and import the .csv',7000);return}
-  const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
+  /* "Excel" files from web portals are often a web-page table or Excel 2003 XML with an .xls name: read those directly.
+     A real Excel or Numbers file (zip or binary) can't be read here. */
+  const sr=sheetRows(text);
+  if(!sr&&(/^PK\u0003\u0004/.test(text)||/^\uFFFD\uFFFD|^\u00D0\u00CF/.test(text)||/[\u0000-\u0008]/.test(text.slice(0,512)))){toast('That is an Excel or Numbers file Go Fly can\'t read. Open it in Excel, Numbers or Google Sheets, save or download it as CSV, and import the .csv',9000);return}
+  const rows=sr||parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
   /* no exact match: a header with "date" in it (Flight Date (UTC), Date of flight…), not an expiry or update date */
   let dateCol=-1;if(hi<0)hi=rows.slice(0,30).findIndex(r=>(dateCol=r.findIndex(c=>/date/.test(nk(c))&&!/update|expir|birth|issue|created|modified/.test(nk(c))))>=0);
   if(hi<0){const first=(rows[0]||[]).map(c=>String(c).trim()).filter(Boolean).slice(0,8);
