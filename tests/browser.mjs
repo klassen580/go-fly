@@ -325,6 +325,17 @@ await test('logbook import: corrected files update flights instead of duplicatin
   check(/0 new flights/.test(t) && /block 1\.5 → 1\.6/.test(t), 'block-time correction offered as an update: ' + t);
   const f = await flights(), jun2 = f.filter(x => x.date === '2025-06-02');
   check(f.length === 3 && jun2.length === 1 && jun2[0].block === 1.6 && jun2[0].to === 'CYRM', 'logbook after corrections: ' + JSON.stringify(f.map(x => [x.date, x.to, x.block])));
+  // other logbooks name the date column differently, or export a spreadsheet; say what's wrong instead of failing
+  t = await imp('d.csv', 'Flight Date (UTC),Dep,Arr,Aircraft,Tail,Total Time\n2025-07-01,CYYC,CYEG,B38M,C-FAAA,0.9\n2025-07-02,CYEG,CYYC,B38M,C-FAAA,0.9\n');
+  check(/2 new flights/.test(t), '"Flight Date (UTC)" works as the date: ' + t);
+  const msg = async (name, buf) => { await page.evaluate(() => window.lgShowView('data')); await page.setInputFiles('#lgFile', { name, mimeType: 'text/plain', buffer: buf }); await page.waitForTimeout(400); return page.locator('#toast').innerText(); };
+  check(/Excel or Numbers file.*CSV/i.test(await msg('log.xlsx', Buffer.from('PK\u0003\u0004xxxx'))), 'a real .xlsx is explained');
+  // portal "Excel" exports that are really a web-page table or Excel 2003 XML, saved as .xls, import directly
+  const html = '<html><body><h1>Pilot hours</h1><table><tr><th>Date</th><th>Flight</th><th>Dep</th><th>Arr</th><th>Block</th></tr><tr><td>2025-08-01</td><td>WS101</td><td>CYYC</td><td>CYVR</td><td>1.5</td></tr><tr><td>2025-08-01</td><td>WS102</td><td>CYVR</td><td>CYYC</td><td>1.4</td></tr></table></body></html>';
+  t = await imp('hours.xls', html); check(/2 new flights/.test(t), 'HTML-table .xls: ' + t); await page.evaluate(() => window.lgShowView('data'));
+  const xml = '<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Log"><Table><Row><Cell><Data ss:Type="String">Date</Data></Cell><Cell><Data ss:Type="String">From</Data></Cell><Cell><Data ss:Type="String">To</Data></Cell><Cell><Data ss:Type="String">Block Time</Data></Cell></Row><Row><Cell><Data ss:Type="String">2025-08-03</Data></Cell><Cell><Data ss:Type="String">CYYC</Data></Cell><Cell ss:Index="3"><Data ss:Type="String">CYYZ</Data></Cell><Cell><Data ss:Type="Number">4</Data></Cell></Row><Row><Cell><Data ss:Type="String">2025-08-04</Data></Cell><Cell><Data ss:Type="String">CYYZ</Data></Cell><Cell><Data ss:Type="String">CYYC</Data></Cell><Cell><Data ss:Type="Number">4.3</Data></Cell></Row></Table></Worksheet></Workbook>';
+  t = await imp('log.xls', xml); check(/2 new flights/.test(t), 'Excel 2003 XML .xls: ' + t);
+  check(/first row has: Dep, Arr, Hours/.test(await msg('e.csv', Buffer.from('Dep,Arr,Hours\nCYYC,CYEG,1.0\n'))), 'no date column: lists the columns found');
   // Flight Crew View export: the same leg with a corrected departure time
   const FH = 'DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW\n';
   t = await imp('fcv.csv', FH + '2025-03-01,,CGXYZ,,B38M,WS123,YYC,YVR,0800,0830,0130,(CA SMITH JOHN 1111) (FO ROE JANE 2222)\n2025-03-02,,CGXYZ,,B38M,WS124,YVR,YYC,0900,1130,0130,(CA SMITH JOHN 1111) (FO ROE JANE 2222)\n');

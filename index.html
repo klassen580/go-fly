@@ -2168,7 +2168,7 @@ const LK=Object.fromEntries(LF.map(f=>[f[0],f]));
 const nk=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const LALIAS={};
 LF.forEach(([k,h])=>{LALIAS[nk(h)]=k;LALIAS[nk(k)]=k});
-Object.entries({fno:'flightnumber flight flt',type:'type actype aircraft model aircraftmodel',reg:'tail tailnumber aircraftid ident',from:'dep departure origin',to:'arr arrival dest destination',
+Object.entries({date:'flightdate dateutc datelocal dateofflight flightdateutc dateflight departuredate pilotlogdate flightflightdate datum fecha',fno:'flightnumber flight flt',type:'type actype aircraft model aircraftmodel',reg:'tail tailnumber aircraftid ident',from:'dep departure origin',to:'arr arrival dest destination',
  out:'out blockout',off:'off takeoff',on:'on touchdown',in:'in blockin',block:'block blocktime totaltime total duration',air:'airtime flighttime',
  ifrAct:'actualinstrument actual imc instrumentactual',ifrSim:'simulatedinstrument hood instrumentsimulated',xc:'xc crosscountry',appr:'approaches app apps',
  toDay:'daytakeoffs dayto daytakeoff',toNight:'nighttakeoffs nightto nighttakeoff',ldDay:'daylandings dayldg daylanding daylandingsfullstop',ldNight:'nightlandings nightldg nightlanding nightlandingsfullstop',
@@ -2979,12 +2979,30 @@ function lgUpdHTML(upd,src){if(!upd||!upd.length)return'';const[f,c]=upd[0];src=
 function lgImpApply(){const I=LG.imp;if(!I)return;const doUpd=$('#lgImpUpd')?$('#lgImpUpd').checked:false;let nu=0;
   if(doUpd)for(const[f,c]of I.upd||[]){flightUpdate(f,c);nu++}
   LG.flights.push(...I.recs);lgSort();if(lgPersist())toast([I.recs.length&&`Imported ${I.recs.length} flights`,nu&&`updated ${nu}`].filter(Boolean).join(', ')||'Nothing changed');LG.imp=null;$('#lgImp').innerHTML='';lgRender()}
+/* rows from a spreadsheet saved as text: Excel 2003 XML (SpreadsheetML) or an HTML table; null for anything else */
+function sheetRows(text){const t=String(text||'').replace(/^\uFEFF/,'').slice(0,4e6);
+  try{if(/urn:schemas-microsoft-com:office:spreadsheet|<(ss:)?Workbook[\s>]/.test(t.slice(0,4000))){
+      const doc=new DOMParser().parseFromString(t,'application/xml');if(doc.getElementsByTagName('parsererror').length)return null;
+      const ws=[...doc.getElementsByTagNameNS('*','Worksheet')],kids=(e,n)=>[...e.children].filter(c=>c.localName===n);
+      const sheet=ws.map(w=>[...w.getElementsByTagNameNS('*','Row')]).sort((a,b)=>b.length-a.length)[0]||[];
+      return sheet.map(r=>{const o=[];for(const c of kids(r,'Cell')){const ix=+(c.getAttribute('ss:Index')||[...c.attributes].find(a=>a.localName==='Index')?.value||0);if(ix>0)while(o.length<ix-1)o.push('');o.push(kids(c,'Data').map(d=>d.textContent).join(' ').trim())}return o}).filter(r=>r.some(x=>x))}
+    if(/<table[\s>]/i.test(t)){const doc=new DOMParser().parseFromString(t,'text/html');
+      const tb=[...doc.querySelectorAll('table')].sort((a,b)=>b.rows.length-a.rows.length)[0];if(!tb)return null;
+      return[...tb.rows].map(tr=>{const o=[];for(const c of tr.cells){const v=c.textContent.replace(/\s+/g,' ').trim();for(let k=0;k<Math.min(20,+c.colSpan||1);k++)o.push(k?'':v)}return o}).filter(r=>r.some(x=>x))}}catch(e){}
+  return null}
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
   {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
-  const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
-  if(hi<0){toast('No "Date" column found in that file');return}
-  const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
+  /* "Excel" files from web portals are often a web-page table or Excel 2003 XML with an .xls name: read those directly.
+     A real Excel or Numbers file (zip or binary) can't be read here. */
+  const sr=sheetRows(text);
+  if(!sr&&(/^PK\u0003\u0004/.test(text)||/^\uFFFD\uFFFD|^\u00D0\u00CF/.test(text)||/[\u0000-\u0008]/.test(text.slice(0,512)))){toast('That is an Excel or Numbers file Go Fly can\'t read. Open it in Excel, Numbers or Google Sheets, save or download it as CSV, and import the .csv',9000);return}
+  const rows=sr||parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
+  /* no exact match: a header with "date" in it (Flight Date (UTC), Date of flight…), not an expiry or update date */
+  let dateCol=-1;if(hi<0)hi=rows.slice(0,30).findIndex(r=>(dateCol=r.findIndex(c=>/date/.test(nk(c))&&!/update|expir|birth|issue|created|modified/.test(nk(c))))>=0);
+  if(hi<0){const first=(rows[0]||[]).map(c=>String(c).trim()).filter(Boolean).slice(0,8);
+    toast(first.length?`No date column found. The first row has: ${first.join(', ').slice(0,140)}. Rename the date column to "Date" and import again.`:'That file is empty or not a CSV',9000);return}
+  const head=rows[hi].map((c,i)=>LALIAS[nk(c)]||(i===dateCol?'date':null)),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
   const impKey=f=>dupKey(f)+'|'+Math.round((+f.block||0)*100);
   const rowsC=[];let bad=0;
   for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}rowsC.push(c)}
