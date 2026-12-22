@@ -325,6 +325,12 @@ await test('logbook import: corrected files update flights instead of duplicatin
   check(/0 new flights/.test(t) && /block 1\.5 → 1\.6/.test(t), 'block-time correction offered as an update: ' + t);
   const f = await flights(), jun2 = f.filter(x => x.date === '2025-06-02');
   check(f.length === 3 && jun2.length === 1 && jun2[0].block === 1.6 && jun2[0].to === 'CYRM', 'logbook after corrections: ' + JSON.stringify(f.map(x => [x.date, x.to, x.block])));
+  // other logbooks name the date column differently, or export a spreadsheet; say what's wrong instead of failing
+  t = await imp('d.csv', 'Flight Date (UTC),Dep,Arr,Aircraft,Tail,Total Time\n2025-07-01,CYYC,CYEG,B38M,C-FAAA,0.9\n2025-07-02,CYEG,CYYC,B38M,C-FAAA,0.9\n');
+  check(/2 new flights/.test(t), '"Flight Date (UTC)" works as the date: ' + t);
+  const msg = async (name, buf) => { await page.evaluate(() => window.lgShowView('data')); await page.setInputFiles('#lgFile', { name, mimeType: 'text/plain', buffer: buf }); await page.waitForTimeout(400); return page.locator('#toast').innerText(); };
+  check(/spreadsheet file.*save it as CSV/i.test(await msg('log.xlsx', Buffer.from('PK\u0003\u0004xxxx'))), 'a .xlsx is explained');
+  check(/first row has: Dep, Arr, Hours/.test(await msg('e.csv', Buffer.from('Dep,Arr,Hours\nCYYC,CYEG,1.0\n'))), 'no date column: lists the columns found');
   // Flight Crew View export: the same leg with a corrected departure time
   const FH = 'DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW\n';
   t = await imp('fcv.csv', FH + '2025-03-01,,CGXYZ,,B38M,WS123,YYC,YVR,0800,0830,0130,(CA SMITH JOHN 1111) (FO ROE JANE 2222)\n2025-03-02,,CGXYZ,,B38M,WS124,YVR,YYC,0900,1130,0130,(CA SMITH JOHN 1111) (FO ROE JANE 2222)\n');

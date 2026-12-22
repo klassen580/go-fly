@@ -1034,7 +1034,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.80';
+const APP_VER='2.81';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2168,7 +2168,7 @@ const LK=Object.fromEntries(LF.map(f=>[f[0],f]));
 const nk=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const LALIAS={};
 LF.forEach(([k,h])=>{LALIAS[nk(h)]=k;LALIAS[nk(k)]=k});
-Object.entries({fno:'flightnumber flight flt',type:'type actype aircraft model aircraftmodel',reg:'tail tailnumber aircraftid ident',from:'dep departure origin',to:'arr arrival dest destination',
+Object.entries({date:'flightdate dateutc datelocal dateofflight flightdateutc dateflight departuredate pilotlogdate flightflightdate datum fecha',fno:'flightnumber flight flt',type:'type actype aircraft model aircraftmodel',reg:'tail tailnumber aircraftid ident',from:'dep departure origin',to:'arr arrival dest destination',
  out:'out blockout',off:'off takeoff',on:'on touchdown',in:'in blockin',block:'block blocktime totaltime total duration',air:'airtime flighttime',
  ifrAct:'actualinstrument actual imc instrumentactual',ifrSim:'simulatedinstrument hood instrumentsimulated',xc:'xc crosscountry',appr:'approaches app apps',
  toDay:'daytakeoffs dayto daytakeoff',toNight:'nighttakeoffs nightto nighttakeoff',ldDay:'daylandings dayldg daylanding daylandingsfullstop',ldNight:'nightlandings nightldg nightlanding nightlandingsfullstop',
@@ -2970,9 +2970,14 @@ function lgImpApply(){const I=LG.imp;if(!I)return;const doUpd=$('#lgImpUpd')?$('
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
   {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
+  /* a spreadsheet saved as .xlsx/.xls/.numbers is a zip or binary file, not text */
+  if(/\.(xlsx?|numbers|ods)$/i.test(name)||/^PK\u0003\u0004/.test(text)||/^\uFFFD\uFFFD|^\u00D0\u00CF/.test(text)){toast('That is a spreadsheet file. Open it in Excel or Numbers, save it as CSV, and import the .csv',7000);return}
   const rows=parseCSV(text);let hi=rows.findIndex(r=>r.some(c=>LALIAS[nk(c)]==='date'));
-  if(hi<0){toast('No "Date" column found in that file');return}
-  const head=rows[hi].map(c=>LALIAS[nk(c)]||null),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
+  /* no exact match: a header with "date" in it (Flight Date (UTC), Date of flight…), not an expiry or update date */
+  let dateCol=-1;if(hi<0)hi=rows.slice(0,30).findIndex(r=>(dateCol=r.findIndex(c=>/date/.test(nk(c))&&!/update|expir|birth|issue|created|modified/.test(nk(c))))>=0);
+  if(hi<0){const first=(rows[0]||[]).map(c=>String(c).trim()).filter(Boolean).slice(0,8);
+    toast(first.length?`No date column found. The first row has: ${first.join(', ').slice(0,140)}. Rename the date column to "Date" and import again.`:'That file is empty or not a CSV',9000);return}
+  const head=rows[hi].map((c,i)=>LALIAS[nk(c)]||(i===dateCol?'date':null)),mapped=[...new Set(head.filter(Boolean))],skipped=rows[hi].filter((c,i)=>c.trim()&&!head[i]);
   const impKey=f=>dupKey(f)+'|'+Math.round((+f.block||0)*100);
   const rowsC=[];let bad=0;
   for(const r of rows.slice(hi+1)){const o={};head.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!==''&&o[k]==null)o[k]=r[i]});const c=cleanFlight(o);if(!c.date){bad++;continue}rowsC.push(c)}
