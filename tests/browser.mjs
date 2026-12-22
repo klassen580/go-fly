@@ -329,12 +329,27 @@ await test('logbook import: corrected files update flights instead of duplicatin
   t = await imp('d.csv', 'Flight Date (UTC),Dep,Arr,Aircraft,Tail,Total Time\n2025-07-01,CYYC,CYEG,B38M,C-FAAA,0.9\n2025-07-02,CYEG,CYYC,B38M,C-FAAA,0.9\n');
   check(/2 new flights/.test(t), '"Flight Date (UTC)" works as the date: ' + t);
   const msg = async (name, buf) => { await page.evaluate(() => window.lgShowView('data')); await page.setInputFiles('#lgFile', { name, mimeType: 'text/plain', buffer: buf }); await page.waitForTimeout(400); return page.locator('#toast').innerText(); };
-  check(/Excel or Numbers file.*CSV/i.test(await msg('log.xlsx', Buffer.from('PK\u0003\u0004xxxx'))), 'a real .xlsx is explained');
+  await msg('log.xlsx', Buffer.from('PK\u0003\u0004xxxx')); await page.waitForTimeout(1200);
+  check(/couldn.t read that spreadsheet.*CSV/i.test(await page.locator('#toast').innerText()), 'a broken .xlsx is explained');
   // portal "Excel" exports that are really a web-page table or Excel 2003 XML, saved as .xls, import directly
   const html = '<html><body><h1>Pilot hours</h1><table><tr><th>Date</th><th>Flight</th><th>Dep</th><th>Arr</th><th>Block</th></tr><tr><td>2025-08-01</td><td>WS101</td><td>CYYC</td><td>CYVR</td><td>1.5</td></tr><tr><td>2025-08-01</td><td>WS102</td><td>CYVR</td><td>CYYC</td><td>1.4</td></tr></table></body></html>';
   t = await imp('hours.xls', html); check(/2 new flights/.test(t), 'HTML-table .xls: ' + t); await page.evaluate(() => window.lgShowView('data'));
   const xml = '<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Log"><Table><Row><Cell><Data ss:Type="String">Date</Data></Cell><Cell><Data ss:Type="String">From</Data></Cell><Cell><Data ss:Type="String">To</Data></Cell><Cell><Data ss:Type="String">Block Time</Data></Cell></Row><Row><Cell><Data ss:Type="String">2025-08-03</Data></Cell><Cell><Data ss:Type="String">CYYC</Data></Cell><Cell ss:Index="3"><Data ss:Type="String">CYYZ</Data></Cell><Cell><Data ss:Type="Number">4</Data></Cell></Row><Row><Cell><Data ss:Type="String">2025-08-04</Data></Cell><Cell><Data ss:Type="String">CYYZ</Data></Cell><Cell><Data ss:Type="String">CYYC</Data></Cell><Cell><Data ss:Type="Number">4.3</Data></Cell></Row></Table></Worksheet></Workbook>';
   t = await imp('log.xls', xml); check(/2 new flights/.test(t), 'Excel 2003 XML .xls: ' + t);
+  // real Excel files (old binary .xls and .xlsx) go through SheetJS from /vendor
+  { const X = createRequire(import.meta.url)('../vendor/xlsx.core.min.js');
+    for (const [bt, ext, d] of [['biff8', 'xls', 10], ['xlsx', 'xlsx', 12]]) {
+      // dates as Excel stores them: a day serial number with a date format (45901 = 2025-09-01)
+      const ser = 45900 + d, dc = { t: 'n', v: ser, z: 'm/d/yy' };
+      const ws = X.utils.aoa_to_sheet([['Flight Date', 'Flight No', 'From', 'To', 'Block'], [dc, 'WS201', 'CYYC', 'CYEG', '0:45'], [{ ...dc }, 'WS202', 'CYEG', 'CYYC', '0:50']]);
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Log');
+      const buf = Buffer.from(X.write(wb, { type: 'buffer', bookType: bt }));
+      await page.evaluate(() => window.lgShowView('data')); await page.waitForTimeout(200);
+      await page.setInputFiles('#lgFile', { name: 'westjet.' + ext, mimeType: 'application/vnd.ms-excel', buffer: buf });
+      await page.waitForFunction(() => /new flights/.test(document.querySelector('#lgImp')?.innerText || ''), null, { timeout: 10000 }).catch(() => {});
+      const tt = (await page.locator('#lgImp').innerText()).replace(/\s+/g, ' ');
+      check(/2 new flights/.test(tt) && tt.includes('2025-09-' + d), 'binary ' + ext + ': ' + tt);
+      if (await page.locator('#lgImpGo').count()) await page.click('#lgImpGo'); await page.waitForTimeout(300); } }
   check(/first row has: Dep, Arr, Hours/.test(await msg('e.csv', Buffer.from('Dep,Arr,Hours\nCYYC,CYEG,1.0\n'))), 'no date column: lists the columns found');
   // Flight Crew View export: the same leg with a corrected departure time
   const FH = 'DATE,DH,TAIL,FCVTAIL,EQP,FLIGHT,DEP,ARR,DEPTIME,ARRTIME,BLOCK,CREW\n';
