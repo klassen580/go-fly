@@ -363,6 +363,42 @@ await test('logbook import: corrected files update flights instead of duplicatin
   await ctx.close();
 });
 
+await test('WestJet flight history: 9 flights, 37:34 as FO, types from the equipment codes, total checked, no duplicates, undo', async () => {
+  const { ctx, page, errors } = await world({});
+  await page.goto(GO + '/'); await page.click('#topnav button[data-s="log"]');
+  const csv = await readFile(join(ROOT, 'tests/fixtures/westjet-sample.csv'));
+  const load = async (files) => { await page.evaluate(() => window.lgShowView('data')); await page.waitForTimeout(200);
+    await page.setInputFiles('#lgFile', files); await page.waitForSelector('#lgWjGo', { timeout: 8000 });
+    return (await page.locator('#lgImp').innerText()).replace(/\s+/g, ' '); };
+  let t = await load([{ name: 'Nov26.csv', mimeType: 'text/csv', buffer: csv }]);
+  check(/9 flights · 37:34 block · all as FO \(SIC\)/.test(t), 'WJ summary: ' + t.slice(0, 200));
+  check(/B38M: 6 flights, 32:49/.test(t) && /B737: 3 flights, 4:45/.test(t), 'WJ types: ' + t.slice(0, 300));
+  check(/matches the monthly total/.test(t), 'WJ monthly total check');
+  check(!/9000[1-4]/.test(t), 'WJ preview shows no employee numbers');
+  // untick one flight, import the rest
+  await page.locator('[data-wji="8"]').uncheck(); await page.click('#lgWjGo'); await page.waitForTimeout(300);
+  let fl = await page.evaluate(() => JSON.parse(localStorage.getItem('gfw_log') || '[]'));
+  check(fl.length === 8, 'WJ imported 8 of 9: ' + fl.length);
+  const f760 = fl.find(f => f.fno === 'WS760' && f.date === '2026-11-02');
+  check(f760 && f760.from === 'CYYC' && f760.to === 'CYYT' && f760.type === 'B38M' && Math.round(f760.sic * 60) === 324 && !f760.pic && f760.pos === 'FO', 'WJ 760: ' + JSON.stringify(f760));
+  check(f760 && f760.other === 'CA Chris Alpha' && /FIN 335/.test(f760.remarks) && /LNDG CA 1/.test(f760.remarks) && !f760.ldDay && !f760.ldNight, 'WJ 760 crew/remarks: ' + JSON.stringify(f760));
+  check(!JSON.stringify(fl).match(/9000[1-4]/), 'WJ stores no employee numbers');
+  // the same file again plus the same month split in two: only the unticked flight is new
+  const lines = String(csv).trim().split('\n'), a = lines.slice(0, 8).join('\n'), b = [...lines.slice(0, 4), ...lines.slice(8)].join('\n');
+  t = await load([{ name: 'part1.csv', mimeType: 'text/csv', buffer: Buffer.from(a) }, { name: 'part2.csv', mimeType: 'text/csv', buffer: Buffer.from(b) }]);
+  check(/9 flights/.test(t) && (t.match(/already logged/g) || []).length === 8, 'WJ second import: 8 already logged: ' + t.slice(0, 400));
+  check(/part2\.csv: 5 flights, 14:41 ✗ the file's monthly total is 37:34/.test(t) && /part1\.csv: 4 flights, 22:53 \(no monthly total/.test(t), 'WJ per-file totals: ' + t.slice(0, 500));
+  await page.click('#lgWjGo'); await page.waitForTimeout(300);
+  fl = await page.evaluate(() => JSON.parse(localStorage.getItem('gfw_log') || '[]'));
+  check(fl.length === 9 && Math.round(fl.reduce((s, f) => s + (f.sic || 0), 0) * 60) === 37 * 60 + 34, 'WJ all 9, SIC 37:34: ' + fl.length);
+  // undo the last import (the one flight it added)
+  await page.evaluate(() => window.lgShowView('data')); await page.waitForTimeout(200);
+  await page.click('#lgUndoBtn'); await page.click('#lgUndoBtn'); await page.waitForTimeout(300);
+  fl = await page.evaluate(() => JSON.parse(localStorage.getItem('gfw_log') || '[]'));
+  check(fl.length === 8, 'WJ undo removed the last import: ' + fl.length);
+  check(!errors.length, 'WJ: ' + errors.join(' | '));
+  await ctx.close();
+});
 await test('fun stats never show "24 h"; the theme follows the device until picked; runway alignment is used', async () => {
   const { ctx, page, errors } = await world({ scheme: 'dark', init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify([{ id: 'x1', date: '2025-01-01', from: 'CYYC', to: 'CYVR', block: 23.95 }, { id: 'x2', date: '2025-01-02', from: 'CYVR', to: 'CYYC', block: 23.95 }])); } } catch (e) { } } });
   await page.goto(GO + '/');

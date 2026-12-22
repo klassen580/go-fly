@@ -691,7 +691,7 @@ table.lgp2{width:100%;border-collapse:collapse;font-size:10.5px}.lgp2 th{backgro
 <div id="lgForm" class="hidden"></div>
 <input type="file" id="schFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 <input type="file" id="flicaFile" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
-<input type="file" id="lgFile" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
+<input type="file" id="lgFile" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px">
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <!-- an older service worker can hand back a saved copy the browser won't accept with crossorigin, so Leaflet fails once after an update: ask for it again under a fresh address (same file, same hash) -->
@@ -968,7 +968,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-22b',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-22c',title:'New in Go Fly',items:[
+  ['✈️','WestJet flight history import','Logbook → Import & backup: pick or drop your WestJet monthly flight history files (.csv or Excel), several months at once. Go Fly sets the aircraft type from the equipment code (73M → B38M, 73G → B737, and you can change them), logs the block time as PIC or SIC from your position, puts the captain or FO in Other pilot, checks the total against the month\'s total, and skips flights you already have. Untick any flight before importing, and undo the last import if you need to.'],
   ['📒','Import logbook files from Excel','Logbook → Import & backup now reads Excel files (.xls and .xlsx), OpenDocument and Numbers files directly, so a WestJet export no longer needs to be saved as CSV first. It also finds the date column under more names (Flight Date, Date (UTC) and others). If a file still won\'t import, it tells you which columns it found.'],
   ['🗺️','Every airport on the maps','The weather map now shows every reporting airport, including places like Yellowknife and Casper that used to drop out when zoomed out. Your logbook routes map now knows about 20,000 airports, including the small strips across northern Canada (Cigar Lake, Key Lake, Stony Rapids, Uranium City…), so routes draw without a lookup.'],
   ['🍺','Put down the beer','Duty time and the briefing now show when you need to put down the beer: 12 hours before report (CARs 602.03). Your phone gets a heads-up an hour before and a nudge at the 12-hour mark. Turn it off under More → Sync &amp; alerts.'],
@@ -1035,7 +1036,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.83';
+const APP_VER='2.84';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -3002,6 +3003,105 @@ function sheetRows(text){const t=String(text||'').replace(/^\uFEFF/,'').slice(0,
       const tb=[...doc.querySelectorAll('table')].sort((a,b)=>b.rows.length-a.rows.length)[0];if(!tb)return null;
       return[...tb.rows].map(tr=>{const o=[];for(const c of tr.cells){const v=c.textContent.replace(/\s+/g,' ').trim();for(let k=0;k<Math.min(20,+c.colSpan||1);k++)o.push(k?'':v)}return o}).filter(r=>r.some(x=>x))}}catch(e){}
   return null}
+/* ---- WestJet monthly flight history (CSV, or the same as an Excel file) ----
+   Row 1: employee number, position (CA/FO), "LAST,FIRST" (the logbook owner); a header row FLT,DATE,ORG,DES,HOURS,NUM,EQPT LNDG,
+   then POS,NO,EMP NAME up to three times; one row per flight; the last row is the month's block total (H:MM).
+   NUM is the aircraft's fleet number (FIN), EQPT the WestJet equipment code, POS may carry a number ("CA  1") whose meaning
+   isn't confirmed yet, so it is kept in the remarks and no landings are given. Employee numbers are never kept. */
+const WJ_EQP_DEF={'73M':'B38M','7M8':'B38M','73G':'B737','73W':'B737','738':'B738','73H':'B738','789':'B789','7M7':'B37M','DH4':'DH8D','DH8':'DH8D'};
+const wjEqp=()=>({...WJ_EQP_DEF,...LS.get('wjEqp',{})});
+const wjName=s=>{const[l,...f]=String(s||'').split(',').map(x=>x.trim()).filter(Boolean);const cap=w=>w.toLowerCase().replace(/(^|[\s'-])([a-z])/g,(m,a,b)=>a+b.toUpperCase());return[f.join(' '),l].filter(Boolean).map(cap).join(' ')};
+function wjParse(text){
+  const rows=parseCSV(String(text||'').replace(/^\uFEFF/,'')),U=c=>String(c||'').toUpperCase().replace(/\s+/g,' ').trim();
+  const hi=rows.slice(0,12).findIndex(r=>U(r[0])==='FLT'&&U(r[1])==='DATE'&&U(r[2])==='ORG'&&U(r[3])==='DES'&&U(r[4])==='HOURS');
+  if(hi<0)return null;
+  const own=rows.slice(0,hi).find(r=>/^(CA|FO|SO|RP)$/.test(U(r[1]))&&/\d/.test(r[0]||''));
+  const me={pos:own?U(own[1]):'',name:own?wjName(own[2]):''};
+  const legs=[];let total=null,bad=0;
+  for(const r of rows.slice(hi+1)){const c=r.map(x=>String(x==null?'':x).trim());
+    if(/^\d{1,4}:\d{2}$/.test(c[0])&&!c.slice(1).some(Boolean)){const m=c[0].split(':');total=+m[0]*60+ +m[1];continue}
+    if(!c.some(Boolean))continue;
+    const d=c[1].match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/)||c[1].match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const h=c[4].match(/^(\d{1,2}):(\d{2})$/);
+    if(!d||!h||!/^[A-Z]{3,4}$/i.test(c[2])||!/^[A-Z]{3,4}$/i.test(c[3])){bad++;continue}
+    const date=d[0].includes('-')?d[0]:`${d[3].length===2?'20'+d[3]:d[3]}-${two(+d[1])}-${two(+d[2])}`;
+    const crew=[];for(let i=7;i+2<c.length+2;i+=3){const p=U(c[i]).match(/^([A-Z]{2,3})\s*(\d*)$/);if(!p||!c[i+2])continue;crew.push({pos:p[1],lnd:p[2]?+p[2]:null,name:wjName(c[i+2])})}
+    legs.push({date,fno:c[0].replace(/\D/g,''),from:U(c[2]),to:U(c[3]),min:+h[1]*60+ +h[2],fin:c[5].replace(/[^A-Z0-9]/gi,''),eqp:U(c[6]),crew})}
+  return{me,legs,total,bad}}
+window.wjParse=wjParse;
+const wjDigits=f=>String(f||'').replace(/^[A-Z]{2,3}\s?/i,'').replace(/\D/g,'').replace(/^0+/,'');
+function wjFlight(l,me,eqp){const px=typeof window.fnoPrefix==='function'?window.fnoPrefix():'WS',blk=l.min/60;
+  const ind=l.crew.filter(c=>c.lnd!=null).map(c=>`${c.pos} ${c.lnd}`);
+  const o={date:l.date,fno:px+l.fno,type:eqp[l.eqp]||l.eqp,from:iataToIcao(l.from),to:iataToIcao(l.to),block:blk,pos:me.pos,
+    other:l.crew.filter(c=>/^(CA|FO|RP|SO|FB)$/.test(c.pos)).map(c=>`${c.pos} ${c.name}`).join('; '),
+    remarks:['WestJet',l.fin&&'FIN '+l.fin,l.eqp&&'EQPT '+l.eqp,ind.length&&'LNDG '+ind.join(', ')].filter(Boolean).join(' · ')};
+  if(me.pos==='CA')o.pic=blk;else if(me.pos==='FO')o.sic=blk;
+  return cleanFlight(o)}
+/* files: [{name,text}] already known to be WestJet exports */
+function lgImportWJ(files){
+  const box=$('#lgImp');if(!box)return;const eqp=wjEqp();
+  const per=files.map(f=>({name:f.name,...f.p}));const me=per.find(p=>p.me.pos)?.me||{pos:'',name:''};
+  /* one row per flight across all files (a month exported twice adds nothing) */
+  const seen=new Set(),legs=[];let rep=0;
+  for(const p of per)for(const l of p.legs){const k=[l.date,l.fno,l.from,l.to,l.fin].join('|');if(seen.has(k)){rep++;continue}seen.add(k);legs.push(l)}
+  legs.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  /* match the logbook: flight number digits + airports on the same date or a day either side (the export's date is local,
+     the logbook's is UTC, so a late-evening departure can sit on the next day) */
+  const k=(f,d)=>[d,wjDigits(f.fno),f.from,f.to].join('|'),by=new Map();for(const f of LG.flights){const kk=k(f,f.date);if(!by.has(kk))by.set(kk,[]);by.get(kk).push(f)}
+  const shift=(d,n)=>new Date(dms(d)+n*864e5).toISOString().slice(0,10),claimed=new Set();
+  const items=legs.map((l,i)=>{const c=wjFlight(l,me,eqp);let m=null;
+    for(const n of[0,1,-1]){m=(by.get(k(c,shift(c.date,n)))||[]).find(x=>!claimed.has(x.id));if(m)break}
+    if(!m)return{i,l,c,st:'new'};claimed.add(m.id);
+    /* a flight you already have: take the export's block time (and PIC/SIC) only when it differs; keep everything else, fill blanks */
+    const u={};if(Math.round((+m.block||0)*60)!==l.min){u.block=c.block;if(c.pic!=null)u.pic=c.pic;if(c.sic!=null)u.sic=c.sic}
+    for(const z of['type','pos','other'])if(!m[z]&&c[z])u[z]=c[z];if(!m.remarks)u.remarks=c.remarks;else if(!/FIN \w/.test(m.remarks)&&l.fin)u.remarks=m.remarks+' · '+c.remarks;
+    return Object.keys(u).length?{i,l,c,m,u,st:'upd'}:{i,l,c,m,st:'have'}});
+  const unknown=[...new Set(legs.map(l=>l.eqp).filter(e=>e&&!eqp[e]))],codes=[...new Set(legs.map(l=>l.eqp).filter(Boolean))];
+  const hm=m=>Math.floor(m/60)+':'+two(m%60);
+  const checks=per.map(p=>{const s=p.legs.reduce((a,l)=>a+l.min,0);return{name:p.name,n:p.legs.length,s,total:p.total,bad:p.bad}});
+  const byType={};for(const l of legs){const t=eqp[l.eqp]||l.eqp||'?';(byType[t]=byType[t]||{n:0,m:0}).n++;byType[t].m+=l.min}
+  const sum=legs.reduce((a,l)=>a+l.min,0);
+  LG.imp=null;LG.wj={items};
+  const stTxt={new:'new',upd:'update',have:'already logged'};
+  box.innerHTML=`<div class="card" style="border-color:var(--acc)"><h3>WestJet flight history · ${esc(files.length>1?files.length+' files':files[0].name)}</h3>
+    <div><b>${legs.length}</b> flights · ${hm(sum)} block${me.pos?` · all as <b>${esc(me.pos)}</b> (${me.pos==='CA'?'PIC':me.pos==='FO'?'SIC':'no PIC/SIC'})`:''}${rep?` · ${rep} repeated in the files`:''}</div>
+    <div class="small" style="margin-top:4px">${Object.entries(byType).map(([t,v])=>`${esc(t)}: ${v.n} flight${v.n>1?'s':''}, ${hm(v.m)}`).join(' · ')}</div>
+    ${checks.map(c=>`<div class="small" style="margin-top:4px;${c.total!=null&&c.total!==c.s?'color:var(--warn)':''}">${esc(c.name)}: ${c.n} flights, ${hm(c.s)}${c.total==null?' (no monthly total in the file)':c.total===c.s?` ✓ matches the monthly total`:` ✗ the file's monthly total is ${hm(c.total)} (off by ${hm(Math.abs(c.total-c.s))})`}${c.bad?` · ${c.bad} row${c.bad>1?'s':''} not understood`:''}</div>`).join('')}
+    <div class="small muted" style="margin-top:6px">The export has no out/in times, so the date is the one WestJet shows and night, instrument time, takeoffs and landings are left blank. Crew go in Other pilot (employee numbers aren't kept). FIN, equipment code and the landing column (e.g. "LNDG CA 1") go in Remarks.</div>
+    <div style="margin-top:8px"><div class="small muted">Aircraft type for each WestJet code (saved on this device):</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${codes.map(e=>`<label class="small" style="display:flex;gap:4px;align-items:center">${esc(e)} →<input data-wjeqp="${esc(e)}" value="${esc(eqp[e]||'')}" placeholder="type" autocapitalize="characters" style="width:72px;padding:4px 6px${unknown.includes(e)?';border-color:var(--warn)':''}"></label>`).join('')}</div></div>
+    <div style="margin-top:10px;max-height:340px;overflow:auto"><table class="small"><tr><th></th><th>Date</th><th>Flight</th><th>Route</th><th>Block</th><th>Type</th><th></th></tr>
+      ${items.map(x=>`<tr><td><input type="checkbox" data-wji="${x.i}" ${x.st==='have'?'disabled':'checked'}></td><td>${esc(x.l.date)}</td><td>${esc(x.c.fno||'')}</td><td>${esc(x.l.from)}→${esc(x.l.to)}</td><td>${hm(x.l.min)}</td><td>${esc(x.c.type||'')}</td><td class="muted">${stTxt[x.st]}${x.st==='upd'?': '+esc(flightDiff(x.m,x.u)||''):''}</td></tr>`).join('')}</table></div>
+    <div class="btnrow" style="margin-top:10px"><button class="btn pri" id="lgWjGo">Import</button><button class="btn" id="lgImpX">Cancel</button></div></div>`;
+  box.querySelectorAll('[data-wjeqp]').forEach(inp=>inp.onchange=()=>{const v=inp.value.trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,8),s=LS.get('wjEqp',{});if(v)s[inp.dataset.wjeqp]=v;else delete s[inp.dataset.wjeqp];LS.set('wjEqp',s);lgImportWJ(files)});
+  $('#lgImpX').onclick=()=>{LG.wj=null;box.innerHTML=''};
+  $('#lgWjGo').onclick=()=>{const on=new Set([...box.querySelectorAll('[data-wji]')].filter(x=>x.checked&&!x.disabled).map(x=>+x.dataset.wji));
+    const add=[],prev=[];let nu=0;
+    for(const x of items){if(!on.has(x.i))continue;if(x.st==='new')add.push(x.c);else if(x.st==='upd'){prev.push(JSON.parse(JSON.stringify(x.m)));flightUpdate(x.m,x.u);nu++}}
+    if(!add.length&&!nu){toast('Nothing selected');return}
+    LG.flights.push(...add);lgSort();
+    if(lgPersist()){LS.set('lgUndo',{at:new Date().toISOString(),name:files.map(f=>f.name).join(', ').slice(0,80),add:add.map(f=>f.id),prev});
+      toast([add.length&&`Imported ${add.length} flight${add.length>1?'s':''}`,nu&&`updated ${nu}`].filter(Boolean).join(', ')+'. You can undo it under Import.',6000)}
+    LG.wj=null;box.innerHTML='';lgRender()}}
+/* undo the last WestJet import: remove the flights it added, put back the ones it changed */
+function lgUndoImport(){const u=LS.get('lgUndo',null);if(!u)return;const ids=new Set(u.add||[]),back=new Map((u.prev||[]).map(f=>[f.id,f]));
+  const n0=LG.flights.length;LG.flights=LG.flights.filter(f=>!ids.has(f.id)).map(f=>back.has(f.id)?cleanFlight(back.get(f.id)):f);lgSort();
+  if(lgPersist()){localStorage.removeItem('gfw_lgUndo');toast(`Undone: removed ${n0-LG.flights.length} flight${n0-LG.flights.length===1?'':'s'}${back.size?`, put back ${back.size}`:''}`)}lgRender()}
+window.lgUndoImport=lgUndoImport;
+/* every chosen or dropped file: WestJet exports are combined into one preview; anything else is imported one file at a time */
+async function lgImportFiles(fl){
+  fl=[...fl].slice(0,24);if(!fl.length)return;LG.view='data';lgRender();
+  const txt=[];
+  for(const f of fl){const buf=new Uint8Array(await f.arrayBuffer());
+    if(isBinSheet(buf,f.name)){try{txt.push({name:f.name,text:await xlsxToCSV(buf),bin:true})}catch(err){errNote('Excel import: '+(err&&err.message||err),'lgFile');toast('Go Fly couldn\'t read that spreadsheet. Open it in Excel, Numbers or Google Sheets, save it as CSV, and import the .csv',9000);return}}
+    else txt.push({name:f.name,text:new TextDecoder().decode(buf)})}
+  const wj=txt.map(t=>({...t,p:wjParse(t.text)}));
+  if(wj.some(t=>t.p)){const ok=wj.filter(t=>t.p&&t.p.legs.length);if(!ok.length){toast('No flights found in that WestJet file');return}
+    if(ok.length<txt.length)toast(`${txt.length-ok.length} file${txt.length-ok.length>1?'s are':' is'} not WestJet flight history and ${txt.length-ok.length>1?'were':'was'} left out`,6000);
+    lgImportWJ(ok);return}
+  if(txt.length>1)toast('Only WestJet flight history files can be imported together; importing the first file',6000);
+  const t=txt[0];lgImportPreview(t.text,t.bin?t.name.replace(/\.[^.]*$/,'')+'.csv':t.name)}
+window.lgImportFiles=lgImportFiles;
 function lgImportPreview(text,name){
   if(/\.json$/i.test(name)||/^\s*\{/.test(text)){lgRestore(text);return}
   {const fv=fcvParseCSV(text);if(fv){lgImportFcv(fv,name);return}}
@@ -3066,7 +3166,10 @@ function lgData(){
     <div class="small muted" style="margin-top:6px" id="lgLastBak">Last backup: ${LS.get('logbak','')?esc(LS.get('logbak','')):'never'}</div></div>
   <div class="card"><h3>Import</h3>
     <p class="small muted" style="margin-top:0">CSV from another logbook (columns are matched by name: Date, From, To, Block Time, PIC, SIC, Night, Day Ldg…), or a Go Fly .json backup to restore. Duplicates are skipped.</p>
-    <label class="btn" for="lgFile" id="lgImpBtn" style="display:inline-block;cursor:pointer">Choose file…</label></div>
+    <p class="small muted" style="margin-top:0">WestJet monthly flight history (.csv or Excel): pick or drop several months at once.</p>
+    <div class="btnrow"><label class="btn" for="lgFile" id="lgImpBtn" style="display:inline-block;cursor:pointer">Choose files…</label>${LS.get('lgUndo',null)?`<button class="btn" id="lgUndoBtn">Undo last import</button>`:''}</div>
+    ${LS.get('lgUndo',null)?`<div class="small muted" style="margin-top:4px">Last import: ${esc(String(LS.get('lgUndo',{}).name||''))}, ${esc(String(LS.get('lgUndo',{}).at||'').slice(0,16).replace('T',' '))}Z</div>`:''}
+    <div id="lgDrop" class="small muted" style="margin-top:8px;border:1px dashed var(--line);border-radius:8px;padding:12px;text-align:center">or drop files here</div></div>
   <div class="card"><h3>Prior experience (brought forward)</h3>
     <p class="small muted" style="margin-top:0">Hours from before this logbook. They count toward career totals, not currency.</p>
     ${LG.bf.length?`<table><tr><th>Period</th><th>Type</th><th>Total</th><th>PIC</th><th></th></tr>${LG.bf.map(b=>`<tr><td>${esc(b.label||'')}</td><td>${esc(b.type||'')}</td><td>${fmtTot(b.total)}</td><td>${fmtTot(b.pic)}</td><td><button class="btn sm" data-bfrm="${esc(b.id)}">✕</button></td></tr>`).join('')}</table>`:''}
@@ -3089,6 +3192,10 @@ function lgData(){
   $('#lgFmt').value=set.fmt;$('#lgBasis').value=set.basis;
   $('#lgFmt').onchange=e=>{set.fmt=e.target.value;lgPersist()};$('#lgBasis').onchange=e=>{set.basis=e.target.value;lgPersist()};
   $('#lgBak').onclick=()=>{const st=lgBackupNow();$('#lgLastBak').textContent='Last backup: '+st};
+  if($('#lgUndoBtn'))$('#lgUndoBtn').onclick=e=>{const b=e.currentTarget,u=LS.get('lgUndo',{});if(b.dataset.armed){lgUndoImport();return}
+    b.dataset.armed='1';b.textContent=`Tap again: remove ${(u.add||[]).length} added${(u.prev||[]).length?`, restore ${(u.prev||[]).length} changed`:''}`;b.classList.add('danger')};
+  {const dz=$('#lgDrop');if(dz){dz.ondragover=e=>{e.preventDefault();dz.style.borderColor='var(--acc)'};dz.ondragleave=()=>{dz.style.borderColor=''};
+    dz.ondrop=e=>{e.preventDefault();dz.style.borderColor='';const fl=[...(e.dataTransfer&&e.dataTransfer.files||[])];if(fl.length)lgImportFiles(fl)}}}
   $('#lgPrint').onclick=()=>lgPrintOpen();
   $('#lgExp').onclick=()=>{if(!LG.flights.length){toast('No flights to export');return}dl(`gofly-logbook-${stamp()}.csv`,lgCSV(),'text/csv')};
   $('#apAdd').onclick=()=>{const id=$('#ap_id').value.trim().toUpperCase(),la=parseFloat($('#ap_lat').value),lo=parseFloat($('#ap_lon').value);
@@ -3100,11 +3207,7 @@ function lgData(){
   $('#lgWipe').onclick=e=>{if(LG.armed!=='wipe'){LG.armed='wipe';e.target.textContent='Tap again: erases every flight';setTimeout(()=>{LG.armed=null;if(e.target.isConnected)e.target.textContent='Delete all logbook data on this device'},4000);return}
     LG.armed=null;LG.flights=[];LG.bf=[];lgPersist();toast('Logbook erased');lgData()};
 }
-$('#lgFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();
-  r.onload=async()=>{const buf=new Uint8Array(r.result);LG.view='data';lgRender();
-    if(isBinSheet(buf,f.name)){try{const csv=await xlsxToCSV(buf);lgImportPreview(csv,f.name.replace(/\.[^.]*$/,'')+'.csv')}catch(err){errNote('Excel import: '+(err&&err.message||err),'lgFile');toast('Go Fly couldn\'t read that spreadsheet. Open it in Excel, Numbers or Google Sheets, save it as CSV, and import the .csv',9000)}return}
-    lgImportPreview(new TextDecoder().decode(buf),f.name)};
-  r.readAsArrayBuffer(f)};
+$('#lgFile').onchange=e=>{const fl=[...e.target.files];e.target.value='';lgImportFiles(fl)};
 </script>
 <script>
 'use strict';
@@ -4887,7 +4990,7 @@ if(ON_WEB){
 /* ---------- another pilot signed in on this device ---------- */
 // per-pilot data and caches that are cleared when the device changes hands; device settings (theme, map style, layers, sound,
 // proxy, FLICA host and bookmark, the airport time-zone cache) are kept
-const PILOT_KEYS=['log','logbf','logset','logap','logbak','sched','checks','crew','favs','units','fcv','flicaMonths','flicaLogged','isAdmin','heroOwn','faev','fabrief','brcache','xwlim','dutyset','rtroute','rtcruise','rtalt','syncSnap','syncSince','syncLastAt'];
+const PILOT_KEYS=['log','logbf','lgUndo','wjEqp','logset','logap','logbak','sched','checks','crew','favs','units','fcv','flicaMonths','flicaLogged','isAdmin','heroOwn','faev','fabrief','brcache','xwlim','dutyset','rtroute','rtcruise','rtalt','syncSnap','syncSince','syncLastAt'];
 function deviceCopy(prev){const g=k=>LS.get(k,null);
   const j={app:'Go Fly Wx logbook',version:1,saved:new Date().toISOString(),pilot:prev,settings:g('logset')||{},bf:g('logbf')||[],airports:g('logap')||{},flights:g('log')||[],sched:g('sched')||[],checks:g('checks')||[],crew:g('crew')||[]};
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:'application/json'}));a.download=`gofly-device-copy-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
