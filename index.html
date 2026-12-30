@@ -968,7 +968,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-22c',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-30',title:'New in Go Fly',items:[
+  ['⭐','PIC since your line check','Logbook → Totals → Since a date: pick a date, like your upgrade line check, and Go Fly shows your PIC time, total time, sectors and landings since then, by aircraft type.'],
   ['✈️','WestJet flight history import','Logbook → Import & backup: pick or drop your WestJet monthly flight history files (.csv or Excel), several months at once. Go Fly sets the aircraft type from the equipment code (73M → B38M, 73G → B737, and you can change them), logs the block time as PIC or SIC from your position, puts the captain or FO in Other pilot, checks the total against the month\'s total, and skips flights you already have. Untick any flight before importing, and undo the last import if you need to.'],
   ['📒','Import logbook files from Excel','Logbook → Import & backup now reads Excel files (.xls and .xlsx), OpenDocument and Numbers files directly, so a WestJet export no longer needs to be saved as CSV first. It also finds the date column under more names (Flight Date, Date (UTC) and others). If a file still won\'t import, it tells you which columns it found.'],
   ['🗺️','Every airport on the maps','The weather map now shows every reporting airport, including places like Yellowknife and Casper that used to drop out when zoomed out. Your logbook routes map now knows about 20,000 airports, including the small strips across northern Canada (Cigar Lake, Key Lake, Stony Rapids, Uranium City…), so routes draw without a lookup.'],
@@ -1036,7 +1037,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.84';
+const APP_VER='2.85';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2835,6 +2836,7 @@ function lgTotals(){
     ${tile('Instrument',fmtTot(all.ifr)+' h',all.appr+' approaches')}${tile('Landings',all.ld.toLocaleString('en-CA'),all.ldN+' night')}
     ${tile('Sectors',all.sectors.toLocaleString('en-CA'))}${tile('Sim / FTD',fmtTot(all.sim)+' h',all.instr?'Instructor '+fmtTot(all.instr)+' h':'')}
   </div></div>`;
+  h+=lgSinceHTML(fl);
   const per=[['Last 7 days',win(7*864e5)],['Last 30 days',win(30*864e5)],['Last 90 days',win(90*864e5)],['Last 12 months',win(365*864e5)],[yr+' to date',ytd]];
   h+=`<div class="card"><h3>Recent flying</h3><table><tr><th></th><th>Total</th><th>Night</th><th>Ldg</th><th>Sectors</th></tr>${per.map(([n,t])=>`<tr><td>${n}</td><td><b>${fmtTot(t.total)}</b></td><td>${fmtTot(t.night)}</td><td>${t.ld}</td><td>${t.sectors}</td></tr>`).join('')}</table></div>`;
   const byType={};for(const f of fl){const k=f.type||'(no type)';(byType[k]=byType[k]||[]).push(f)}
@@ -2846,7 +2848,29 @@ function lgTotals(){
   if(yrs.length)h+=`<div class="card"><h3>By year</h3><table><tr><th>Year</th><th>Total</th><th>PIC</th><th>SIC</th><th>Night</th><th>Ldg</th></tr>${yrs.map(y=>{const t=sumF(byYr[y]);return`<tr><td><b>${esc(y)}</b></td><td>${fmtTot(t.total)}</td><td>${fmtTot(t.pic)}</td><td>${fmtTot(t.sic)}</td><td>${fmtTot(t.night)}</td><td>${t.ld}</td></tr>`}).join('')}</table></div>`;
   if(!fl.length&&!LG.bf.length)h=`<div class="card muted">Totals appear once you log or import flights.</div>`;
   $('#lgView').innerHTML=h+'<div style="height:70px"></div>';
+  lgSinceBind();
 }
+/* "Since a date": PIC (and the rest) from a date the pilot picks, e.g. the line check after an upgrade. Kept in LG.set.since
+   {d:'YYYY-MM-DD', label}, so it syncs with the logbook settings (logmeta). Flights on that date count (dates are UTC). */
+function lgSinceHTML(fl){const S=LG.set.since&&/^\d{4}-\d{2}-\d{2}$/.test(LG.set.since.d||'')?LG.set.since:null;
+  if(!S||LG.sinceEdit)return`<div class="card"><h3>Since a date</h3><p class="small muted" style="margin-top:0">Track PIC time and more from a date you choose, such as your line check.</p>
+    <div class="fg c3"><div><label>Date</label><input type="date" id="lgSinceD" value="${esc(S?S.d:'')}"></div><div class="full" style="grid-column:span 2"><label>Name (optional)</label><input id="lgSinceL" maxlength="40" placeholder="Line check (Captain)" value="${esc(S?S.label||'':'')}"></div></div>
+    <div class="btnrow" style="margin-top:8px"><button class="btn pri" id="lgSinceSave">Save</button>${S?`<button class="btn" id="lgSinceX">Cancel</button><button class="btn danger" id="lgSinceDel">Remove</button>`:''}</div></div>`;
+  const sub=fl.filter(f=>(f.date||'')>=S.d),t=sumF(sub),days=Math.max(0,Math.floor((Date.now()-dms(S.d))/864e5));
+  const byT={};for(const f of sub){const k=f.type||'(no type)';(byT[k]=byT[k]||[]).push(f)}
+  const types=Object.entries(byT).map(([k,v])=>[k,sumF(v)]).filter(([,x])=>x.total>0||x.pic>0).sort((a,b)=>b[1].pic-a[1].pic||b[1].total-a[1].total);
+  return`<div class="card" style="border-color:var(--acc)"><h3>Since ${esc(S.label||fmtD(S.d))}</h3>
+    <div class="small muted" style="margin-top:-4px">${S.label?esc(fmtD(S.d))+' · ':''}${days.toLocaleString('en-CA')} day${days===1?'':'s'} ago</div>
+    <div class="grid" style="margin-top:8px">${tile('PIC',fmtTot(t.pic)+' h',t.picus?'PICUS '+fmtTot(t.picus)+' h':'')}${tile('Total time',fmtTot(t.total)+' h')}${tile('Sectors',t.sectors.toLocaleString('en-CA'))}${tile('Landings',t.ld.toLocaleString('en-CA'),t.ldN?t.ldN+' night':'')}${tile('SIC',fmtTot(t.sic)+' h')}${tile('Night',fmtTot(t.night)+' h')}</div>
+    ${types.length>1||(types[0]&&types[0][0]!=='(no type)')?`<table class="small" style="margin-top:8px"><tr><th>Type</th><th>PIC</th><th>Total</th><th>Ldg</th></tr>${types.map(([k,x])=>`<tr><td><b>${esc(k)}</b></td><td>${fmtTot(x.pic)}</td><td>${fmtTot(x.total)}</td><td>${x.ld}</td></tr>`).join('')}</table>`:''}
+    ${t.total>0&&t.pic===0?`<div class="small" style="margin-top:6px;color:var(--warn)">No PIC time logged since then. Imported flights count as PIC when you're the captain (CA); for flights entered by hand, put the block time in PIC.</div>`:''}
+    <div class="btnrow" style="margin-top:8px"><button class="btn sm" id="lgSinceEd">Change date</button></div></div>`}
+function lgSinceBind(){
+  if($('#lgSinceSave'))$('#lgSinceSave').onclick=()=>{const d=$('#lgSinceD').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){toast('Pick a date');return}
+    LG.set.since={d,label:$('#lgSinceL').value.trim().slice(0,40)};LG.sinceEdit=false;lgPersist();lgRender()};
+  if($('#lgSinceX'))$('#lgSinceX').onclick=()=>{LG.sinceEdit=false;lgRender()};
+  if($('#lgSinceDel'))$('#lgSinceDel').onclick=()=>{delete LG.set.since;LG.sinceEdit=false;lgPersist();lgRender()};
+  if($('#lgSinceEd'))$('#lgSinceEd').onclick=()=>{LG.sinceEdit=true;lgRender()}}
 
 /* ---- currency ---- */
 /* events newest-first; find when the Nth most recent unit happened, and when it drops out of the window */

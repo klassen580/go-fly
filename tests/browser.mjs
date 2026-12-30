@@ -399,6 +399,29 @@ await test('WestJet flight history: 9 flights, 37:34 as FO, types from the equip
   check(!errors.length, 'WJ: ' + errors.join(' | '));
   await ctx.close();
 });
+await test('logbook totals: PIC since a date (line check), saved with the logbook settings', async () => {
+  const fl = [
+    { id: 'a1', date: '2026-10-01', fno: 'WS1', type: 'B38M', from: 'CYYC', to: 'CYVR', block: 1.5, sic: 1.5, ldDay: 1 },
+    { id: 'a2', date: '2026-11-15', fno: 'WS2', type: 'B38M', from: 'CYYC', to: 'CYVR', block: 1.6, pic: 1.6, ldDay: 1 },
+    { id: 'a3', date: '2026-11-16', fno: 'WS3', type: 'B737', from: 'CYVR', to: 'CYYC', block: 1.4, pic: 1.4 },
+    { id: 'a4', date: '2026-12-01', fno: 'WS4', type: 'B38M', from: 'CYYC', to: 'CYEG', block: 0.8, pic: 0.8, ldNight: 1 } ];
+  const { ctx, page, errors } = await world({ init: (f) => { try { if (!localStorage.getItem('t-seed2')) { localStorage.setItem('t-seed2', '1'); localStorage.setItem('gfw_log', JSON.stringify(f)); } } catch (e) {} }, initArg: fl });
+  await page.goto(GO + '/'); await page.evaluate(() => window.lgShowView('totals')); await page.waitForTimeout(300);
+  check(await page.locator('#lgSinceD').count() === 1, 'since: date picker shown when not set');
+  await page.fill('#lgSinceD', '2026-11-15'); await page.fill('#lgSinceL', 'Line check (Captain)'); await page.click('#lgSinceSave'); await page.waitForTimeout(300);
+  let t = (await page.locator('#lgView').innerText()).replace(/\s+/g, ' ');
+  check(/Since Line check \(Captain\)/i.test(t) && /since line check \(captain\).*pic 3\.8 h total time 3\.8 h sectors 3 landings 2/i.test(t), 'since card: ' + t.slice(0, 300));
+  check(/B38M 2\.4 2\.4 2/i.test(t) && /B737 1\.4 1\.4 0/i.test(t), 'since by type: ' + t.slice(0, 500));
+  const set = await page.evaluate(() => JSON.parse(localStorage.getItem('gfw_logset') || '{}'));
+  check(set.since && set.since.d === '2026-11-15' && set.since.label === 'Line check (Captain)', 'since saved in logset: ' + JSON.stringify(set));
+  await page.reload(); await page.evaluate(() => window.lgShowView('totals')); await page.waitForTimeout(300);
+  t = (await page.locator('#lgView').innerText()).replace(/\s+/g, ' ');
+  check(/PIC 3\.8 h/.test(t), 'since survives reload');
+  await page.click('#lgSinceEd'); await page.click('#lgSinceDel'); await page.waitForTimeout(200);
+  check(await page.locator('#lgSinceD').count() === 1 && !(await page.evaluate(() => JSON.parse(localStorage.getItem('gfw_logset') || '{}').since)), 'since removed');
+  check(!errors.length, 'since: ' + errors.join(' | '));
+  await ctx.close();
+});
 await test('fun stats never show "24 h"; the theme follows the device until picked; runway alignment is used', async () => {
   const { ctx, page, errors } = await world({ scheme: 'dark', init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify([{ id: 'x1', date: '2025-01-01', from: 'CYYC', to: 'CYVR', block: 23.95 }, { id: 'x2', date: '2025-01-02', from: 'CYVR', to: 'CYYC', block: 23.95 }])); } } catch (e) { } } });
   await page.goto(GO + '/');

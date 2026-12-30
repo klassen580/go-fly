@@ -3,3 +3,4 @@
 *.ics
 *.pdf
 *.zip
+!tests/fixtures/*.csv
