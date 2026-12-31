@@ -477,7 +477,11 @@ await test('Month / Year in Review: real flights on the globe, summary of flight
   const dlP = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
   await page.click('#rvVid'); const dl = await dlP;
   check(dl && /^gofly-month-in-review-2026-12\.(mp4|webm)$/.test(dl.suggestedFilename()), 'video export: ' + (dl && dl.suggestedFilename()));
-  if (dl) { const fp = await dl.path(); const { statSync } = await import('node:fs'); check(statSync(fp).size > 20000, 'video size ' + statSync(fp).size); }
+  if (dl) { const fp = await dl.path(); const { statSync } = await import('node:fs'); const sz = statSync(fp).size; check(sz > 20000 && sz < 3e6, 'video size ' + sz); }
+  const picP = page.waitForEvent('download', { timeout: 15000 }).catch(() => null);
+  await page.click('#rvPic'); const pic = await picP;
+  check(pic && pic.suggestedFilename() === 'gofly-month-in-review-2026-12.jpg', 'picture: ' + (pic && pic.suggestedFilename()));
+  if (pic) { const { statSync } = await import('node:fs'); const sz = statSync(await pic.path()).size; check(sz > 30000 && sz < 1.5e6, 'picture size ' + sz); }
   await page.selectOption('#rvSel', '2026'); await page.waitForTimeout(400); await page.waitForSelector('#rvSum .tile', { timeout: 15000 });
   t = (await page.locator('#rvSum').innerText()).replace(/\s+/g, ' ');
   check(/flights 7/i.test(t) && /airports 5/i.test(t) && /block time 28:12/i.test(t), 'year summary: ' + t);

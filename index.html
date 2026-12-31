@@ -969,7 +969,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-31b',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-31c',title:'New in Go Fly',items:[
+  ['🎬','Smaller review videos','Month and Year in Review videos are now 30 seconds or less and about 5–8 MB, small enough to text or email. New: Share picture sends the summary screen as a photo.'],
   ['🌎','Month and Year in Review','Logbook → Review replays your flights on a spinning globe, leg by leg, with the miles and block time adding up, then sums up your flights, airports, countries, block hours and nautical miles. Pick any month or year, go full screen, and export a video to share.'],
   ['🍺','Last call','Your phone now sends a "Last call!" 12½ hours before report, half an hour before you need to put down the beer, then the usual reminder at 12 hours. Turn it on or off under the alert settings.'],
   ['⭐','PIC since your line check','Logbook → Totals → Since a date: pick a date, like your upgrade line check, and Go Fly shows your PIC time, total time, sectors and landings since then, by aircraft type.'],
@@ -1040,7 +1041,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.88';
+const APP_VER='2.89';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2593,7 +2594,7 @@ async function lgReview(){const box=$('#lgView'),P=rvPeriods(),seq=LG.rvSeq=(LG.
       <div id="rvMsg" class="small" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ade9ff">Loading the globe…</div></div>
     <div id="rvBar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;background:#091c32">
       <button class="btn sm" id="rvPlay">Play</button><input type="range" id="rvPos" min="0" step=".01" value="0" style="flex:1;min-width:90px;accent-color:#78e3ff" aria-label="Replay position">
-      <button class="btn sm" id="rvSpeed" title="Playback speed">1×</button><button class="btn sm" id="rvAgain">Replay</button><button class="btn sm" id="rvFull">⛶ Full screen</button><button class="btn sm" id="rvVid">🎬 Export video</button></div></div>
+      <button class="btn sm" id="rvSpeed" title="Playback speed">1×</button><button class="btn sm" id="rvAgain">Replay</button><button class="btn sm" id="rvFull">⛶ Full screen</button><button class="btn sm" id="rvVid">🎬 Export video</button><button class="btn sm" id="rvPic">🖼 Share picture</button></div></div>
     <div class="card"><div class="fg c3"><div class="full" style="grid-column:span 3"><label>Period</label><select id="rvSel">
       <optgroup label="Year in Review">${P.years.map(y=>`<option value="${y}" ${y===sel?'selected':''}>${esc(opt(y))}</option>`).join('')}</optgroup>
       <optgroup label="Month in Review">${P.months.map(m=>`<option value="${m}" ${m===sel?'selected':''}>${esc(opt(m))}</option>`).join('')}</optgroup></select></div></div>
@@ -2618,30 +2619,43 @@ async function lgReview(){const box=$('#lgView'),P=rvPeriods(),seq=LG.rvSeq=(LG.
     if(fe){(document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
     if(wrap.requestFullscreen||wrap.webkitRequestFullscreen){try{await(wrap.requestFullscreen||wrap.webkitRequestFullscreen).call(wrap);try{await screen.orientation.lock('landscape')}catch(e){}}catch(e){wrap.classList.toggle('rvFs')}}
     else wrap.classList.toggle('rvFs')};
-  $('#rvVid').onclick=()=>rvExport(E,sel,year);
+  $('#rvVid').onclick=()=>rvExport(E,sel,year);$('#rvPic').onclick=()=>rvPicture(E,sel,year);
   const H=Math.floor(data.blockMin/60)+':'+two(data.blockMin%60);
   $('#rvSum').innerHTML=`<div class="grid">${tile('Flights',data.flights.toLocaleString('en-CA'))}${tile('Airports',airports.toLocaleString('en-CA'))}${tile('Countries',countries.length.toLocaleString('en-CA'))}${tile('Block time',H)}${tile('Nautical miles',Math.round(nm).toLocaleString('en-CA'),'great-circle')}</div>
     ${countries.length?`<div class="small" style="margin-top:8px">${countries.map(esc).join(' · ')}</div>`:''}
     ${data.skipped||data.local?`<div class="small muted" style="margin-top:6px">${data.skipped?`${data.skipped} flight${data.skipped>1?'s':''} not shown on the globe (airport position unknown; add it under Import &amp; backup → Airport positions). `:''}${data.local?`${data.local} local flight${data.local>1?'s':''} (same departure and arrival) counted but not drawn.`:''}</div>`:''}`;
   E.play(true);btn()}
-/* video: the canvas recorded in real time at the chosen speed, then shared (phone) or downloaded */
+/* video: a smaller copy of the canvas (1280×800, 24 fps, ~2 Mbit/s) recorded in real time, played fast enough to last at most
+   30 s, so a month or a year comes out around 5–8 MB: small enough for Messages, WhatsApp and email. Then the share sheet or a download. */
+const RV_VID={w:1280,h:800,fps:24,bps:2e6,maxS:30};
 async function rvExport(E,sel,year){
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast('This browser can\'t record video. Try Chrome or Safari on a newer phone or computer.',7000);return}
   if(E.recording)return;
   const types=['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'],type=types.find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'';
-  const cv=$('#rvCv'),stream=cv.captureStream(30);let rec;try{rec=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:8e6}:{videoBitsPerSecond:8e6})}catch(e){toast('Video recording failed to start');return}
+  const big=$('#rvCv'),sm=document.createElement('canvas');sm.width=RV_VID.w;sm.height=RV_VID.h;const sc=sm.getContext('2d');
+  const copy=()=>sc.drawImage(big,0,0,RV_VID.w,RV_VID.h);copy();
+  const stream=sm.captureStream(RV_VID.fps);let rec;try{rec=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:RV_VID.bps}:{videoBitsPerSecond:RV_VID.bps})}catch(e){toast('Video recording failed to start');return}
   const parts=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+  const rate0=E.rate;E.rate=Math.max(rate0,E.duration/RV_VID.maxS);
   const vb=$('#rvVid'),secs=Math.ceil(E.duration/E.rate);E.recording=true;$$('#rvBar button,#rvPos,#rvSel').forEach(b=>b.disabled=true);
+  const prevTick=E.onTick;E.onTick=t=>{copy();prevTick&&prevTick(t)};
   const prog=setInterval(()=>{if(vb)vb.textContent=`● Recording ${Math.min(secs,Math.round(E.t/E.rate))}/${secs} s`},250);
   const done=new Promise(r=>rec.onstop=r);
   E.seek(0);rec.start(500);E.play(true);
   await new Promise(r=>{const w=()=>E.running?setTimeout(w,200):setTimeout(r,600);w()});
-  rec.stop();await done;clearInterval(prog);stream.getTracks().forEach(t=>t.stop());E.recording=false;$$('#rvBar button,#rvPos,#rvSel').forEach(b=>b.disabled=false);if(vb)vb.textContent='🎬 Export video';
+  rec.stop();await done;clearInterval(prog);stream.getTracks().forEach(t=>t.stop());E.onTick=prevTick;E.rate=rate0;E.recording=false;
+  $$('#rvBar button,#rvPos,#rvSel').forEach(b=>b.disabled=false);if(vb)vb.textContent='🎬 Export video';
   const mime=(rec.mimeType||type||'video/webm').split(';')[0],ext=/mp4/.test(mime)?'mp4':'webm',blob=new Blob(parts,{type:mime}),name=`gofly-${year?'year':'month'}-in-review-${sel}.${ext}`;
   if(!blob.size){toast('Nothing was recorded. Keep Go Fly open on screen while it records.',7000);return}
-  const file=new File([blob],name,{type:mime});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Go Fly '+(year?'Year':'Month')+' in Review'});return}}catch(e){if(e&&e.name==='AbortError')return}
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Video saved: '+name,5000)}
+  await rvShareFile(new File([blob],name,{type:mime}),'Go Fly '+(year?'Year':'Month')+' in Review',`${name} (${(blob.size/1048576).toFixed(1)} MB)`)}
+/* the end screen as a picture: a few hundred KB, shares anywhere */
+async function rvPicture(E,sel,year){if(E.recording)return;const was=E.running;E.play(false);const t0=E.t;E.seek(E.duration);
+  const big=$('#rvCv'),c2=document.createElement('canvas');c2.width=1440;c2.height=900;c2.getContext('2d').drawImage(big,0,0);E.seek(t0);if(was)E.play(true);
+  const blob=await new Promise(r=>c2.toBlob(r,'image/jpeg',.9));if(!blob){toast('Could not make the picture');return}
+  const name=`gofly-${year?'year':'month'}-in-review-${sel}.jpg`;await rvShareFile(new File([blob],name,{type:'image/jpeg'}),'Go Fly '+(year?'Year':'Month')+' in Review',name)}
+async function rvShareFile(file,title,label){
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Saved: '+label,5000)}
 window.rvTest={rvData,rvCountry:(lonlat)=>rvGeoLoad().then(G=>rvCountry(G,lonlat)),rvPeriods,rvCode};
 async function lgMap(){const seq=LG.mapSeq=(LG.mapSeq||0)+1;
   const all=LG.flights.filter(f=>f.from&&f.to&&!f.sim);
