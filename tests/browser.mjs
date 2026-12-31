@@ -422,6 +422,34 @@ await test('logbook totals: PIC since a date (line check), saved with the logboo
   check(!errors.length, 'since: ' + errors.join(' | '));
   await ctx.close();
 });
+await test('FLICA month pages: a trip that starts on the last day of the month before keeps its own dates; old shifted copies are removed', async () => {
+  const L = ['January Schedule', 'Pat Tester', '(90001)',
+    'C30DSA : 31DEC', 'TH', '31', '248', 'YYC-YWG', '1945', '2255', 'FR', '01', '485', 'YWG-YEG', '1310', '1430', 'FR', '01', '1088', 'YYC-LAS', '1945', '2045',
+    'SA', '02', '1088', 'YYC-LAS', '1945', '2045', 'Crew:', 'CA', '90002', 'ALPHA, CHRIS', 'FO', '90001', 'TESTER, PAT',
+    'C308D : 13JAN', 'WE', '13', '3000', 'YYC-PVR', '0615', '1120', 'Crew:', 'CA', '90003', 'BRAVO, JAMIE', 'FO', '90001', 'TESTER, PAT'];
+  const { ctx, page, errors } = await world({});
+  await page.goto(GO + '/'); await page.click('#topnav button[data-s="sched"]'); await page.waitForTimeout(300);
+  const legs = await page.evaluate(t => window.flicaFromDetail(t, '0127'), L.join('\n'));
+  check(legs.map(l => l.date).join(',') === '2026-12-31,2027-01-01,2027-01-01,2027-01-02,2027-01-13', 'detail dates: ' + legs.map(l => l.date).join(','));
+  // the copies an older version made one month later (31 Jan, 1-2 Feb), plus a real flight on 1 Feb that must stay
+  await page.evaluate(lg => {
+    const sh = { '2026-12-31': '2027-01-31', '2027-01-01': '2027-02-01', '2027-01-02': '2027-02-02' };
+    const ghosts = lg.filter(l => sh[l.date]).map((l, i) => ({ ...l, id: 'g' + i, src: 'flica', date: sh[l.date] }));
+    const real = { id: 'r1', src: 'flica', date: '2027-02-01', from: 'CYYC', to: 'CYVR', fno: '123', dep: '0800', arr: '0900', trip: 'C400A', title: 'C400A', lt: true };
+    localStorage.setItem('gfw_sched', JSON.stringify([...ghosts, real]));
+    window.schReloadData();
+  }, legs);
+  await page.evaluate(t => window.flicaTest.receive({ v: 1, host: 'wja.flica.net', months: [{ bd: '0127', t }] }), L.join('\n'));
+  await page.waitForSelector('#flDo', { timeout: 5000 }); await page.click('#flDo'); await page.waitForTimeout(400);
+  const toastT = await page.locator('#toast').innerText();
+  const sc = await page.evaluate(() => JSON.parse(localStorage.getItem('gfw_sched') || '[]'));
+  const ds = sc.map(x => x.date).sort();
+  check(!ds.includes('2027-01-31') && !ds.includes('2027-02-02') && ds.filter(d => d === '2027-02-01').length === 1 && sc.some(x => x.id === 'r1'), 'ghosts removed, real Feb flight kept: ' + ds.join(','));
+  check(ds.includes('2026-12-31') && ds.includes('2027-01-13'), 'real legs imported: ' + ds.join(','));
+  check(/removed 4 misplaced copies/.test(toastT), 'ghost toast: ' + toastT);
+  check(!errors.length, 'month-end trip: ' + errors.join(' | '));
+  await ctx.close();
+});
 await test('fun stats never show "24 h"; the theme follows the device until picked; runway alignment is used', async () => {
   const { ctx, page, errors } = await world({ scheme: 'dark', init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify([{ id: 'x1', date: '2025-01-01', from: 'CYYC', to: 'CYVR', block: 23.95 }, { id: 'x2', date: '2025-01-02', from: 'CYVR', to: 'CYYC', block: 23.95 }])); } } catch (e) { } } });
   await page.goto(GO + '/');

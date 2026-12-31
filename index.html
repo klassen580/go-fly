@@ -1037,7 +1037,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.85';
+const APP_VER='2.86';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -4667,6 +4667,17 @@ function flicaFromText(text){
 /* FLICA's month page (scheduledetail.cgi?GO=1), as text: each trip block is "C301Y : 05OCT", its legs as
    DY DD FLTNO DEP-ARR DEPL ARRL …, then "Crew:" with position, employee number and "LAST, FIRST" for each.
    Gives one item per leg with the crew (employee numbers dropped; your own line marked "(you)"). bd is MMYY. */
+/* Before v2.86 a trip that started at the end of one month (e.g. C30DSA : 31DEC on January's page) was also put one month
+   later (31 Jan, 1-4 Feb). Those copies: a FLICA leg with the same trip code, flight, airports and time as an incoming leg,
+   on the same day of the next month, in a month the incoming data doesn't cover. */
+function flicaGhosts(nw){const have=new Set(nw.map(x=>x.date.slice(0,7))),key=x=>[String(x.trip||x.title||'').toUpperCase(),x.fno,x.from,x.to,x.dep].join('|');
+  const next=d=>{const y=+d.slice(0,4),m=+d.slice(5,7);return(m===12?(y+1)+'-01':y+'-'+two(m+1))+d.slice(7)};
+  const want=new Set(nw.filter(x=>x.from&&x.trip).map(x=>next(x.date)+'|'+key(x)));const g=new Set();
+  for(const x of SCH.items)if(x.src==='flica'&&x.from&&!have.has(x.date.slice(0,7))&&want.has(x.date+'|'+key(x)))g.add(x);
+  /* the shifted copy of a trip's last day can land in a month the data does cover (31 Jan): only when no incoming leg is on that date */
+  const days=new Set(nw.map(x=>x.date));for(const x of SCH.items)if(x.src==='flica'&&x.from&&have.has(x.date.slice(0,7))&&!days.has(x.date)&&want.has(x.date+'|'+key(x)))g.add(x);
+  return g}
+window.flicaGhosts=flicaGhosts;window.flicaFromDetail=(t,b)=>flicaFromDetail(t,b);
 function flicaFromDetail(text,bd){
   const T=String(text||'').split(/\n/).map(x=>x.replace(/\u00a0/g,' ').trim()).filter(Boolean),out=[],mo=+String(bd).slice(0,2)-1,yr=2000+ +String(bd).slice(2,4);
   if(!(mo>=0&&mo<12&&yr>2000))return out;
@@ -4677,13 +4688,14 @@ function flicaFromDetail(text,bd){
   const flush=()=>{if(trip&&trip.legs.length){for(const l of trip.legs)out.push({...l,crew:trip.crew.slice()})}trip=null};
   for(let i=0;i<T.length;i++){const t=T[i];
     const h=t.match(/^([A-Z0-9]{3,6})\s*:\s*(\d{2})([A-Z]{3})\b/);
-    if(h){flush();trip={code:h[1],d0:+h[2],legs:[],crew:[]};continue}
+    /* the trip's own start month (a trip that starts on 31DEC is listed on January's page too): never the page's month */
+    if(h){flush();const hm=MON3.indexOf(h[3]);let tm=hm>=0?hm:mo,ty=yr;if(tm-mo>6)ty--;else if(mo-tm>6)ty++;trip={code:h[1],d0:+h[2],m0:tm,y0:ty,legs:[],crew:[]};continue}
     if(!trip)continue;
     const cp=t.match(/^([A-Z]{3})-([A-Z]{3})$/);
     if(cp){let k=i-1,dh=false;const fno=T[k];if(!/^\d{1,4}[A-Z]?$/.test(fno||''))continue;k--;if(/^(DH|D|DHD)$/.test(T[k]||'')){dh=true;k--}
       const dd=+T[k];if(!(dd>=1&&dd<=31)||!DAY.test(T[k-1]||''))continue;
       const dep=T[i+1],arr=T[i+2];if(!/^\d{4}$/.test(dep||'')||!/^\d{4}$/.test(arr||''))continue;
-      const d=new Date(Date.UTC(yr,mo+(dd<trip.d0-7?1:0),dd));
+      const d=new Date(Date.UTC(trip.y0,trip.m0+(dd<trip.d0-7?1:0),dd));
       trip.legs.push({date:d.toISOString().slice(0,10),from:normId(cp[1]),to:normId(cp[2]),dep,arr,fno,dh:dh||undefined,lt:true,src:'flica',trip:trip.code,title:trip.code});continue}
     if(/^Crew:?$/i.test(t)){let k=i+1;while(k+2<T.length&&POS.test(T[k])&&/^\d{1,7}$/.test(T[k+1])){const me=selfNo&&T[k+1]===selfNo;trip.crew.push(T[k]+' '+nm(T[k+2])+(me?' (you)':''));k+=3}i=k-1;continue}}
   flush();return out}
@@ -4735,8 +4747,9 @@ function flicaPendingWire(){
   if($('#flSnap'))$('#flSnap').onclick=()=>{const a=document.createElement('a');const R=flicaRedact,rt=x=>Array.isArray(x)?x.map(o=>o&&typeof o==='object'?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==='string'?R(v):v])):R(o)):[];
     a.href=URL.createObjectURL(new Blob([JSON.stringify({host:P.raw.host,at:P.raw.at,tried:rt(P.raw.tried),diag:rt(P.raw.diag),texts:rt(P.raw.texts),files:(P.raw.files||[]).map(f=>({name:f.name,via:f.via,bytes:Math.round(String(f.b64||'').length*.75)})),notes:P.notes},null,1)],{type:'application/json'}));a.download='flica-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   if($('#flDo'))$('#flDo').onclick=()=>{const pick=P.months.filter(x=>x.pick).map(x=>x.m);if(!pick.length){toast('Pick a month');return}
+    const gh=flicaGhosts(P.items.filter(x=>pick.includes(x.date.slice(0,7))));if(gh.size){SCH.items=SCH.items.filter(x=>!gh.has(x));schSave()}
     let n=0,ch=0;for(const m of pick){const pm=P.months.find(x=>x.m===m);if(pm&&pm.diff)ch+=pm.diff.n;const r=flicaApply(P.items.filter(x=>x.date.startsWith(m)));n+=r.legs}
-    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;SCH.view='roster';schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs${ch?` · ${ch} change${ch>1?'s':''}`:''}`)};
+    SCH.pending=null;SCH.rm=pick[0];SCH.rsel=null;SCH.view='roster';schRender();toast(`Imported ${pick.map(monName).join(', ')} · ${n} legs${ch?` · ${ch} change${ch>1?'s':''}`:''}${gh.size?` · removed ${gh.size} misplaced cop${gh.size>1?'ies':'y'} of trips that cross a month end`:''}`,6000)};
 }
 /* what changed since the last FLICA import of a month: legs matched on date + flight-number digits + airports, other entries on date + title */
 function flicaKey(x){return x.from&&x.to?[x.date,String(x.fno||'').replace(/\D/g,''),x.from,x.to].join('|'):[x.date,String(x.title||'').trim().toUpperCase()].join('|')}
