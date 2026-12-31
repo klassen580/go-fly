@@ -450,6 +450,40 @@ await test('FLICA month pages: a trip that starts on the last day of the month b
   check(!errors.length, 'month-end trip: ' + errors.join(' | '));
   await ctx.close();
 });
+await test('Month / Year in Review: real flights on the globe, summary of flights, airports, countries, block and NM', async () => {
+  const fl = [
+    { id: 'r1', date: '2026-12-03', fno: 'WS101', type: 'B38M', from: 'CYYC', to: 'CYVR', block: 1.6, out: '1500' },
+    { id: 'r2', date: '2026-12-04', fno: 'WS1810', type: 'B38M', from: 'CYVR', to: 'PHNL', block: 6.4, out: '1800' },
+    { id: 'r3', date: '2026-12-06', fno: 'WS1811', type: 'B38M', from: 'PHNL', to: 'CYYC', block: 6.0, out: '0900' },
+    { id: 'r4', date: '2026-12-14', fno: 'WS2410', type: 'B38M', from: 'CYYC', to: 'MMUN', block: 5.1, out: '1400' },
+    { id: 'r5', date: '2026-12-14', fno: 'WS2411', type: 'B38M', from: 'MMUN', to: 'CYYC', block: 5.6, out: '2100' },
+    { id: 'r6', date: '2026-12-20', fno: 'XX', type: 'M20J', from: 'CYBW', to: 'CYBW', block: 1.0, out: '1700' },
+    { id: 'r7', date: '2026-11-10', fno: 'WS3', type: 'B737', from: 'CYYC', to: 'KLAS', block: 2.5, out: '1600' } ];
+  const { ctx, page, errors } = await world({ init: (f) => { try { if (!localStorage.getItem('t-seed3')) { localStorage.setItem('t-seed3', '1'); localStorage.setItem('gfw_log', JSON.stringify(f)); localStorage.setItem('gfw_apcity', JSON.stringify({ CYYC: 'Calgary', CYVR: 'Vancouver', PHNL: 'Honolulu', MMUN: 'Cancun', CYBW: 'Calgary/Springbank', KLAS: 'Las Vegas' })); } } catch (e) {} }, initArg: fl });
+  await page.goto(GO + '/'); await page.evaluate(() => window.lgShowView('review'));
+  await page.waitForSelector('#rvSum .tile', { timeout: 15000 });
+  const opts = await page.locator('#rvSel option').allInnerTexts();
+  check(opts.includes('2026 · Year in Review') && opts.includes('December 2026') && opts.includes('November 2026'), 'review periods: ' + opts.join('|'));
+  let t = (await page.locator('#rvSum').innerText()).replace(/\s+/g, ' ');
+  check(/flights 6/i.test(t) && /airports 4/i.test(t) && /countries 3/i.test(t) && /block time 25:42/i.test(t), 'month summary: ' + t);
+  check(/Canada · Mexico · United States/.test(t) && /1 local flight/.test(t), 'countries + local: ' + t);
+  const nm = +t.match(/nautical miles ([\d,]+)/i)[1].replace(/,/g, '');
+  check(nm > 9600 && nm < 10100, 'NM great-circle: ' + nm);
+  await page.waitForTimeout(1500); await page.screenshot({ path: '/tmp/rv-mid.png' });
+  await page.evaluate(() => { const r = document.querySelector('#rvPos'); r.value = r.max; r.dispatchEvent(new Event('input')); });
+  await page.waitForTimeout(300); await page.locator('#rvCv').screenshot({ path: '/tmp/rv-end.png' });
+  // export a video at 4× (real-time recording of the canvas)
+  await page.click('#rvSpeed'); await page.click('#rvSpeed');
+  const dlP = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
+  await page.click('#rvVid'); const dl = await dlP;
+  check(dl && /^gofly-month-in-review-2026-12\.(mp4|webm)$/.test(dl.suggestedFilename()), 'video export: ' + (dl && dl.suggestedFilename()));
+  if (dl) { const fp = await dl.path(); const { statSync } = await import('node:fs'); check(statSync(fp).size > 20000, 'video size ' + statSync(fp).size); }
+  await page.selectOption('#rvSel', '2026'); await page.waitForTimeout(400); await page.waitForSelector('#rvSum .tile', { timeout: 15000 });
+  t = (await page.locator('#rvSum').innerText()).replace(/\s+/g, ' ');
+  check(/flights 7/i.test(t) && /airports 5/i.test(t) && /block time 28:12/i.test(t), 'year summary: ' + t);
+  check(!errors.length, 'review: ' + errors.join(' | '));
+  await ctx.close();
+});
 await test('fun stats never show "24 h"; the theme follows the device until picked; runway alignment is used', async () => {
   const { ctx, page, errors } = await world({ scheme: 'dark', init: () => { try { if (!localStorage.getItem('t-seed')) { localStorage.setItem('t-seed', '1'); localStorage.setItem('gfw_log', JSON.stringify([{ id: 'x1', date: '2025-01-01', from: 'CYYC', to: 'CYVR', block: 23.95 }, { id: 'x2', date: '2025-01-02', from: 'CYVR', to: 'CYYC', block: 23.95 }])); } } catch (e) { } } });
   await page.goto(GO + '/');

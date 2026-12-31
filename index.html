@@ -461,6 +461,7 @@ table.lgp2{width:100%;border-collapse:collapse;font-size:10.5px}.lgp2 th{backgro
  body.lgp-printing .lgp-doc{padding:0;display:block}
  body.lgp-printing .lgp-page{box-shadow:none;max-width:none;padding:0;page-break-after:always;break-after:page;overflow:visible}
  body.lgp-printing .lgp-page:last-child{page-break-after:auto;break-after:auto}}
+#rvCard.rvFs{position:fixed;inset:0;z-index:3000;margin:0;border-radius:0;display:flex;flex-direction:column;justify-content:center}#rvCard.rvFs canvas{max-height:calc(100vh - 60px);width:auto!important;margin:auto}#rvCard:fullscreen{display:flex;flex-direction:column;justify-content:center;background:#030c19}#rvCard:fullscreen canvas{max-height:calc(100vh - 56px);width:auto!important;max-width:100%;margin:auto}
 </style>
 </head>
 <body>
@@ -968,7 +969,8 @@ function heroCardRender(){const b=$('#heroBody');if(!b)return;const mode=LS.get(
 /* ---------- what's new (shown once per update) ---------- */
 /* What's new: a pop-up the first time Go Fly opens after an update with new features. Bump WHATSNEW.v (any new string) and
    rewrite the list when there's something worth telling pilots; small fixes don't need it. Reopen any time from More → About. */
-const WHATSNEW={v:'2026-12-30',title:'New in Go Fly',items:[
+const WHATSNEW={v:'2026-12-31',title:'New in Go Fly',items:[
+  ['🌎','Month and Year in Review','Logbook → Review replays your flights on a spinning globe, leg by leg, with the miles and block time adding up, then sums up your flights, airports, countries, block hours and nautical miles. Pick any month or year, go full screen, and export a video to share.'],
   ['⭐','PIC since your line check','Logbook → Totals → Since a date: pick a date, like your upgrade line check, and Go Fly shows your PIC time, total time, sectors and landings since then, by aircraft type.'],
   ['✈️','WestJet flight history import','Logbook → Import & backup: pick or drop your WestJet monthly flight history files (.csv or Excel), several months at once. Go Fly sets the aircraft type from the equipment code (73M → B38M, 73G → B737, and you can change them), logs the block time as PIC or SIC from your position, puts the captain or FO in Other pilot, checks the total against the month\'s total, and skips flights you already have. Untick any flight before importing, and undo the last import if you need to.'],
   ['📒','Import logbook files from Excel','Logbook → Import & backup now reads Excel files (.xls and .xlsx), OpenDocument and Numbers files directly, so a WestJet export no longer needs to be saved as CSV first. It also finds the date column under more names (Flight Date, Date (UTC) and others). If a file still won\'t import, it tells you which columns it found.'],
@@ -1037,7 +1039,7 @@ errRender();
 
 /* ---------- version tag: this page's version, and a flashing "Update" when a newer one is live ----------
    APP_VER is set by tools/bump_version.py together with /version.json; bump both before every merge to main. */
-const APP_VER='2.86';
+const APP_VER='2.87';
 const VER={latest:null};
 function verPaint(){const t=$('#verTag');if(!t)return;t.hidden=false;const nu=VER.latest&&VER.latest!==APP_VER;
   t.classList.toggle('new',!!nu);t.textContent=nu?'Update ↻':'v'+APP_VER;
@@ -2341,15 +2343,16 @@ function lgPrintOpen(){
 }
 window.lgPrintHTML=lgPrintHTML;
 /* ---- UI: shell ---- */
-const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['fun','Fun stats'],['map','Map'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
+const LG_TABS=[['flights','Flights'],['totals','Totals'],['insights','Stats'],['fun','Fun stats'],['map','Map'],['review','Review'],['crew','Crew'],['currency','Currency & checks'],['data','Import & backup']];
 window.lgShowView=v=>{LG.view=v;showSection('log');lgRender()};
 function lgRender(){
   if(window.navPush)setTimeout(navPush,0);
   $('#lgSeg').innerHTML=LG_TABS.map(([k,n])=>`<button class="chipb ${LG.view===k?'on':''}" data-v="${k}">${n}</button>`).join('');
   $$('#lgSeg button').forEach(b=>b.onclick=()=>{LG.view=b.dataset.v;LG.limit=150;lgRender()});
+  if(LG.view!=='review'&&LG.rv){LG.rv.stop();LG.rv=null}
   if(LG.view!=='map'&&LG.mapObj){LG.mapObj.remove();const i=maps.indexOf(LG.mapObj);if(i>=0)maps.splice(i,1);LG.mapObj=null}
   clearInterval(LG.funT);
-  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,fun:lgFun,map:lgMap,crew:lgCrew,currency:lgCurrency,data:lgData})[LG.view]();
+  ({flights:lgFlights,totals:lgTotals,insights:lgInsights,fun:lgFun,map:lgMap,review:lgReview,crew:lgCrew,currency:lgCurrency,data:lgData})[LG.view]();
 }
 
 /* ---- stats, routes, people ---- */
@@ -2441,6 +2444,204 @@ function lgMissBox(miss){const box=$('#lgApMiss');if(!box)return;if(!miss.size){
   $('#lgApOA').onclick=async e=>{e.target.disabled=true;e.target.textContent='Downloading airport list…';
     try{const f=await lgApLookupOA([...miss]);const n=Object.keys(f).length;toast(n?`Found ${n} of ${miss.size} airports`:'None of those were in the list');if(n)lgRender();else{e.target.disabled=false;e.target.textContent='Search the full airport list'}}
     catch(err){toast(err.message);e.target.disabled=false;e.target.textContent='Search the full airport list'}}}
+/* ---- Month / Year in Review: the logbook replayed on a rotating globe (canvas 1440×900). The geo library and world map
+   (vendor/replay-geo.js, ~140 KB) load only when this view opens. Legs are the logbook's own flights in date order; distances
+   are great-circle NM, block time is the logged block. Nothing leaves the device; the video is made in the browser. ---- */
+let RVGEO_P=null;
+function rvGeoLoad(){return RVGEO_P||(RVGEO_P=new Promise((ok,no)=>{if(window.RVGEO)return ok(window.RVGEO);const sc=document.createElement('script');sc.src='/vendor/replay-geo.js';
+  sc.onload=()=>window.RVGEO?ok(window.RVGEO):no(new Error('map data missing'));sc.onerror=()=>{RVGEO_P=null;no(new Error('could not load the map'))};document.head.appendChild(sc)}))}
+const RV_MON='JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+const RV_MONL='January February March April May June July August September October November December'.split(' ');
+/* periods with flights, newest first: years and months */
+function rvPeriods(){const ms=new Set(),ys=new Set();for(const f of LG.flights){const d=f.date||'';if(!/^\d{4}-\d{2}/.test(d)||!f.from||!f.to)continue;ms.add(d.slice(0,7));ys.add(d.slice(0,4))}
+  return{months:[...ms].sort().reverse(),years:[...ys].sort().reverse()}}
+/* city names for the airport labels: aviationweather.gov's airport names, kept on this device */
+const rvCity=n=>{const s=String(n||'').replace(/\b(INTL|INTERNATIONAL|AIRPORT|ARPT|MUNI|MUNICIPAL|REGL|RGNL|REGIONAL|FIELD|FLD)\b.*$/i,'').replace(/[/,].*$/,'').trim();return s?s.toLowerCase().replace(/(^|[\s'-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()):''};
+async function rvCities(ids){const have=LS.get('apcity',{}),need=ids.filter(i=>!(i in have)&&/^[A-Z0-9]{4}$/.test(i));
+  for(let i=0;i<need.length;i+=40){const b=need.slice(i,i+40);
+    try{const j=await routed(`https://aviationweather.gov/api/data/airport?ids=${b.join(',')}&format=json`,7*864e5,'apgeo');
+      for(const a of Array.isArray(j)?j:[]){const k=String(a.icaoId||a.id||'').toUpperCase();if(b.includes(k))have[k]=rvCity(a.name).slice(0,28)}}catch(e){}
+    for(const k of b)if(!(k in have))have[k]=''}
+  if(need.length)LS.set('apcity',have);return have}
+/* the 3-letter code people know (CYYC → YYC) when the airport list has one */
+function rvCode(k){if(APDB_IATA&&!rvCode.rev){rvCode.rev={};for(const[i,c]of Object.entries(APDB_IATA))if(!rvCode.rev[c])rvCode.rev[c]=i}
+  const r=rvCode.rev&&rvCode.rev[k];return r||(/^[CK][A-Z]{3}$/.test(k)?k.slice(1):k)}
+/* which country an airport is in: the world map's country shapes (point in polygon), else the nearest shape within ~300 km */
+function rvCountry(G,lonlat){if(!G.ctry){G.ctry=G.d3.feature(G.world,G.world.objects.countries).features.map(f=>{const g=f.geometry;const polys=!g?[]:g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+    const nm={'United States of America':'United States','Dominican Rep.':'Dominican Republic','Bosnia and Herz.':'Bosnia and Herzegovina','Central African Rep.':'Central African Republic','Czechia':'Czech Republic','Dem. Rep. Congo':'DR Congo','S. Sudan':'South Sudan','Eq. Guinea':'Equatorial Guinea','Solomon Is.':'Solomon Islands','Falkland Is.':'Falkland Islands','N. Cyprus':'Cyprus','W. Sahara':'Western Sahara','Fr. S. Antarctic Lands':'French Southern Lands','Côte d\'Ivoire':'Côte d\'Ivoire'}[f.properties&&f.properties.name]||(f.properties&&f.properties.name)||'';
+    return{name:nm,polys}})}
+  const[x,y]=lonlat,inRing=r=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c};
+  for(const c of G.ctry)for(const p of c.polys)if(p.length&&inRing(p[0])&&!p.slice(1).some(inRing))return c.name;
+  let best=null,bd=Infinity;for(const c of G.ctry)for(const p of c.polys)for(const pt of p[0]){const d=G.d3.geoDistance(lonlat,pt);if(d<bd){bd=d;best=c.name}}
+  return bd<0.05?best:''}
+/* the review's legs: flights in the period with two different airports that have positions, oldest first */
+async function rvData(period){await apDbLoad();const u=lgApUser();
+  const fl=LG.flights.filter(f=>(f.date||'').startsWith(period)).slice().sort((a,b)=>(a.date+(a.out||'0000')).localeCompare(b.date+(b.out||'0000')));
+  const A={},legs=[];let skipped=0,local=0;
+  for(const f of fl){const ka=lgApKey(f.from,u),kb=lgApKey(f.to,u);
+    if(!ka||!kb){skipped++;continue}if(ka===kb){local++;continue}
+    for(const k of[ka,kb])if(!A[k]){const p=apGet(k,u);A[k]=[+p[1],+p[0],''] }
+    legs.push({a:ka,b:kb,m:Math.round((+f.block||+f.air||0)*60),date:two(+f.date.slice(8,10))+' '+RV_MON[+f.date.slice(5,7)-1],day:f.date})}
+  const cities=await rvCities(Object.keys(A));for(const k of Object.keys(A))A[k][2]=cities[k]||'';
+  const all=fl.filter(f=>f.from&&f.to);
+  return{A,legs,flights:all.length,blockMin:Math.round(all.reduce((s,f)=>s+(+f.block||0),0)*60),skipped,local}}
+function rvEngine(canvas,G,opt){
+  const d3=G.d3,c=canvas.getContext('2d');
+  const land=G.land||(G.land=d3.feature(G.world,G.world.objects.land)),borders=G.borders||(G.borders=d3.mesh(G.world,G.world.objects.countries,(a,b)=>a!==b));
+  const X=1005,Y=446,R=383,cyan='#7fe7ff',gold='#ffc467',white='#f5fcff',muted='#a1bdd4';
+  const proj=d3.geoOrthographic().translate([X,Y]).scale(R).precision(.35),path=d3.geoPath(proj,c),grid=d3.geoGraticule10();
+  const clamp=x=>Math.max(0,Math.min(1,x)),ease=x=>(x=clamp(x),x*x*(3-2*x)),pd=(n,w)=>String(n).padStart(w,'0');
+  const E={t:0,rate:1,running:false,duration:0,onTick:null,onEnd:null};
+  let A,L,n,spl,st,end,heading,period,g,segs,finalFocus,summary,uniq;
+  function label(s,x,y,size,color=white,bold=400,space=0,align='left',maxW=0){c.textAlign=align;c.fillStyle=color;c.font=bold+' '+size+'px Inter, "Helvetica Neue", Arial, sans-serif';c.letterSpacing=space+'px';
+    if(maxW){let w=c.measureText(s).width;if(w>maxW){const k=maxW/w;c.font=bold+' '+Math.max(9,Math.floor(size*k))+'px Inter, "Helvetica Neue", Arial, sans-serif'}}c.fillText(s,x,y);c.letterSpacing='0px'}
+  function circle(x,y,r,fill,stroke,w=1){c.beginPath();c.arc(x,y,r,0,7);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.lineWidth=w;c.strokeStyle=stroke;c.stroke()}}
+  function rule(x,y,x2,y2,color,w=1){c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.strokeStyle=color;c.lineWidth=w;c.stroke()}
+  function radial(x,y,r,colors){const gr=c.createRadialGradient(x,y,0,x,y,r);colors.forEach(([i,v])=>gr.addColorStop(i,v));return gr}
+  function geo(o,fill,stroke,w){c.beginPath();path(o);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.lineWidth=w;c.strokeStyle=stroke;c.stroke()}}
+  const jet=new Path2D('M0 -29 Q4 -27 4 -19 L4 -9 L11 -5 V-9 H15 V-3 L27 5 V10 L4 3 L3 17 L11 23 V26 L0 23 L-11 26 V23 L-3 17 L-4 3 L-27 10 V5 L-15 -3 V-9 H-11 V-5 L-4 -9 L-4 -19 Q-4 -27 0 -29Z');
+  function plane(x,y,angle,scale){c.save();c.translate(x,y);c.rotate(angle);c.scale(scale,scale);c.shadowBlur=9;c.shadowColor='#02122a';c.shadowOffsetY=4;c.fillStyle=white;c.fill(jet);c.shadowBlur=c.shadowOffsetY=0;c.strokeStyle='#103756';c.lineWidth=1.2;c.stroke(jet);c.restore()}
+  /* mean position of a set of points on the sphere */
+  const meanLL=pts=>{let x=0,y=0,z=0;for(const[lo,la]of pts){const a=lo*Math.PI/180,b=la*Math.PI/180;x+=Math.cos(b)*Math.cos(a);y+=Math.cos(b)*Math.sin(a);z+=Math.sin(b)}return[Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI]};
+  E.set=(data,o)=>{A=data.A;heading=o.heading;period=o.period;summary=o.summary;
+    L=data.legs.map(l=>{const line=d3.geoInterpolate(A[l.a],A[l.b]);return{...l,line,nm:line.distance*3440.065,center:line(.5)}});n=L.length;
+    /* adaptive pace: about a minute for a month, two for a year; never slower than the original 3.25 s a leg */
+    spl=Math.min(3.25,Math.max(o.year?.32:.9,(o.year?120:70)/Math.max(1,n)));
+    /* a short pause between separate trips (the next leg doesn't leave from where the last one landed, or days apart) */
+    st=[];let tt=0;for(let i=0;i<n;i++){st.push(tt);tt+=spl;const nx=L[i+1];if(nx&&(nx.a!==L[i].b||(Date.parse(nx.day)-Date.parse(L[i].day))>=2*864e5))tt+=Math.min(1,spl*.45)}
+    end=tt;E.duration=end+3.6;
+    /* camera: one stop per leg, or per group of legs when they go by quickly */
+    g=spl<1.2?Math.ceil(1.2/spl):1;segs=[];for(let i=0;i<n;i+=g){const ls=L.slice(i,i+g);segs.push({i0:i,cnt:ls.length,f:g===1?ls[0].center:meanLL(ls.map(l=>l.center))})}
+    finalFocus=meanLL(Object.values(A).map(v=>[v[0],v[1]]));
+    /* past arcs drawn once per route, whichever way it was flown */
+    uniq=[];const seenR=new Map();L.forEach((l,i)=>{const k=[l.a,l.b].sort().join('-');if(!seenR.has(k)){seenR.set(k,uniq.length);uniq.push({l,first:i})}});
+    E.seek(0)};
+  const legAt=time=>{let lo=0,hi=n-1;while(lo<hi){const m=(lo+hi+1)>>1;if(st[m]<=time)lo=m;else hi=m-1}return lo};
+  function draw(time){
+    c.fillStyle=radial(955,390,970,[[0,'#123b68'],[.62,'#06162c'],[1,'#030c19']]);c.fillRect(0,0,1440,900);
+    let seed=126;const rand=()=>(seed=seed*16807%2147483647,seed/2147483647);
+    for(let i=0;i<910;i++){const x=rand()*1440,y=rand()*900,r=rand();circle(x,y,r*1.25,x<540?'#8cc2ff25':'#a7deff72')}
+    if(!n){proj.rotate([105,-45]);globe(null);label('LOGBOOK',126,100,22,white,700,4);plane(88,92,.78,.68);label(heading,69,218,17,cyan,700,3);label(period,64,299,65,white,700,-2,'left',470);label('No flights to replay',69,404,24,muted);return}
+    const done=time>=end,k=done?n-1:legAt(time),leg=L[k],u=clamp((time-st[k])/spl),p=done?1:ease((u-.13)/.74),finish=ease((time-end)/1.1);
+    /* camera */
+    const si=Math.floor(k/g),sg=segs[si],su=clamp((time-st[sg.i0])/(sg.cnt*spl));
+    const focus=i=>i<0?segs[0].f:i>=segs.length?finalFocus:segs[i].f;
+    let center=d3.geoInterpolate(focus(si-1),focus(si))(ease((su+.17)/.44));
+    if(su>.83)center=d3.geoInterpolate(focus(si),focus(si+1))(ease((su-.83)/.44));
+    if(si===segs.length-1&&su>.83)center=d3.geoInterpolate(focus(si),finalFocus)(ease((su-.83)/.55));
+    if(done)center=d3.geoInterpolate(center,finalFocus)(finish);
+    proj.rotate([-center[0],-center[1]]);
+    globe(center);
+    const point=(l,f)=>{const[x,y]=proj(l.line(f)),h=Math.sin(f*Math.PI)*Math.min(32,l.nm*.014);return[x,y-h]};
+    const steps=n>60?36:70;
+    function arc(l,f,col,w){c.beginPath();let pen=false;for(let j=0;j<=steps;j++){const xy=l.line(f*j/steps);if(d3.geoDistance(center,xy)>1.57){pen=false;continue}const q=point(l,f*j/steps);if(pen)c.lineTo(q[0],q[1]);else{c.moveTo(q[0],q[1]);pen=true}}c.strokeStyle=col;c.lineWidth=w;c.stroke()}
+    c.lineCap='round';
+    const wPast=n>120?1.6:n>40?2.1:2.6;for(const r of uniq)if(r.first<k||(done&&r.first<=k))arc(r.l,1,done?cyan:cyan+(n>120?'cc':''),wPast);
+    if(!done){c.setLineDash([4,7]);arc(leg,1,'#fff7d798',2);c.setLineDash([])}
+    c.shadowBlur=12;c.shadowColor=done?cyan:gold;arc(leg,done?1:p,done?cyan:gold,3.6);c.shadowBlur=0;
+    /* airports so far, labels where they fit */
+    const seen=new Set();for(let i=0;i<=k;i++){seen.add(L[i].a);seen.add(L[i].b)}
+    const act=done?[]:[leg.a,leg.b],order=[...act,...[...seen].filter(x=>!act.includes(x))],boxes=[];
+    const fits=(x,y)=>x>560&&x<1430&&y>20&&y<880&&!boxes.some(b=>Math.abs(b[0]-x)<66&&Math.abs(b[1]-y)<32);
+    for(const code of order){if(d3.geoDistance(center,A[code])>1.51)continue;const[x,y]=proj(A[code]),active=act.includes(code),color=active?gold:cyan;
+      circle(x,y,active?7:(n>120?3.5:5),color,'#061a32',2);if(active)circle(x,y,11+5*(time%1),null,'#ffdd9f99',1.4);
+      if(!active&&seen.size>40&&!done)continue;
+      const side=x>X+R*.45?-1:1,tries=[[46*side,0],[-46*side,0],[0,-31],[0,31],[46*side,-28],[46*side,28]];
+      for(const[dx,dy]of tries){if(!fits(x+dx,y+dy))continue;boxes.push([x+dx,y+dy]);const s=rvCode(code);
+        c.fillStyle='#041932ee';c.beginPath();c.roundRect(x+dx-31,y+dy-15,62,30,7);c.fill();label(s,x+dx,y+dy+6,s.length>3?15:17,color,700,1,'center',56);break}}
+    if(!done){const[x,y]=point(leg,p),[a,b]=point(leg,Math.max(0,p-.002)),[e,f]=point(leg,Math.min(1,p+.002));plane(x,y,Math.atan2(f-b,e-a)+Math.PI/2,.54+.41*Math.sin(p*Math.PI))}
+    /* left panel */
+    plane(88,92,.78,.68);label('LOGBOOK',126,100,22,white,700,4);
+    label(heading,69,218,17,cyan,700,3);label(period,64,299,65,white,700,-2,'left',470);rule(69,342,528,342,'#335069');
+    const w=n>99?3:2;
+    if(!done){label('LEG '+pd(k+1,w)+' / '+pd(n,w)+'     •     '+leg.date,69,404,18,gold,700,2);
+      const ca=rvCode(leg.a),cb=rvCode(leg.b);label(ca,65,492,71,white,700,-2,'left',176);label(cb,355,492,71,white,700,-2,'left',176);
+      rule(249,467,318,467,cyan,3);rule(305,455,318,467,cyan,3);rule(305,479,318,467,cyan,3);
+      label(A[leg.a][2]||'',69,534,23,muted,400,0,'left',170);label(A[leg.b][2]||'',359,534,23,muted,400,0,'left',170)}
+    else{label('REVIEW COMPLETE',69,404,18,gold,700,2);
+      label(summary.flights.toLocaleString('en-CA')+' flight'+(summary.flights===1?'':'s'),65,485,61,white,700,-2,'left',460);
+      label(seen.size+' airport'+(seen.size===1?'':'s')+'  •  '+summary.countries.length+' countr'+(summary.countries.length===1?'y':'ies'),69,533,28,muted,400,0,'left',460)}
+    let nm=0,mins=0;for(let i=0;i<k;i++){nm+=L[i].nm;mins+=L[i].m}nm+=leg.nm*p;mins+=Math.round(leg.m*p);if(done)mins=summary.blockMin;
+    rule(69,593,528,593,'#335069');
+    label(Math.round(nm).toLocaleString('en-CA'),67,679,47,white,700,-1,'left',250);label(Math.floor(mins/60)+':'+pd(mins%60,2),331,679,47,white,700,-1,'left',200);
+    label('NAUTICAL MILES',69,717,15,muted,700,1.7);label('BLOCK TIME',334,717,15,muted,700,1.7);
+    if(n<=60)for(let i=0;i<n;i++){const ww=459/n,x=69+i*ww,gap=Math.min(7,ww*.12);rule(x,800,x+ww-gap,800,'#203951',5);const q=i<k?1:i===k?p:0;if(q)rule(x,800,x+(ww-gap)*q,800,i===k&&!done?gold:cyan,5)}
+    else{rule(69,800,528,800,'#203951',5);const q=done?1:(k+p)/n;rule(69,800,69+459*q,800,cyan,5);if(!done)rule(69+459*k/n,800,69+459*q,800,gold,5)}
+  }
+  function globe(center){
+    circle(X,Y,R+65,radial(X,Y,R+65,[[0,'#128cff00'],[.80,'#128cff00'],[.85,'#38caff88'],[.88,'#138eff33'],[1,'#128cff00']]));
+    circle(X,Y,R,radial(X-140,Y-190,595,[[0,'#16558a'],[.6,'#09315b'],[1,'#011127']]));
+    geo(grid,null,'#8fdfff36',.85);
+    const gr=c.createLinearGradient(780,85,1210,780);gr.addColorStop(0,'#4a9eb6');gr.addColorStop(.54,'#216388');gr.addColorStop(1,'#123756');
+    geo(land,gr,'#84d7eaac',1);geo(borders,null,'#abedff61',.9);
+    circle(X,Y,R,radial(X,Y,R,[[0,'#00133300'],[.68,'#00133306'],[.95,'#00133370'],[.99,'#359ee044'],[1,'#8beeffbf']]),'#99e6ff',1.6)}
+  E.seek=v=>{E.t=v;draw(E.t);E.onTick&&E.onTick(E.t)};
+  let last=performance.now(),raf=0;
+  const tick=now=>{if(E.running){E.seek(Math.min(E.duration,E.t+Math.max(0,Math.min(.12,(now-last)/1000))*E.rate));if(E.t>=E.duration){E.running=false;E.onEnd&&E.onEnd()}}last=now;raf=requestAnimationFrame(tick)};
+  raf=requestAnimationFrame(tick);
+  E.play=v=>{if(v&&E.t>=E.duration)E.seek(0);E.running=!!v;last=performance.now()};
+  E.stop=()=>{E.running=false;cancelAnimationFrame(raf)};
+  return E}
+/* the Logbook → Review view */
+async function lgReview(){const box=$('#lgView'),P=rvPeriods(),seq=LG.rvSeq=(LG.rvSeq||0)+1,stale=()=>seq!==LG.rvSeq||LG.view!=='review'||!$('#rvCv');
+  if(!P.months.length){box.innerHTML='<div class="card muted">Month and Year in Review appear once you have flights with airports in the logbook.</div>';return}
+  let sel=LG.rvSel&&(P.months.includes(LG.rvSel)||P.years.includes(LG.rvSel))?LG.rvSel:P.months[0];LG.rvSel=sel;
+  const opt=k=>/^\d{4}$/.test(k)?`${k} · Year in Review`:`${RV_MONL[+k.slice(5,7)-1]} ${k.slice(0,4)}`;
+  box.innerHTML=`<div class="card" id="rvCard" style="padding:0;overflow:hidden;background:#030c19;border-color:#1c3a5a">
+    <div id="rvWrap" style="position:relative;background:#030c19"><canvas id="rvCv" width="1440" height="900" style="width:100%;height:auto;display:block;aspect-ratio:16/10" aria-label="Logbook replay on a globe"></canvas>
+      <div id="rvMsg" class="small" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ade9ff">Loading the globe…</div></div>
+    <div id="rvBar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;background:#091c32">
+      <button class="btn sm" id="rvPlay">Play</button><input type="range" id="rvPos" min="0" step=".01" value="0" style="flex:1;min-width:90px;accent-color:#78e3ff" aria-label="Replay position">
+      <button class="btn sm" id="rvSpeed" title="Playback speed">1×</button><button class="btn sm" id="rvAgain">Replay</button><button class="btn sm" id="rvFull">⛶ Full screen</button><button class="btn sm" id="rvVid">🎬 Export video</button></div></div>
+    <div class="card"><div class="fg c3"><div class="full" style="grid-column:span 3"><label>Period</label><select id="rvSel">
+      <optgroup label="Year in Review">${P.years.map(y=>`<option value="${y}" ${y===sel?'selected':''}>${esc(opt(y))}</option>`).join('')}</optgroup>
+      <optgroup label="Month in Review">${P.months.map(m=>`<option value="${m}" ${m===sel?'selected':''}>${esc(opt(m))}</option>`).join('')}</optgroup></select></div></div>
+      <div id="rvSum" style="margin-top:10px"></div></div><div style="height:70px"></div>`;
+  $('#rvSel').onchange=e=>{LG.rvSel=e.target.value;lgReview()};
+  let G;try{G=await rvGeoLoad()}catch(e){$('#rvMsg').textContent='The globe could not load: '+e.message;return}
+  if(stale())return;
+  const year=/^\d{4}$/.test(sel),data=await rvData(sel);if(stale())return;
+  const countries=[...new Set(Object.values(data.A).map(v=>rvCountry(G,[v[0],v[1]])).filter(Boolean))].sort();
+  const nm=data.legs.reduce((s,l)=>s+G.d3.geoDistance(data.A[l.a],data.A[l.b])*3440.065,0),airports=Object.keys(data.A).length;
+  const summary={flights:data.flights,blockMin:data.blockMin,countries};
+  if(LG.rv)LG.rv.stop();const E=LG.rv=rvEngine($('#rvCv'),G);{const m=$('#rvMsg');if(m)m.remove()}
+  E.set(data,{heading:year?'YEAR IN REVIEW':'MONTH IN REVIEW',period:year?sel:RV_MONL[+sel.slice(5,7)-1]+' '+sel.slice(0,4),year,summary});
+  const pos=$('#rvPos'),playB=$('#rvPlay'),spB=$('#rvSpeed');pos.max=E.duration;
+  const btn=()=>{playB.textContent=E.running?'Pause':E.t>=E.duration?'Replay':'Play'};
+  E.onTick=t=>{pos.value=t};E.onEnd=btn;
+  playB.onclick=()=>{E.play(!E.running);btn()};$('#rvAgain').onclick=()=>{E.seek(0);E.play(true);btn()};
+  spB.onclick=()=>{E.rate=E.rate>=4?1:E.rate*2;spB.textContent=E.rate+'×'};
+  pos.oninput=()=>{E.seek(+pos.value);E.play(false);btn()};
+  const wrap=$('#rvCard');
+  $('#rvFull').onclick=async()=>{const fe=document.fullscreenElement||document.webkitFullscreenElement;
+    if(fe){(document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
+    if(wrap.requestFullscreen||wrap.webkitRequestFullscreen){try{await(wrap.requestFullscreen||wrap.webkitRequestFullscreen).call(wrap);try{await screen.orientation.lock('landscape')}catch(e){}}catch(e){wrap.classList.toggle('rvFs')}}
+    else wrap.classList.toggle('rvFs')};
+  $('#rvVid').onclick=()=>rvExport(E,sel,year);
+  const H=Math.floor(data.blockMin/60)+':'+two(data.blockMin%60);
+  $('#rvSum').innerHTML=`<div class="grid">${tile('Flights',data.flights.toLocaleString('en-CA'))}${tile('Airports',airports.toLocaleString('en-CA'))}${tile('Countries',countries.length.toLocaleString('en-CA'))}${tile('Block time',H)}${tile('Nautical miles',Math.round(nm).toLocaleString('en-CA'),'great-circle')}</div>
+    ${countries.length?`<div class="small" style="margin-top:8px">${countries.map(esc).join(' · ')}</div>`:''}
+    ${data.skipped||data.local?`<div class="small muted" style="margin-top:6px">${data.skipped?`${data.skipped} flight${data.skipped>1?'s':''} not shown on the globe (airport position unknown; add it under Import &amp; backup → Airport positions). `:''}${data.local?`${data.local} local flight${data.local>1?'s':''} (same departure and arrival) counted but not drawn.`:''}</div>`:''}`;
+  E.play(true);btn()}
+/* video: the canvas recorded in real time at the chosen speed, then shared (phone) or downloaded */
+async function rvExport(E,sel,year){
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast('This browser can\'t record video. Try Chrome or Safari on a newer phone or computer.',7000);return}
+  if(E.recording)return;
+  const types=['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'],type=types.find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'';
+  const cv=$('#rvCv'),stream=cv.captureStream(30);let rec;try{rec=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:8e6}:{videoBitsPerSecond:8e6})}catch(e){toast('Video recording failed to start');return}
+  const parts=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+  const vb=$('#rvVid'),secs=Math.ceil(E.duration/E.rate);E.recording=true;$$('#rvBar button,#rvPos,#rvSel').forEach(b=>b.disabled=true);
+  const prog=setInterval(()=>{if(vb)vb.textContent=`● Recording ${Math.min(secs,Math.round(E.t/E.rate))}/${secs} s`},250);
+  const done=new Promise(r=>rec.onstop=r);
+  E.seek(0);rec.start(500);E.play(true);
+  await new Promise(r=>{const w=()=>E.running?setTimeout(w,200):setTimeout(r,600);w()});
+  rec.stop();await done;clearInterval(prog);stream.getTracks().forEach(t=>t.stop());E.recording=false;$$('#rvBar button,#rvPos,#rvSel').forEach(b=>b.disabled=false);if(vb)vb.textContent='🎬 Export video';
+  const mime=(rec.mimeType||type||'video/webm').split(';')[0],ext=/mp4/.test(mime)?'mp4':'webm',blob=new Blob(parts,{type:mime}),name=`gofly-${year?'year':'month'}-in-review-${sel}.${ext}`;
+  if(!blob.size){toast('Nothing was recorded. Keep Go Fly open on screen while it records.',7000);return}
+  const file=new File([blob],name,{type:mime});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Go Fly '+(year?'Year':'Month')+' in Review'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Video saved: '+name,5000)}
+window.rvTest={rvData,rvCountry:(lonlat)=>rvGeoLoad().then(G=>rvCountry(G,lonlat)),rvPeriods,rvCode};
 async function lgMap(){const seq=LG.mapSeq=(LG.mapSeq||0)+1;
   const all=LG.flights.filter(f=>f.from&&f.to&&!f.sim);
   if(!all.length){$('#lgView').innerHTML='<div class="card muted">Your routes map appears once you log or import flights with From and To airports.</div>';return}
