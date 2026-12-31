@@ -81,7 +81,7 @@ test('expiry alerts never claim more time than is left when an item is added lat
   }
 });
 
-test('bottle to throttle: a heads-up an hour before, then "put down the beer" 12 h before report; once each, setting can turn it off', async () => {
+test('bottle to throttle: a last call 12.5 h before report, then "put down the beer" at 12 h; once each, setting can turn it off', async () => {
   const w = world(); await approve(w, A);
   // ReportLink-style leg: dep 0700Z, own report 0600Z; a deadhead the evening before is a separate duty (more than 8 h gap)
   await w.call(A, 'sync', { method: 'POST', body: { records: [
@@ -90,9 +90,10 @@ test('bottle to throttle: a heads-up an hour before, then "put down the beer" 12
   ] } });
   const T = (d, h, mi = 0) => Date.UTC(2027, 2, d, h, mi), titles = () => w.sql('SELECT id, title, body FROM p_alerts ORDER BY created');
   await runCheck(w.env, T(9, 16, 0)); assert.equal(titles().length, 0, 'nothing 14 h out');
-  await runCheck(w.env, T(9, 17, 0)); // stop is 18:00Z: 60 min before
-  let a = titles(); assert.equal(a.length, 1); assert.match(a[0].title, /put down the beer at \d\d:\d\d/); assert.match(a[0].body, /WS131 CYYC→CYVR/);
-  await runCheck(w.env, T(9, 17, 30)); assert.equal(titles().length, 1, 'heads-up only once');
+  await runCheck(w.env, T(9, 17, 15)); assert.equal(titles().length, 0, 'nothing 45 min before the 12 h mark');
+  await runCheck(w.env, T(9, 17, 30)); // stop is 18:00Z: 30 min before = 12.5 h before the 06:00Z report
+  let a = titles(); assert.equal(a.length, 1); assert.match(a[0].title, /Last call! Put down the beer at \d\d:\d\d/); assert.match(a[0].body, /WS131 CYYC→CYVR/);
+  await runCheck(w.env, T(9, 17, 45)); assert.equal(titles().length, 1, 'last call only once');
   await runCheck(w.env, T(9, 18, 0));
   a = titles(); assert.equal(a.length, 2); assert.match(a[1].title, /put down the beer now/); assert.match(a[1].body, /12 hours to report/);
   await runCheck(w.env, T(9, 18, 15)); assert.equal(titles().length, 2, 'once per duty');
