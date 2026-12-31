@@ -130,19 +130,20 @@ export async function runCheckFor(env, owner, nowMs = Date.now()) {
     }
   }
   const sched = await storeData(env, owner, 'sched');
-  // 0b) "bottle to throttle": one push when the next duty's report is 12 hours away (CARs 602.03(a): no alcohol within
+  // 0b) "bottle to throttle": a last call 12.5 h before the next duty's report, then a push when it is 12 hours away (CARs 602.03(a): no alcohol within
   //     12 hours before acting as a crew member). Duties are legs with less than 8 h between them; the report is the first
   //     leg's own report time when the schedule has one, else reportMin (the pilot's duty setting, default 60) before it.
   if (prefs.b2t !== false) for (const d of dutyStarts(sched, prefs.tz, nowMs)) {
     const rep = reportMs(d.first, d.t.dep, prefs.tz, prefs.reportMin), stop = rep - 12 * 3600e3;
-    if (nowMs < stop - 75 * 60e3 || nowMs >= stop + 3 * 3600e3 || nowMs >= rep) continue;
+    if (nowMs < stop - 37 * 60e3 || nowMs >= stop + 3 * 3600e3 || nowMs >= rep) continue;
     const rp = tzParts(rep, prefs.tz), sp = tzParts(stop, prefs.tz), dk = `${rp.y}-${two(rp.mo)}-${two(rp.d)}:${two(rp.h)}${two(rp.mi)}`;
     const it = d.first, wd = new Date(Date.UTC(rp.y, rp.mo - 1, rp.d)).toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' });
-    // heads-up about an hour before (sent once, only while still before the 12 h mark)
+    // "last call" about 30 minutes before the 12 h mark, i.e. 12.5 h before report (the cron runs every 15 minutes, so it
+    // goes out 23–37 minutes before; sent once, only while still before the mark)
     if (nowMs < stop - 10 * 60e3) {
-      const soon = 'b2tsoon:' + dk;
-      if (!(await kvGet(env, soon))) {
-        out.push({ id: soon, title: `🍺 You need to put down the beer at ${two(sp.h)}:${two(sp.mi)}`, body: `That's 12 hours before your ${wd} ${two(rp.h)}:${two(rp.mi)} report for ${it.fno ? it.fno + ' ' : ''}${it.from}→${it.to}.`, url: '/#duty' });
+      const soon = 'b2tlast:' + dk;
+      if (!(await kvGet(env, soon)) && !(await kvGet(env, 'b2tsoon:' + dk))) {
+        out.push({ id: soon, title: `🍺 Last call! Put down the beer at ${two(sp.h)}:${two(sp.mi)}`, body: `About 30 minutes to go: that's 12 hours before your ${wd} ${two(rp.h)}:${two(rp.mi)} report for ${it.fno ? it.fno + ' ' : ''}${it.from}→${it.to}.`, url: '/#duty' });
         await kvSet(env, soon, nowMs);
       }
       continue;
